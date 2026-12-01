@@ -55,7 +55,13 @@ UninstallDisplayIcon={app}\BlueAsh.exe
 UninstallDisplayName=BlueAsh
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+; BlueAsh's own look (navy, cobalt): the built-in dark style with our background colour, no bevel lines, styled title bar,
+; and our pictures (installer/make-wizard-images.ps1 makes them).
+WizardStyle=modern dark includetitlebar hidebevels
+WizardBackColor=#070C1B
+WizardImageFile={#Root}\installer\wizard.png
+WizardSmallImageFile={#Root}\installer\wizard-small.png
+WizardImageBackColor=#070C1B
 ShowLanguageDialog=auto
 LicenseFile={#Root}\LICENSE.txt
 ; What BlueAsh sends and downloads, shown before installing (SignPath Foundation terms: a privacy policy during installation).

@@ -32,6 +32,12 @@
 #include "ui_paint.h"
 #include "maintenance_state.h"
 
+// Rounded corners everywhere: Windows 11 rounds the frame itself (DWM attribute 33); Windows 10 has no such attribute,
+// so the window is cut to a rounded region there (PC cafés run Windows 10: the corners were square). Call again on resize.
+inline void roundCorners(HWND h,int radius=8){
+    int round=2;if(SUCCEEDED(DwmSetWindowAttribute(h,33,&round,sizeof(round))))return;
+    RECT r;GetWindowRect(h,&r);SetWindowRgn(h,CreateRoundRectRgn(0,0,r.right-r.left+1,r.bottom-r.top+1,radius*2,radius*2),TRUE);}
+
 template<class T> struct Com {
     T* p = nullptr;
     ~Com() { if(p) p->Release(); }
@@ -716,8 +722,22 @@ LRESULT CALLBACK comboProc(HWND h,UINT m,WPARAM w,LPARAM l){
 WNDPROC editBase=nullptr;
 LRESULT CALLBACK editProc(HWND h,UINT m,WPARAM w,LPARAM l){
     LRESULT x=CallWindowProcW(editBase,h,m,w,l);
-    RECT wr;if((m==WM_NCPAINT||m==WM_PAINT||m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_MOUSEMOVE)&&GetWindowRect(h,&wr)){HDC dc=GetWindowDC(h);RECT r=wr;OffsetRect(&r,-r.left,-r.top);
-        HBRUSH b=CreateSolidBrush(GetFocus()==h?blue:line),in=CreateSolidBrush(panel);FrameRect(dc,&r,b);InflateRect(&r,-1,-1);FrameRect(dc,&r,in);DeleteObject(b);DeleteObject(in);ReleaseDC(h,dc);}
+    // One-line boxes taller than their text: the text sat at the top. Shrink the client area to one line, centred
+    // (rects here are in design units; the font is the physical-size copy, so its height is scaled down).
+    bool single=!(GetWindowLongW(h,GWL_STYLE)&ES_MULTILINE);
+    if(m==WM_NCCALCSIZE&&single){RECT* r=w?&((NCCALCSIZE_PARAMS*)l)->rgrc[0]:(RECT*)l;HDC dc=(GetDC)(h);HGDIOBJ old=SelectObject(dc,(HFONT)SendMessageW(h,WM_GETFONT,0,0));TEXTMETRICW tm={};GetTextMetricsW(dc,&tm);SelectObject(dc,old);(ReleaseDC)(h,dc);
+        int line=(int)std::ceil(tm.tmHeight/dpi::s)+6,pad=(int)(r->bottom-r->top-line)/2;if(pad>0){r->top+=pad;r->bottom-=pad;}}
+    // WM_PRINT (snapshots, PrintWindow) carries its own DC: the frame and bands go there too, never Windows' default edges.
+    bool print=(m==WM_PRINT&&(l&PRF_NONCLIENT));
+    RECT wr;if((m==WM_NCPAINT||m==WM_PAINT||m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_MOUSEMOVE||print)&&GetWindowRect(h,&wr)){HDC dc=print?(HDC)w:GetWindowDC(h);RECT r=wr;OffsetRect(&r,-r.left,-r.top);
+        HBRUSH b=CreateSolidBrush(GetFocus()==h?blue:line),in=CreateSolidBrush(panel);
+        // the bands above and below the centred line are non-client now: paint them the box colour
+        // (everything around the client: the classic client edge would otherwise leave a thin inner frame on all four sides)
+        // the kept-out client rect is taken in physical pixels and rounded inward, so no edge pixel survives the fill
+        if(single){RECT c;{dpi::Raw raw;RECT pw,pc;GetWindowRect(h,&pw);GetClientRect(h,&pc);POINT o={0,0};ClientToScreen(h,&o);OffsetRect(&pc,o.x-pw.left,o.y-pw.top);
+                c={(LONG)std::ceil(pc.left/dpi::s),(LONG)std::ceil(pc.top/dpi::s),(LONG)std::floor(pc.right/dpi::s),(LONG)std::floor(pc.bottom/dpi::s)};InflateRect(&c,-1,-1);}int saved=SaveDC(dc);ExcludeClipRect(dc,c.left,c.top,c.right,c.bottom);FillRect(dc,&r,in);RestoreDC(dc,saved);}
+        FrameRect(dc,&r,b);InflateRect(&r,-1,-1);FrameRect(dc,&r,in);
+        DeleteObject(b);DeleteObject(in);if(!print)ReleaseDC(h,dc);}
     return x;
 }
 void darkControl(HWND c,const wchar_t* cls){if(!c)return;
@@ -730,8 +750,10 @@ void darkControl(HWND c,const wchar_t* cls){if(!c)return;
         SendMessageW(c,CB_SETITEMHEIGHT,0,32);SendMessageW(c,CB_SETITEMHEIGHT,(WPARAM)-1,28);}
     else if(!_wcsicmp(cls,L"EDIT")){ // the edit class drops WS_BORDER from its style but keeps the frame: hook them all
         WNDPROC old=(WNDPROC)SetWindowLongPtrW(c,GWLP_WNDPROC,(LONG_PTR)editProc);if(!editBase)editBase=old;SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELONG(6,6));
-        // Multi-line boxes: Windows' dark scroll bar instead of the light one.
-        if(GetWindowLongW(c,GWL_STYLE)&WS_VSCROLL)if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){using ThemeFn=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);FARPROC address=GetProcAddress(ux,"SetWindowTheme");ThemeFn theme=nullptr;memcpy(&theme,&address,sizeof(theme));if(theme)theme(c,L"DarkMode_Explorer",nullptr);FreeLibrary(ux);}
+        // Multi-line boxes: Windows' dark scroll bar instead of the light one. One-line boxes: no theme at all (the Windows 11
+        // theme draws a light inner frame and an accent underline inside the client area, which the centred line made show).
+        if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){using ThemeFn=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);FARPROC address=GetProcAddress(ux,"SetWindowTheme");ThemeFn theme=nullptr;memcpy(&theme,&address,sizeof(theme));
+            if(theme){if(GetWindowLongW(c,GWL_STYLE)&WS_VSCROLL)theme(c,L"DarkMode_Explorer",nullptr);else if(!(GetWindowLongW(c,GWL_STYLE)&ES_MULTILINE))theme(c,L"",L"");}FreeLibrary(ux);}
         SetWindowPos(c,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);}
 }
 // Feature rows: a title and, for game tools, a one-line note under it; toggles end in an ON/OFF pill, rows that open something in "value ›".
@@ -932,6 +954,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
     if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)&&!(home&&id==70)){RECT focus=r;InflateRect(&focus,-4,-4);painting::outline(dc,focus,blue,12);}
 }
 std::wstring field(HWND h,int id){wchar_t b[64]={};GetDlgItemTextW(h,id,b,64);return b;}
+void sendLastCrash(); // below wWinMain's crash filter: the last crash, sent once the window exists
 void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // update_ui.h: anonymous problem count (+ the error text)
 #include "pick_folder.h"
 #include "game_switch.h"
@@ -1073,7 +1096,7 @@ void openPage(WNDPROC callback,const wchar_t* className,int page){
     closePage();
     WNDCLASSW wc={};wc.lpfnWndProc=callback;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=className;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=backgroundBrush;RegisterClassW(&wc);
     selectMainPage(page);showWindow();
-    pageWindow=CreateWindowExW(WS_EX_CONTROLPARENT,className,L"",WS_CHILD|WS_CLIPCHILDREN,260,118,852,622,win,nullptr,wc.hInstance,nullptr);
+    {RECT b=pageBox();pageWindow=CreateWindowExW(WS_EX_CONTROLPARENT,className,L"",WS_CHILD|WS_CLIPCHILDREN,b.left,b.top,b.right-b.left,b.bottom-b.top,win,nullptr,wc.hInstance,nullptr);}
     if(!pageWindow){selectMainPage(0);problem(i18n::text(L"설정 화면을 열지 못했습니다."));return;}
     fitPage(pageWindow);placeContent();
     ShowWindow(pageWindow,SW_SHOW);
@@ -1088,7 +1111,7 @@ void openEmbeddedPage(int page){
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(taskbarCreated&&msg==taskbarCreated){trayPresent=false;trayUpdate(true);return 0;}
     switch(msg){
-    case WM_CREATE:{
+    case WM_CREATE:{sendLastCrash();
         win=h;
         dashboard::registerControls();level::registerControl();
         settings::decode(regString(configPath,L"ProfilesV1"),profiles);
@@ -1212,7 +1235,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         BOOL dark=TRUE;DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
         // Windows 11: rounded corners, a title bar in the window's own colour and a faint edge, so the frame reads as one
         // smooth piece (older Windows ignores these).
-        {int round=2;COLORREF caption=bg,title=RGB(214,222,238),edge=RGB(30,46,82);DwmSetWindowAttribute(h,33,&round,sizeof(round));DwmSetWindowAttribute(h,35,&caption,sizeof(caption));DwmSetWindowAttribute(h,36,&title,sizeof(title));DwmSetWindowAttribute(h,34,&edge,sizeof(edge));}
+        {COLORREF caption=bg,title=RGB(214,222,238),edge=RGB(30,46,82);roundCorners(h);DwmSetWindowAttribute(h,35,&caption,sizeof(caption));DwmSetWindowAttribute(h,36,&title,sizeof(title));DwmSetWindowAttribute(h,34,&edge,sizeof(edge));}
         // Dark tray and context menus: uxtheme ordinal 135 (SetPreferredAppMode, ForceDark = 2; 1809 reads it as AllowDarkModeForApp)
         // and 136 (FlushMenuThemes), Windows 10 1809+; elsewhere menus stay light.
         if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){typedef int(WINAPI*AppMode)(int);typedef void(WINAPI*Flush)();
@@ -1354,7 +1377,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)){InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();pubgJoin.poll();boardWatch.poll();phoneGame.poll();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
     case WM_CLOSE:if(closeToTray)hideToTray();else quit();return 0;
     // Minimize goes to the taskbar like any window; only X (WM_CLOSE) hides to the tray.
-    case WM_SIZE:if(wp!=SIZE_MINIMIZED){placeContent();if(HWND m=GetDlgItem(h,85))InvalidateRect(m,nullptr,FALSE);}return 0;
+    case WM_SIZE:if(wp!=SIZE_MINIMIZED){roundCorners(h);placeContent();if(HWND m=GetDlgItem(h,85))InvalidateRect(m,nullptr,FALSE);}return 0;
     case WM_GETMINMAXINFO:((MINMAXINFO*)lp)->ptMinTrackSize={1160,780};((MINMAXINFO*)lp)->ptMaxTrackSize={1160,780};return 0; // fixed design size (resizing and maximize removed: more bugs than use)
     // No Windows title bar: the client covers the whole window (the frame style stays for the taskbar, Snap and the shadow).
     // Maximized, Windows puts the frame past the screen edge: keep the client on the screen.
@@ -1372,7 +1395,20 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     }
     }return DefWindowProcW(h,msg,wp,lp);
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::init();
+std::wstring crashPath(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);return std::wstring(d)+dataSub()+L"\\crash.log";}
+// A crash leaves one line (code, module+offset, version) in crash.log; the next start sends it as an anonymous problem
+// report (only with 익명 사용 통계 on, like every report) so real crashes can be found and fixed.
+LONG WINAPI crashFilter(EXCEPTION_POINTERS* e){
+    wchar_t mod[MAX_PATH]=L"?";HMODULE m=nullptr;void* at=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionAddress:nullptr;
+    if(at&&GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCWSTR)at,&m))GetModuleFileNameW(m,mod,MAX_PATH);
+    const wchar_t* name=wcsrchr(mod,L'\\');name=name?name+1:mod;
+    wchar_t line[400];swprintf(line,400,L"%ls 0x%08lX %ls+0x%llX",appVersion,e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionCode:0,name,(unsigned long long)((char*)at-(char*)m));
+    HANDLE f=CreateFileW(crashPath().c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(f!=INVALID_HANDLE_VALUE){DWORD n=0;WriteFile(f,line,(DWORD)(wcslen(line)*sizeof(wchar_t)),&n,nullptr);CloseHandle(f);}
+    return EXCEPTION_CONTINUE_SEARCH;}
+void sendLastCrash(){std::wstring p=crashPath();HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return;
+    wchar_t b[401]={};DWORD n=0;ReadFile(f,b,400*sizeof(wchar_t),&n,nullptr);CloseHandle(f);MoveFileExW(p.c_str(),(p+L".sent").c_str(),MOVEFILE_REPLACE_EXISTING);if(b[0])reportProblem(L"app-crash",b);}
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::init();SetUnhandledExceptionFilter(crashFilter);
     // Release check (support_ui.h selfTest): no window, no mutex, the running copy is left alone.
     if(const wchar_t* t=wcsstr(command,L"--selftest ")){i18n::setLanguage(regString(configPath,L"Language"));return selfTest(t+11);}
     // Uninstall (installer/BlueAsh.iss): put back every game file BlueAsh changed for DLSS 5. No window.
@@ -1401,7 +1437,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.33.0")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.33.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1416,7 +1452,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.33.0",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.33.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

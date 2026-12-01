@@ -43,7 +43,7 @@ void showHelpAt(int id,RECT b){
     const int width=380;HDC dc=dpi::getDC(win);RECT calc={0,0,width-40,0};auto old=SelectObject(dc,smallFont);DrawTextW(dc,helpBody.c_str(),-1,&calc,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);ReleaseDC(win,dc);
     int height=calc.bottom+66;int x=b.right-width,y=b.bottom+8;
     helpCard=CreateWindowExW(WS_EX_TOOLWINDOW,L"BlueAshHelp",L"",WS_POPUP,x,y,width,height,win,nullptr,GetModuleHandleW(nullptr),nullptr);if(!helpCard)return;
-    int round=2;DwmSetWindowAttribute(helpCard,33,&round,sizeof(round));COLORREF edge=line;DwmSetWindowAttribute(helpCard,34,&edge,sizeof(edge));
+    roundCorners(helpCard);COLORREF edge=line;DwmSetWindowAttribute(helpCard,34,&edge,sizeof(edge));
     ShowWindow(helpCard,SW_SHOW);SetForegroundWindow(helpCard);
 }
 // 완전 종료 from the sidebar asks once (it sits beside 설정 and 버그 제보, and quitting stops every alert): a small card
@@ -75,6 +75,6 @@ void confirmQuit(){
     static bool registered=false;if(!registered){WNDCLASSW wc={};wc.style=CS_DROPSHADOW;wc.lpfnWndProc=quitProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshQuit";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
     RECT b;GetWindowRect(GetDlgItem(win,31),&b);const int width=360,height=150;int x=b.left-8,y=b.top-height-10;
     quitCard=CreateWindowExW(WS_EX_TOOLWINDOW,L"BlueAshQuit",L"",WS_POPUP,x,y,width,height,win,nullptr,GetModuleHandleW(nullptr),nullptr);if(!quitCard)return;
-    int round=2;DwmSetWindowAttribute(quitCard,33,&round,sizeof(round));COLORREF edge=line;DwmSetWindowAttribute(quitCard,34,&edge,sizeof(edge));
+    roundCorners(quitCard);COLORREF edge=line;DwmSetWindowAttribute(quitCard,34,&edge,sizeof(edge));
     ShowWindow(quitCard,SW_SHOW);SetForegroundWindow(quitCard);SetFocus(quitCard);
 }

@@ -14,7 +14,7 @@ using namespace wgc;
 struct Frame {double t;recoil::Gray crop,center;};
 std::mutex mu;std::deque<recoil::Mouse> mice;bool down=false;double pressT=0,releaseT=0;unsigned pressSeq=0,releaseSeq=0;
 std::deque<Frame> ring;std::mutex ringMu;int ringScale=1,ringL=0,ringR=0; // the recent frames (shared with the Insert recorder's pre-roll)
-std::thread worker;HANDLE stopEv=nullptr;bool running=false;std::atomic<int> jobs{0};std::atomic<bool> ended{false};std::mutex fileMu;
+std::thread worker;HANDLE stopEv=nullptr;bool running=false;std::atomic<bool> borderForced{false};std::atomic<int> jobs{0};std::atomic<bool> ended{false};std::mutex fileMu;
 const double before=1.2,after=.3,longHold=.7,maxHold=6.0;
 void onMouse(const recoil::Mouse& m){std::lock_guard<std::mutex> l(mu);mice.push_back(m);if(m.button>0&&!down){down=true;pressT=m.t;pressSeq++;}else if(m.button<0&&down){down=false;releaseT=m.t;releaseSeq++;}
     while(!mice.empty()&&mice.front().t<m.t-(down?maxHold+3:3)&&!(down&&mice.front().t>=pressT-before-.2))mice.pop_front();}
@@ -51,7 +51,8 @@ void capture(HWND hwnd){
         Ptr<Item> item;require(interop->ForWindow(hwnd,iidItem,(void**)item.out()));Size size={};require(item->GetSize(&size));if(size.width<640||size.height<360||size.width>8192||size.height>8192)throw std::wstring(L"size");
         Ptr<PoolFactory> pf;factory(L"Windows.Graphics.Capture.Direct3D11CaptureFramePool",iidPoolFactory,(void**)pf.out());require(pf->FreeThreaded(rt.p,87,2,size,pool.out()));require(pool->CreateSession(item.p,session.out()));
         Ptr<Session2> s2;if(SUCCEEDED(session->QueryInterface(iidSession2,(void**)s2.out())))s2->SetCursor(false);
-        noBorder(session.p);require(session->Start());
+        // The live recorder runs the whole time PUBG is in front: never with Windows' yellow capture frame on screen.
+        if(!noBorder(session.p)){borderForced=true;throw std::wstring(L"border");}require(session->Start());
         // the same area as the Insert recorder (30..70 % across, 18..46 % down), shrunk on the GPU to >= 256 wide; the
         // centre square is 48 << lv so its mip lv is exactly 48 x 48 (the same picture the Insert recorder keeps)
         int W=size.width,H=size.height,cx=W*30/100,cy=H*18/100,cw=W*40/100,ch=H*28/100,L=0;while((cw>>(L+1))>=256)L++;
@@ -104,5 +105,5 @@ void poll(){
 #endif
     DWORD pid=pubggame::gamePid();bool front=pid&&pubggame::foreground(pid);bool want=front&&enabled()&&recoilcap::state!=recoilcap::Recording;
     if(running&&ended)stop(); // the capture ended by itself (window resized or closed): start again next time
-    if(want&&!running){HWND h=wgc::window(pid);if(h)start(h);}else if(!want&&running)stop();}
+    if(want&&!running&&!borderForced){HWND h=wgc::window(pid);if(h)start(h);}else if(!want&&running)stop();}
 }

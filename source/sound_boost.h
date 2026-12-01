@@ -89,12 +89,19 @@ std::wstring deviceName(IMMDevice* d){Com<IPropertyStore> ps;std::wstring n;if(S
 void run(DWORD pid){
     HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);std::wstring fail;
     {Com<IAudioClient> cap,ren;Com<IAudioCaptureClient> cc;Com<IAudioRenderClient> rc;HANDLE capEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);bool muted=false;
-     std::wstring devId;Com<IMMDeviceEnumerator> en;sbdsp::Chain chain;int seenVer=customVer;chain.setCustom(sbdsp::customPreset(custom()));chain.setPreset(wantPreset);UINT32 renFrames=0;
+     // Game sound runs through this thread: it must not wait behind the game for CPU time (that left gaps in the sound).
+     SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_TIME_CRITICAL);
+     std::wstring devId;Com<IMMDeviceEnumerator> en;sbdsp::Chain chain;int seenVer=customVer;chain.setCustom(sbdsp::customPreset(custom()));chain.setPreset(wantPreset);UINT32 renFrames=0,keepFrames=48000*40/1000;
      auto openRender=[&]()->HRESULT{if(ren.p){ren->Stop();ren.p->Release();ren.p=nullptr;}if(rc.p){rc.p->Release();rc.p=nullptr;}
         std::wstring want;muteGame(muted,&want,muted);Com<IMMDevice> d;HRESULT hr=!want.empty()?en->GetDevice(want.c_str(),d.out()):E_FAIL;if(FAILED(hr))hr=en->GetDefaultAudioEndpoint(eRender,eConsole,d.out());if(FAILED(hr))return hr;
         hr=d->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,(void**)ren.out());if(FAILED(hr))return hr;WAVEFORMATEX f=floatFormat();
         hr=ren->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,400000,0,&f,nullptr);if(FAILED(hr))return hr;
-        hr=ren->GetBufferSize(&renFrames);if(SUCCEEDED(hr))hr=ren->GetService(__uuidof(IAudioRenderClient),(void**)rc.out());if(SUCCEEDED(hr))hr=ren->Start();
+        hr=ren->GetBufferSize(&renFrames);
+        // How much may wait in the output before a packet is dropped: 40 ms, or 3 device periods on wireless/USB headsets
+        // whose period is long (a fixed 40 ms dropped most packets there and the game went quiet in bursts).
+        if(SUCCEEDED(hr)){REFERENCE_TIME def=0,mn=0;UINT32 per=SUCCEEDED(ren->GetDevicePeriod(&def,&mn))?UINT32(def*48000/10000000):0;keepFrames=std::min(renFrames,std::max<UINT32>(48000*40/1000,per*3+48000*10/1000));}
+        if(SUCCEEDED(hr)){hr=ren->GetService(__uuidof(IAudioRenderClient),(void**)rc.out());}
+        if(SUCCEEDED(hr)){hr=ren->Start();}
         if(SUCCEEDED(hr)){LPWSTR id=nullptr;if(SUCCEEDED(d->GetId(&id))&&id){devId=id;CoTaskMemFree(id);}std::wstring nm=deviceName(d.p);setInfo(L"",&nm);}return hr;};
      HRESULT hr=SUCCEEDED(co)&&capEvent?CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)en.out()):E_FAIL;
      // 1. PUBG's loopback
@@ -137,7 +144,7 @@ void run(DWORD pid){
             }
             if(!chain.process(buf.data(),frames)){fail=i18n::text(L"소리 처리 중 이상 값이 감지되어 원래 소리로 되돌렸습니다");hr=E_FAIL;break;}
             UINT32 pad=0;HRESULT rh=ren->GetCurrentPadding(&pad);
-            if(SUCCEEDED(rh)&&pad<renFrames&&pad<48000*40/1000){UINT32 room=std::min(frames,renFrames-pad);BYTE* out=nullptr;rh=rc->GetBuffer(room,&out);if(SUCCEEDED(rh)){memcpy(out,buf.data(),size_t(room)*8);rh=rc->ReleaseBuffer(room,0);}}
+            if(SUCCEEDED(rh)&&pad<renFrames&&pad<keepFrames){UINT32 room=std::min(frames,renFrames-pad);BYTE* out=nullptr;rh=rc->GetBuffer(room,&out);if(SUCCEEDED(rh)){memcpy(out,buf.data(),size_t(room)*8);rh=rc->ReleaseBuffer(room,0);}}
             if(rh==AUDCLNT_E_DEVICE_INVALIDATED){if(FAILED(openRender())){fail=i18n::text(L"출력 장치가 사라졌습니다");hr=E_FAIL;break;}chain=sbdsp::Chain();chain.setCustom(sbdsp::customPreset(custom()));chain.setPreset(wantPreset);chain.enable(muted);}
             if(SUCCEEDED(hr))hr=cc->GetNextPacketSize(&next);}
         if(FAILED(hr)&&fail.empty())fail=i18n::text(L"배그 소리 연결이 끊겼습니다");

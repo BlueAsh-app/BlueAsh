@@ -39,7 +39,8 @@ template<class T>struct Ptr {T* p=nullptr;Ptr()=default;Ptr(const Ptr&)=delete;P
 inline void close(IUnknown* p){if(!p)return;Ptr<Closable> c;if(SUCCEEDED(p->QueryInterface(iidClose,(void**)c.out())))c->Close();}
 struct FramePtr:Ptr<Frame>{~FramePtr(){close(p);}};
 // Windows 11 draws a yellow frame around a captured window unless the session turns it off (checked: S_OK, border 1 -> 0).
-inline void noBorder(Session* s){Ptr<Session3> s3;if(SUCCEEDED(s->QueryInterface(iidSession3,(void**)s3.out())))s3->SetBorder(false);}
+// Returns false where the frame cannot be turned off (Windows 10 has no Session3): long captures then do not run.
+inline bool noBorder(Session* s){Ptr<Session3> s3;return SUCCEEDED(s->QueryInterface(iidSession3,(void**)s3.out()))&&SUCCEEDED(s3->SetBorder(false));}
 inline void require(HRESULT h){if(FAILED(h))throw std::wstring(i18n::text(L"화면 캡처 오류 "))+hrtext(h);}
 inline void factory(const wchar_t* name,REFIID iid,void** value){HSTRING s=nullptr;require(WindowsCreateString(name,(UINT32)wcslen(name),&s));HRESULT h=RoGetActivationFactory(s,iid,value);WindowsDeleteString(s);require(h);}
 inline HWND window(DWORD pid){struct Find {DWORD pid;HWND result;LONG64 area;};Find f={pid,nullptr,0};EnumWindows([](HWND h,LPARAM l)->BOOL{auto& f=*(Find*)l;DWORD p=0;GetWindowThreadProcessId(h,&p);RECT r={};if(p==f.pid&&IsWindowVisible(h)&&!GetWindow(h,GW_OWNER)&&GetWindowRect(h,&r)){LONG64 a=LONG64(r.right-r.left)*(r.bottom-r.top);if(a>f.area){f.area=a;f.result=h;}}return TRUE;},(LPARAM)&f);return f.result;}

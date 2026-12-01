@@ -366,12 +366,24 @@ namespace ModePulse {
    var main=(IDictionary)((IDictionary)((IDictionary)((object[])page["revisions"])[0])["slots"])["main"];var m=(IDictionary)js.DeserializeObject((string)main["*"]);
    bool yx=m.Contains("coordinateOrder")&&(string)m["coordinateOrder"]=="yx",bottom=m.Contains("origin")&&(string)m["origin"]=="bottom-left";
    var hi=(object[])((object[])m["mapBounds"])[1];double w=D(hi[yx?1:0]),h=D(hi[yx?0:1]);var list=new List<object>();
-   foreach(IDictionary k in (object[])m["markers"]){var cat=(string)k["categoryId"];if(Array.IndexOf(Wanted,cat)<0)continue;var p=(object[])k["position"];double x=D(p[yx?1:0]),y=D(p[yx?0:1]);
+   // Since late Nov 2026 the wiki uses numeric category ids ("1","4"…); their meaning is in "categories" (name + icon).
+   var ids=new Dictionary<string,string>();if(m.Contains("categories"))foreach(IDictionary c in (object[])m["categories"])ids[Convert.ToString(c["id"])]=CategoryKind(c["name"] as string,c["icon"] as string);
+   foreach(IDictionary k in (object[])m["markers"]){var cat=Convert.ToString(k["categoryId"]);string named;if(ids.TryGetValue(cat,out named)&&named!=null)cat=named;if(Array.IndexOf(Wanted,cat)<0)continue;var p=(object[])k["position"];double x=D(p[yx?1:0]),y=D(p[yx?0:1]);
     var pop=k.Contains("popup")?k["popup"] as IDictionary:null;string n=pop!=null&&pop.Contains("title")?Clean(pop["title"] as string):"",d=pop!=null&&pop.Contains("description")?Clean(pop["description"] as string):"";
     list.Add(new Dictionary<string,object>{{"k",cat},{"n",n},{"d",d},{"x",Math.Round(x/w,5)},{"y",Math.Round(bottom?1-y/h:y/h,5)}});}
    return new Dictionary<string,object>{{"image",m["mapImage"]},{"w",w},{"h",h},{"markers",list}};
   }
-  public static string FetchAll(){var maps=new Dictionary<string,object>();foreach(var t in Titles)maps[t.Key]=ParsePage(Get(PageUrl(t.Value)));return js.Serialize(new Dictionary<string,object>{{"fetched",DateTime.UtcNow.ToString("o")},{"maps",maps}});}
+  // Wiki category (name, icon file) -> our kind; names alone repeat ("PMC" is both an extract and a spawn).
+  public static string CategoryKind(string name,string icon){
+   name=(name??"").Trim().ToLowerInvariant();icon=(icon??"").ToLowerInvariant();
+   if(name=="transit")return "exfil_transit";if(icon.Contains("boss"))return "spawn_boss";if(icon.Contains("cultist"))return "spawn_cultist";
+   if(icon.Contains("extract"))return name=="scav"?"exfil_scav":name=="pmc"?"exfil_pmc":null;
+   if(icon.Contains("spawn")&&name=="pmc")return "spawn_pmc";return null;
+  }
+  static int Count(Dictionary<string,object> map){var l=map["markers"] as List<object>;return l==null?0:l.Count;}
+  public static string FetchAll(){var maps=new Dictionary<string,object>();int total=0;foreach(var t in Titles){var p=ParsePage(Get(PageUrl(t.Value)));maps[t.Key]=p;total+=Count(p);}
+   // A wiki format change once parsed to nothing and wiped every map's exits; refuse a result that empty.
+   if(total<100)throw new Exception("wiki markers look broken ("+total+")");return js.Serialize(new Dictionary<string,object>{{"fetched",DateTime.UtcNow.ToString("o")},{"maps",maps}});}
   // Background refresh (BelowNormal thread) when the cache is missing or older than maxAge; never blocks the UI.
   public static string LastError="";
   public static void RefreshIfStale(string cachePath,TimeSpan maxAge){
@@ -390,7 +402,8 @@ namespace ModePulse {
   // Pins for one map and side: PMC sees PMC exits, transits, PMC spawns, bosses, cultists; Scav the same minus PMC spawns.
   public static List<Pin> Pins(string id,string role,string cachePath,string shippedPath){
    var shipped=MapOf(shippedPath,id);var fresh=MapOf(cachePath,id);var use=shipped;
-   if(fresh!=null&&shipped!=null&&D(fresh["w"])==D(shipped["w"])&&D(fresh["h"])==D(shipped["h"]))use=fresh;
+   // An empty refreshed map (the old cache from the wiki format change) never replaces the shipped markers.
+   if(fresh!=null&&shipped!=null&&D(fresh["w"])==D(shipped["w"])&&D(fresh["h"])==D(shipped["h"])&&((ICollection)fresh["markers"]).Count>0)use=fresh;
    var pins=new List<Pin>();if(use==null)return pins;bool scav=role=="SCAV";
    foreach(IDictionary k in (IEnumerable)use["markers"]){var cat=(string)k["k"];string kind;
     if(cat=="exfil_pmc"){if(scav)continue;kind="exit";}else if(cat=="exfil_scav"){if(!scav)continue;kind="exit";}else if(cat=="exfil_transit")kind="transit";

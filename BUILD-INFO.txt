@@ -1,2 +1,2 @@
-﻿BlueAsh 2.33.0 — 오류 문구 보고·알림 배지·새로고침 (2026-11-18)
+﻿BlueAsh 2.33.1 — 탈출구 표시 복구·노란 테두리·소리 끊김·모서리 (2026-12-01)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

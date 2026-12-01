@@ -95,8 +95,9 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,36,452,780,42,242);
         pageLabel(h,i18n::text(L"진단 정보: BlueAsh 버전, Windows 버전, 관리자 권한 여부, 타르코프 화면 모드·지도 키, 도우미 오류 기록. 사용자 폴더 경로는 가려서 보냅니다."),36,500,780,40,1);
         pageLabel(h,L"",36,560,480,40,1,243);
-        pageButton(h,i18n::text(L"닫기"),696,556,120,244);
-        pageButton(h,i18n::text(L"보내기"),540,556,140,245,true);
+        // Same order as every other page: close on the left, the main action (blue) at the right edge.
+        pageButton(h,i18n::text(L"닫기"),540,556,120,244);
+        pageButton(h,i18n::text(L"보내기"),676,556,140,245,true);
         SetFocus(text);return 0;}
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);paintShots(dc);EndPaint(h,&ps);return 0;}
     // Without its scroll bar the text box may pass the wheel up to the page: scroll it here (3 lines a notch).

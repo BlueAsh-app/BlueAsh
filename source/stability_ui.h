@@ -14,8 +14,11 @@ std::vector<stabcollect::Row> rows;HFONT mono=nullptr;
 const COLORREF amber=RGB(255,184,77);
 COLORREF severityColor(int s){return s>=2?danger:s==1?amber:blue;}
 const wchar_t* levelWord(Level l){return l==Level::High?L"높음":l==Level::Medium?L"보통":l==Level::Low?L"낮음":L"판단 불가";}
+// Dates in BlueAsh's language, not Windows' region format (an English screen showed "2026년 11월" and 오전/오후).
+const wchar_t* uiLocale(){static const wchar_t* const names[]={L"ko-KR",L"en-US",L"zh-CN",L"ja-JP",L"ru-RU",L"es-ES",L"pt-BR",L"de-DE",L"fr-FR",L"it-IT",L"pl-PL",L"tr-TR",L"zh-TW"};
+    int i=i18n::language.load();return i>=0&&i<(int)(sizeof names/sizeof*names)?names[i]:LOCALE_NAME_USER_DEFAULT;}
 std::wstring when(Time t){if(!t)return i18n::text(L"기록 없음");FILETIME f={(DWORD)t,(DWORD)(t>>32)},l;SYSTEMTIME s;FileTimeToLocalFileTime(&f,&l);FileTimeToSystemTime(&l,&s);
-    wchar_t d[64]={},h[64]={};GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&s,nullptr,d,64,nullptr);GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,TIME_NOSECONDS,&s,nullptr,h,64);return std::wstring(d)+L" "+h;}
+    wchar_t d[64]={},h[64]={};GetDateFormatEx(uiLocale(),DATE_SHORTDATE,&s,nullptr,d,64,nullptr);GetTimeFormatEx(uiLocale(),TIME_NOSECONDS,&s,nullptr,h,64);return std::wstring(d)+L" "+h;}
 const Incident* current(){return sel>=0&&sel<(int)incidents.size()?&incidents[sel]:nullptr;}
 // ---- What the PC was doing: the last reading at or before the incident (within 15 minutes), and BlueAsh's own changes
 // in the 72 hours before it.
@@ -105,7 +108,7 @@ void buildView(){view.clear();if(monthKeys.empty())return;int k=monthKeys[std::c
 // chips[0] = ‹, chips[1] = › (only the arrows are clickable).
 std::vector<RECT> chips;
 void layoutChips(){chips={RECT{listL,36,listL+38,72},RECT{listR-38,36,listR,72}};listT=86;}
-std::wstring monthTitle(int k){SYSTEMTIME s={};s.wYear=(WORD)(k/12);s.wMonth=(WORD)(k%12+1);s.wDay=1;wchar_t b[64]={};GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_YEARMONTH,&s,nullptr,b,64,nullptr);
+std::wstring monthTitle(int k){SYSTEMTIME s={};s.wYear=(WORD)(k/12);s.wMonth=(WORD)(k%12+1);s.wDay=1;wchar_t b[64]={};GetDateFormatEx(uiLocale(),DATE_YEARMONTH,&s,nullptr,b,64,nullptr);
     wchar_t n[48];swprintf(n,48,i18n::text(L"%d건"),monthCount(k));return std::wstring(b)+L" · "+n;}
 std::vector<RECT> chipRects(HDC){return chips;}
 // The program in use when it happened: the crashed game itself, a game crash of this list within 10 minutes, else the
@@ -311,7 +314,7 @@ void showAlertNow(const Incident& c){
     if(GetEnvironmentVariableW(L"BLUEASH_TT_ALERT",nullptr,0)){x=-3000;} /* test builds: off screen, never over the person's work */
 #endif
     alertWin=CreateWindowExW(WS_EX_TOPMOST,L"BlueAshGuard",L"BlueAsh Stability Guard",WS_POPUP,x,y,W,H,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);if(!alertWin){return;}
-    int corner=2;COLORREF border=RGB(170,44,58);DwmSetWindowAttribute(alertWin,33,&corner,sizeof(corner));DwmSetWindowAttribute(alertWin,34,&border,sizeof(border));
+    COLORREF border=RGB(170,44,58);roundCorners(alertWin);DwmSetWindowAttribute(alertWin,34,&border,sizeof(border));
     ShowWindow(alertWin,SW_SHOW);SetForegroundWindow(alertWin);}
 // Shows now, or once no full-screen program is in front (checked every 3 s).
 void showAlert(const Incident& c){if(fullScreenBusy()){alertQueue.push_back(c);SetTimer(win,0xB1E,3000,alertRetry);return;}showAlertNow(c);}
