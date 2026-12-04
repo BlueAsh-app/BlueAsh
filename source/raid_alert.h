@@ -64,7 +64,7 @@ struct RaidWatch {
     void reset(){capture.stop();unsigned token=deployment.token+1;deployment={};deployment.token=token;captureRetry=0;auto pmc=context.pmc;context=raid::Context{};context.pmc=pmc;publishRaidContext(context);file.clear();offset=0;baseline=true;streams.clear();bytesRead=0;readFailures=0;lastAlert=0;lastRead=i18n::text(L"아직 없음");lastEvent=i18n::text(L"아직 없음");FILETIME t;GetSystemTimeAsFileTime(&t);startedAt=number(t);}
     static std::wstring clock(){SYSTEMTIME t;GetLocalTime(&t);wchar_t b[32];swprintf(b,32,L"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);return b;}
     std::wstring diagnostics(){
-        std::wstring d=i18n::text(L"BlueAsh 2.33.1\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
+        std::wstring d=i18n::text(L"BlueAsh 2.34.0\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
             i18n::text(L"\r\n상태: ")+status+i18n::text(L"\r\n최근 읽기: ")+lastRead+i18n::text(L" / 신규 읽은 바이트: ")+std::to_wstring(bytesRead)+i18n::text(L" / 읽기 오류: ")+std::to_wstring(readFailures)+
             i18n::text(L"\r\n최근 알림: ")+lastEvent+i18n::text(L"\r\n감시 파일 수: ")+std::to_wstring(streams.size());
         for(const auto& entry:streams)d+=L"\r\n"+entry.first+L" ["+std::to_wstring(entry.second.offset)+L" / "+std::to_wstring(entry.second.size)+L"]";
@@ -109,8 +109,19 @@ struct RaidWatch {
         showStatus();
         balloon::show(i18n::text(L"타르코프 시작 알림"),what,L"EscapeFromTarkov.exe");
     }
+    // No countdown seen before GameStarted (game 1.3.5.1 removed it): alert that the raid has started; the countdown alert stays first when it shows.
+    void startedAlert(){
+        deployment.finish();capture.stop();lastAlert=GetTickCount64();
+        SYSTEMTIME t;GetLocalTime(&t);wchar_t clock[32];swprintf(clock,32,L"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);
+        std::wstring what=i18n::text(L"레이드 시작 · 카운트다운 없음");
+        status=std::wstring(clock)+L" · "+what;
+        if(!sound())status+=i18n::text(L" / 소리 재생 실패");
+        lastEvent=status;showStatus();
+        balloon::show(i18n::text(L"타르코프 시작 알림"),what.c_str(),L"EscapeFromTarkov.exe");
+    }
     void pollDeployment(){
         ULONGLONG now=GetTickCount64();
+        if(enabled&&deployment.armed&&deployment.started){startedAlert();return;}
         if(!enabled||!deployment.armed){if(capture.target())capture.stop();return;}
         if(now/1000.0-deployment.since>600||!tarkovProcess()){deployment.cancel();capture.stop();return;}
         HWND h=wgc::window(tarkovPid);if(!h){if(capture.target())capture.stop();return;}
@@ -176,6 +187,7 @@ struct RaidWatch {
             }
             CloseHandle(h);
         }
+        if(baseline)deployment.started=false; // a GameStarted already in the log when BlueAsh starts is not a new raid
         baseline=false;pollDeployment();showStatus();
     }
     void load(){

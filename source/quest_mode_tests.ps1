@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop';function Assert($ok,$name){if(!$ok){throw $name}}
 $work=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($work)
 try{
  $dll=Join-Path $work 'CompanionUI.dll'
- Add-Type -Path @((Join-Path $PSScriptRoot '../companion/CompanionUI.cs'),(Join-Path $PSScriptRoot '../companion/MapSearch.cs'),(Join-Path $PSScriptRoot '../companion/UiFont.cs')) -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core,System.Net.Http,System.Web.Extensions,(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.Core.dll'),(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.WinForms.dll') -OutputAssembly $dll -OutputType Library
+ Add-Type -Path @((Join-Path $PSScriptRoot '../companion/CompanionUI.cs'),(Join-Path $PSScriptRoot '../companion/MapShare.cs'),(Join-Path $PSScriptRoot '../companion/MapSearch.cs'),(Join-Path $PSScriptRoot '../companion/UiFont.cs')) -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core,System.Net.Http,System.Web.Extensions,System.Security,(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.Core.dll'),(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.WinForms.dll') -OutputAssembly $dll -OutputType Library
  Add-Type -Path $dll
  $logs=Join-Path $work 'Logs'
  function Unix($local){[long]([DateTime]::Parse($local).ToUniversalTime()-[DateTime]'1970-01-01').TotalSeconds}
@@ -22,6 +22,17 @@ try{
  $pve=[ModePulse.Quests]::Active($logs,'pve');$pvp=[ModePulse.Quests]::Active($logs,'pvp-season')
  Assert ($pve.Contains($a) -and $pve.Contains($b) -and !$pve.Contains($c)) ('pve: '+(@($pve) -join ','))
  Assert ($pvp.Count -eq 1 -and $pvp.Contains($c)) ('pvp-season: '+(@($pvp) -join ','))
+ # Map side list: an active kill quest on Shoreline with no spot is listed there (not on Woods); once it has a spot on
+ # Shoreline it is a marker instead and leaves the list.
+ function Store($name,$places){$s=Join-Path $work $name;[void][IO.Directory]::CreateDirectory($s)
+  $q=@{name='Kill quest';places=$places;steps=@(@{text='Kill 5 PMC';optional=$false;maps=@('shoreline');type='shoot'})}
+  [IO.File]::WriteAllText([ModePulse.Quests]::CachePath($s,'pvp-season'),(@{keyDetails=16;quests=@{$c=$q}}|ConvertTo-Json -Depth 8));$s}
+ $s1=Store 'store1' @()
+ $side=[ModePulse.Quests]::SideQuests('shoreline',$logs,$s1)
+ Assert ($side.Count -eq 1 -and $side[0].Ref -eq $c -and $side[0].Condition.Length -gt 0) ('side list: '+$side.Count)
+ Assert ([ModePulse.Quests]::SideQuests('woods',$logs,$s1).Count -eq 0) 'side list on another map'
+ $s2=Store 'store2' @(@{map='shoreline';text='x';x=0;y=0;z=0;outline=@()})
+ Assert ([ModePulse.Quests]::SideQuests('shoreline',$logs,$s2).Count -eq 0) 'quest with a spot stays off the side list'
  # After a PvE prestige, taking up again quests finished before it is normal: it must not read as a wipe that hides
  # the quests taken since the prestige (real logs 2026-10-12: 6 of 47 PvE quests were left on the map).
  $logs=Join-Path $work 'Logs2';$q=1..4|ForEach-Object {([string]$_)*24}

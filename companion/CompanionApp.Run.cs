@@ -106,7 +106,7 @@ namespace ModePulse {
     var id=mapId.Substring(0,mapId.LastIndexOf('_'));var t=FandomMarkers.Transform(id,markerShipped);
     if(t==null||map.Canvas.MapImage==null){Status(T("이 지도는 스크린샷 위치 표시를 지원하지 않습니다 (탈출구 좌표가 부족한 지도)."));continue;}
     var c=map.Canvas;var img=FandomMarkers.ToImage(id,markerShipped,pos[0],pos[1],pos[2]);c.MeX=(float)img[0];c.MeY=(float)img[1];
-    c.MeDirX=(float)((t[0]*pos[3]+t[1]*pos[4])*c.MapImage.Width);c.MeDirY=(float)((t[3]*pos[3]+t[4]*pos[4])*c.MapImage.Height);c.MeShown=true;c.Invalidate();
+    c.MeDirX=(float)((t[0]*pos[3]+t[1]*pos[4])*c.MapImage.Width);c.MeDirY=(float)((t[3]*pos[3]+t[4]*pos[4])*c.MapImage.Height);c.MeShown=true;c.Invalidate();map.SharePosition(c.MeX,c.MeY,c.MeDirX,c.MeDirY);
     Status(T("내 위치 표시 · ")+DateTime.Now.ToString("HH:mm:ss")+T(" 스크린샷 기준 · 지도 키로 확인하세요."));
     if(config.shotDelete)shotDeletes.Add(new PendingDelete{Path=file,At=now.AddSeconds(2),Until=now.AddSeconds(20)});
    }

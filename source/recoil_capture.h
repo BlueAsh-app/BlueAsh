@@ -32,7 +32,7 @@ int step=0,mags=0;double calEnd=0,doneAt=0,prog=-1;bool keyHeld=false,keyDown=fa
 // pre-roll: the last ~3 s the live recorder kept before the key (frames shrunk as it shrinks them, its scale and the
 // columns to skip), so the ordinary aim movement before the first shot measures pixels per count (no wiggle needed)
 bool(*preroll)(std::vector<std::pair<double,recoil::Gray>>&,std::vector<recoil::Mouse>&,int&,int&,int&)=nullptr;std::vector<std::pair<double,recoil::Gray>> pre;int preScale=1,preL=0,preR=0;
-std::mutex mu;std::vector<recoil::Shift> shifts;std::vector<recoil::Mouse> mice;recoil::Icon icon;recoil::StillMap still;bool liveInput=false;void(*liveMouse)(const recoil::Mouse&)=nullptr;std::thread worker;HANDLE stopEvent=nullptr;std::wstring failure;
+std::mutex mu;std::vector<recoil::Shift> shifts;std::vector<recoil::Mouse> mice;recoil::Icon icon;recoil::StillMap still;bool liveInput=false;std::atomic<void(*)(const recoil::Mouse&)> liveMouse{nullptr};std::thread worker;HANDLE stopEvent=nullptr;std::wstring failure;
 void(*onSaved)()=nullptr; // the 에임랩 page refreshes its list
 
 // ---- the capture thread -------------------------------------------------------------------------------------------
@@ -182,6 +182,19 @@ LRESULT CALLBACK badgeProc(HWND h,UINT m,WPARAM w,LPARAM l){
         else if(state==Showing){if(qpcNow()-shownAt>7)hide();else{DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);DWORD gp=0;GetWindowThreadProcessId(game,&gp);if(pid!=gp)ShowWindow(badge,SW_HIDE);}}
         else{KillTimer(h,1);}return 0;}
     }return DefWindowProcW(h,m,w,l);}
+// The mouse is read on its own thread (a message-only window, high priority), not on BlueAsh's UI thread: while the UI
+// painted, raw input waited and a whole batch got one late time stamp (real records: the hand stood still for ~9 frames,
+// then jumped; the validation bench: 30 ms stalls failed 42 % of the analyses, 80 ms all of them).
+HWND mouseWin=nullptr;
+LRESULT CALLBACK mouseProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_INPUT){double now=qpcNow();RAWINPUT ri;UINT size=sizeof(ri);if(GetRawInputData((HRAWINPUT)l,RID_INPUT,&ri,&size,sizeof(RAWINPUTHEADER))!=(UINT)-1&&ri.header.dwType==RIM_TYPEMOUSE){
+        const RAWMOUSE& mo=ri.data.mouse;long dx=mo.usFlags&MOUSE_MOVE_ABSOLUTE?0:mo.lLastX,dy=mo.usFlags&MOUSE_MOVE_ABSOLUTE?0:mo.lLastY;int b=mo.usButtonFlags&RI_MOUSE_LEFT_BUTTON_DOWN?1:mo.usButtonFlags&RI_MOUSE_LEFT_BUTTON_UP?-1:0;
+        if(dx||dy||b){recoil::Mouse mm={now,dx,dy,b};if(auto lm=liveMouse.load())lm(mm);if(state==Recording){std::lock_guard<std::mutex> lk(mu);mice.push_back(mm);}}}}
+    return DefWindowProcW(h,m,w,l);}
+HWND ensureMouse(){if(mouseWin)return mouseWin;HANDLE ready=CreateEventW(nullptr,TRUE,FALSE,nullptr);if(!ready)return nullptr;
+    try{std::thread([ready]{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_HIGHEST);WNDCLASSW wc={};wc.lpfnWndProc=mouseProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshRawMouse";RegisterClassW(&wc);
+        HWND w=CreateWindowExW(0,wc.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,wc.hInstance,nullptr);mouseWin=w;SetEvent(ready);if(!w)return;MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0)DispatchMessageW(&msg);}).detach();}catch(...){}
+    WaitForSingleObject(ready,2000);CloseHandle(ready);return mouseWin;}
 void ensureBadge(){if(badge)return;dpi::Raw raw_; // physical pixels
     WNDCLASSW wc={};wc.lpfnWndProc=badgeProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshRecoilBadge";RegisterClassW(&wc);
     badge=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);}
@@ -192,7 +205,7 @@ std::wstring fmtw(const wchar_t* key,...){wchar_t s[512];va_list a;va_start(a,ke
 void start(){if(state==Recording)return;DWORD pid=pubggame::gamePid();HWND h=pid?wgc::window(pid):nullptr;if(!h)return;game=h;ensureBadge();if(!badge)return;
     {std::lock_guard<std::mutex> l(mu);shifts.clear();mice.clear();icon=recoil::Icon();failure.clear();still=recoil::StillMap();}card.on=false;
     pre.clear();{std::vector<recoil::Mouse> pm;if(preroll&&preroll(pre,pm,preScale,preL,preR)){std::lock_guard<std::mutex> l(mu);mice=pm;}else pre.clear();}
-    RAWINPUTDEVICE rid={1,2,RIDEV_INPUTSINK,badge};if(!RegisterRawInputDevices(&rid,1,sizeof(rid)))return;
+    HWND mw=ensureMouse();RAWINPUTDEVICE rid={1,2,RIDEV_INPUTSINK,mw};if(!mw||!RegisterRawInputDevices(&rid,1,sizeof(rid)))return;
     stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);startedAt=qpcNow();state=Recording;step=0;mags=0;calEnd=0;doneAt=0;prog=0;sweep=Sweep();
     try{worker=std::thread(capture,h);}catch(...){state=Idle;return;}
     guideText();SetTimer(badge,1,80,nullptr);}
@@ -244,13 +257,14 @@ void finish(){if(state!=Recording)return;if(stopEvent)SetEvent(stopEvent);if(wor
     if(!moves&&!clicks&&s.size()>=12){if(gameAdmin&&!selfElevated()){show(i18n::text(L"마우스 움직임을 읽지 못했습니다"),i18n::text(L"배그가 관리자 권한으로 실행 중입니다 · BlueAsh 설정 > 문제 해결에서 관리자 권한으로 다시 실행해 주세요"),2,RGB(240,180,90));}
         else{show(i18n::text(L"마우스 움직임을 읽지 못했습니다"),i18n::text(L"BlueAsh를 다시 켠 뒤 한 번 더 해 주세요"),2,RGB(240,180,90));}return;}
     if(!fail.empty()){show(i18n::text(L"화면을 캡처하지 못했습니다"),i18n::text(L"배그를 테두리 없는 창 모드로 켜 주세요"),2,RGB(240,180,90));return;}
-    if(!r.ok){const char* w=r.why.c_str();show(i18n::text(L"분석하지 못했습니다"),i18n::text(!strcmp(w,"still")&&r.movedV>=150?L"화면 움직임을 읽지 못했습니다 · 무늬가 있는 밝은 벽을 보고 더 천천히 움직여 주세요":!strcmp(w,"still")?L"보정이 부족했습니다 · 1단계에서 조준한 채 위아래로 천천히 움직여 주세요":!strcmp(w,"nofire")?L"사격이 없었습니다 · 왼쪽 버튼으로 쏘세요":!strcmp(w,"nopull")?L"아래로 당기지 않았습니다 · 반동을 당기며 쏘세요":!strcmp(w,"norecoil")?L"반동이 보이지 않았습니다 · 벽을 보고 쏘세요":L"너무 짧습니다 · 한 탄창을 쏘세요"),2,RGB(240,180,90));return;}
+    if(!r.ok){const char* w=r.why.c_str();show(i18n::text(L"분석하지 못했습니다"),i18n::text(!strcmp(w,"still")&&r.movedV>=150?L"화면 움직임을 읽지 못했습니다 · 무늬가 있는 밝은 벽을 보고 더 천천히 움직여 주세요":!strcmp(w,"still")?L"보정이 부족했습니다 · 1단계에서 조준한 채 위아래로 천천히 움직여 주세요":!strcmp(w,"nofire")?L"사격이 없었습니다 · 왼쪽 버튼으로 쏘세요":!strcmp(w,"nopull")?L"아래로 당기지 않았습니다 · 반동을 당기며 쏘세요":!strcmp(w,"norecoil")?L"반동이 보이지 않았습니다 · 벽을 보고 쏘세요":!strcmp(w,"range")?L"반동과 당긴 양이 맞지 않아 결과를 믿을 수 없습니다 · 다시 측정해 주세요":L"너무 짧습니다 · 한 탄창을 쏘세요"),2,RGB(240,180,90));return;}
     long long at=(long long)time(nullptr);char row[512];snprintf(row,512,"%lld\t%s\t%s\t%s\t%.3f\t%.4f\t%.1f\t%.1f\t%.1f\t%.2f\t%.4f\t%d\n",at,weapon.c_str(),ic.ok()?recoil::hex(ic).c_str():"",scope.c_str(),vm,r.ratio,r.recoil,r.pull,r.drift,r.fireSec,r.kV,r.burstRatios.empty()?r.bursts:(int)r.burstRatios.size());
     if(FILE* f=_wfopen((folder()+L"\\recoil.tsv").c_str(),L"ab")){fputs(row,f);fclose(f);}
     std::wstring tdir=folder()+L"\\recoil";CreateDirectoryW(tdir.c_str(),nullptr);if(FILE* f=_wfopen((tdir+L"\\"+std::to_wstring(at)+L".txt").c_str(),L"wb")){std::string body="aim="+pts(r.aim)+"\nhand="+pts(r.hand)+"\ngun="+pts(r.gun)+"\nlaser="+pts(r.laser)+"\n";
         // each magazine in detail (자세한 분석): its numbers, then its crosshair path (at most ~60 points)
         {char hb[48];snprintf(hb,48,"hcomp=%.3f\n",r.hComp);body+=hb;}if(sig.ok())body+="scope="+recoil::hex(sig)+"\n";
-        for(auto& b:r.each){char bl[200];snprintf(bl,200,"b=%.4f,%.2f,%.2f,%.1f,%.3f,%.1f,%.1f,%.1f,%d,%d\n",b.ratio,b.vErr,b.hErr,b.wrong,b.react,b.phase[0],b.phase[1],b.phase[2],b.shots,b.breakAt);body+=bl;std::vector<recoil::Pt> few;size_t st=std::max<size_t>(1,b.aim.size()/60);for(size_t i=0;i<b.aim.size();i+=st){few.push_back(b.aim[i]);}if(!b.aim.empty()&&(b.aim.size()-1)%st){few.push_back(b.aim.back());}body+="ba="+pts(few)+"\n";if(!b.shot.empty())body+="bs="+pts(b.shot)+"\n";}
+        for(auto& b:r.each){char bl[260];snprintf(bl,260,"b=%.4f,%.2f,%.2f,%.1f,%.3f,%.1f,%.1f,%.1f,%d,%d,%.3f,%ld,%d,%.1f\n",b.ratio,b.vErr,b.hErr,b.wrong,b.react,b.phase[0],b.phase[1],b.phase[2],b.shots,b.breakAt,b.stall,b.stallCnt,b.lifts,b.jitter);body+=bl;
+            if(!b.curve.empty()){body+="bc=";for(size_t i=0;i<b.curve.size();i++){char c[16];snprintf(c,16,i?",%.0f":"%.0f",b.curve[i]);body+=c;}body+="\n";}std::vector<recoil::Pt> few;size_t st=std::max<size_t>(1,b.aim.size()/60);for(size_t i=0;i<b.aim.size();i+=st){few.push_back(b.aim[i]);}if(!b.aim.empty()&&(b.aim.size()-1)%st){few.push_back(b.aim.back());}body+="ba="+pts(few)+"\n";if(!b.shot.empty())body+="bs="+pts(b.shot)+"\n";}
         fputs(body.c_str(),f);fclose(f);}
     // the badge's words come from the Aim Lab page (it knows the earlier records: the steady value, the gun's scope)
     std::wstring t1,t2;if(describe)describe(at,weapon,vm,r.ratio,t1,t2);else{wchar_t a[16],b2[16];swprintf(a,16,L"%.2f",vm);swprintf(b2,16,L"%.2f",vm*r.ratio);t1=fmtw(L"수직 감도 %ls → %ls 추천",a,b2);}

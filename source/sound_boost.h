@@ -83,7 +83,7 @@ struct Done final:IActivateAudioInterfaceCompletionHandler,IAgileObject {
 WAVEFORMATEX floatFormat(){WAVEFORMATEX f={};f.wFormatTag=WAVE_FORMAT_IEEE_FLOAT;f.nChannels=2;f.nSamplesPerSec=48000;f.wBitsPerSample=32;f.nBlockAlign=8;f.nAvgBytesPerSec=48000*8;return f;}
 
 // ---- the engine thread ----------------------------------------------------------------------------------------------
-std::thread worker;HANDLE stopEvent=nullptr;std::atomic<bool> running{false};std::atomic<int> wantPreset{0};DWORD enginePid=0,lastPid=0;ULONGLONG failedAt=0;int failures=0;
+std::thread worker;HANDLE stopEvent=nullptr;std::atomic<bool> running{false};std::atomic<int> wantPreset{0};DWORD enginePid=0,lastPid=0;ULONGLONG failedAt=0;int failures=0;std::atomic<bool> loopBlocked{false};
 std::wstring deviceName(IMMDevice* d){Com<IPropertyStore> ps;std::wstring n;if(SUCCEEDED(d->OpenPropertyStore(STGM_READ,ps.out()))){
     static const PROPERTYKEY friendly={{0xa45c254e,0xdf1c,0x4efd,{0x80,0x20,0x67,0xd1,0x46,0xa8,0x50,0xe0}},14};PROPVARIANT v;PropVariantInit(&v);if(SUCCEEDED(ps->GetValue(friendly,&v))&&v.vt==VT_LPWSTR&&v.pwszVal)n=v.pwszVal;PropVariantClear(&v);}return n;}
 void run(DWORD pid){
@@ -111,9 +111,11 @@ void run(DWORD pid){
         if(SUCCEEDED(hr))hr=act(L"VAD\\Process_Loopback",__uuidof(IAudioClient),&cb->var,cb.p,op.out());
         if(SUCCEEDED(hr)){HANDLE w[]={stopEvent,cb->done};DWORD r=WaitForMultipleObjects(2,w,FALSE,10000);hr=r==WAIT_OBJECT_0+1?cb->result:HRESULT_FROM_WIN32(r==WAIT_TIMEOUT?ERROR_TIMEOUT:ERROR_CANCELLED);}
         if(SUCCEEDED(hr)){cap.p=cb->client;cb->client=nullptr;WAVEFORMATEX f=floatFormat();
-            hr=cap->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_LOOPBACK|AUDCLNT_STREAMFLAGS_EVENTCALLBACK|AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,200000,0,&f,nullptr);}
+            hr=cap->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_LOOPBACK|AUDCLNT_STREAMFLAGS_EVENTCALLBACK|AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,1000000,0,&f,nullptr);} /* 100 ms of room: the once-a-second session check (COM, on this thread) can take longer than 20 ms, and a 20 ms buffer lost the sound in between; reading drains what is there, so no extra delay */
         if(SUCCEEDED(hr)){hr=cap->GetService(__uuidof(IAudioCaptureClient),(void**)cc.out());}if(SUCCEEDED(hr)){hr=cap->SetEventHandle(capEvent);}if(SUCCEEDED(hr)){hr=cap->Start();}
-        if(FAILED(hr)&&fail.empty())fail=i18n::text(L"배그 소리를 받지 못했습니다")+(L" ("+hrtext(hr)+L")");}
+        // 0x80070002: Windows refuses per-program capture for every program (seen on the dev PC after days of uptime, Discord too) - not PUBG's fault
+        if(FAILED(hr)&&fail.empty()){loopBlocked=hr==HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);fail=loopBlocked?i18n::text(L"Windows가 지금 프로그램별 소리 받기를 막고 있습니다. PC를 다시 시작하면 해결됩니다"):i18n::text(L"배그 소리를 받지 못했습니다")+(L" ("+hrtext(hr)+L")");}}
+     if(SUCCEEDED(hr))loopBlocked=false;
      // 2. the output, then 3. PUBG muted (only now: the processed sound is ready to take over)
      if(SUCCEEDED(hr)){hr=openRender();if(FAILED(hr))fail=i18n::text(L"출력 장치를 열지 못했습니다")+(L" ("+hrtext(hr)+L")");}
      ULONGLONG lastCheck=0,reopenWindow=GetTickCount64(),stopAt=0;int reopens=0;std::vector<float> buf;bool stopping=false;
@@ -255,7 +257,8 @@ void poll(){static bool first=true;if(first){first=false;restoreMark();} /* a cr
         if(pid&&pid!=lastPid){lastPid=pid;failures=0;failedAt=0;if(state==Failed)state=Waiting;} // a new PUBG run starts clean
         if(pid&&!running){if(worker.joinable())stop();ULONGLONG now=GetTickCount64();
             // a failure is retried after 30 s, three times per PUBG run; then it waits for the switch or the next run
-            if(state!=Failed)start(pid);else if(!failedAt)failedAt=now;else if(failures<3&&now-failedAt>30000){failures++;failedAt=0;start(pid);}}
+            // Windows blocking capture is retried every 2 minutes for good (one cheap call): it starts by itself once Windows allows it again
+            if(state!=Failed)start(pid);else if(!failedAt)failedAt=now;else if((failures<3&&now-failedAt>30000)||(loopBlocked&&now-failedAt>120000)){failures++;failedAt=0;start(pid);}}
         // the toast: the first time this PUBG run is really processed, once PUBG is the front window
         if(state==Applied&&toastFor!=pid&&(testPid()||pubggame::foreground(pid))){toastFor=pid;HWND g=wgc::window(pid);if(g){toast.hold=20000;}if(g)toast.show(g,i18n::text(L"블루애쉬 사운드 부스트가 활성화되었습니다."),std::wstring(presetName(wantPreset))+L" · "+i18n::text(L"배그에만 적용"));}}
     if(before!=state&&changed)changed();}

@@ -37,5 +37,7 @@ int main(){
  gate.line("application|GameStarted",52);assert(!gate.armed);
  gate={};gate.line("application|MatchingCompleted:40",1);gate.line("PrepareSelectedProfileLocally ProfileId: example",2);assert(gate.armed);
  gate.line("application|GameStarted",3);gate.line("SelectProfile ProfileId: example",4);assert(!gate.armed);
+ gate={};gate.line("application|MatchingCompleted:40",1);assert(!gate.started);gate.line("application|GameStarted",2);assert(gate.armed&&gate.started); // no countdown: the start itself is the fallback
+ gate.finish();assert(!gate.started);gate.line("application|GameStarted",3);assert(!gate.started); // after the countdown alert, no second alert
  std::cout<<"PASS: deployment milliseconds / countdown evidence / threshold / gaps / cancellation / once\n";
 }

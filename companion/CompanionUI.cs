@@ -627,7 +627,7 @@ namespace ModePulse {
   public static string CachePath(string store,string mode){return System.IO.Path.Combine(store,"quest-places-"+mode+(I18n.Language=="ko"?"":"."+I18n.ApiLocale)+".json");}
   public static void RefreshIfStale(string store,string mode,TimeSpan maxAge){
    if(mode.Length==0)return;var path=CachePath(store,mode);
-   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=15)return;}}catch{}
+   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=16)return;}}catch{}
    lock(refreshing){if(!refreshing.Add(mode))return;}
    var t=new System.Threading.Thread(()=>{try{var json=Build(mode);var tmp=path+".tmp";System.IO.File.WriteAllText(tmp,json);if(System.IO.File.Exists(path))System.IO.File.Replace(tmp,path,null);else System.IO.File.Move(tmp,path);LastError="";}catch(Exception e){LastError=e.Message;}finally{lock(refreshing)refreshing.Remove(mode);}});
    t.IsBackground=true;t.Priority=System.Threading.ThreadPriority.BelowNormal;t.Start();
@@ -715,18 +715,18 @@ namespace ModePulse {
       var outline=new List<double>();foreach(IDictionary q in Seq(z.Contains("outline")?z["outline"]:null)){outline.Add(Convert.ToDouble(q["x"]));outline.Add(Convert.ToDouble(q["z"]));}
       places.Add(new Dictionary<string,object>{{"map",map},{"text",text},{"x",Convert.ToDouble(p["x"])},{"y",p.Contains("y")?Convert.ToDouble(p["y"]):0.0},{"z",Convert.ToDouble(p["z"])},{"outline",outline}});}}
     var steps=new List<object>();foreach(IDictionary o in Seq(t.Contains("objectives")?t["objectives"]:null)){var text=objective(o);if(text.Length==0)continue;var on=new List<object>();foreach(var mp in Seq(o.Contains("maps")?o["maps"]:null)){string mid;if(maps.TryGetValue(Convert.ToString(mp),out mid))on.Add(mid);}
-     steps.Add(new Dictionary<string,object>{{"text",text},{"optional",o.Contains("optional")&&Convert.ToBoolean(o["optional"])},{"maps",on}});}
+     steps.Add(new Dictionary<string,object>{{"text",text},{"optional",o.Contains("optional")&&Convert.ToBoolean(o["optional"])},{"maps",on},{"type",o.Contains("type")?Convert.ToString(o["type"]):""}});}
     // Keys the quest needs (tarkov.dev neededKeys: per map, any one of the listed keys), names in the UI language;
     // The server records whether the guide supports required, optional, or an unknown status.
     // A key whose locks are all on other maps is a data slip (Vitamins listed a Shoreline key on Factory): left out.
     var needed=new List<object>();foreach(IDictionary nk in Seq(t.Contains("neededKeys")?t["neededKeys"]:null)){string nm;maps.TryGetValue(Convert.ToString(nk["map"]),out nm);var ids=new List<object>();
      foreach(var k in Seq(nk["keys"])){var kid=Convert.ToString(k);HashSet<string> on;if(nm!=null&&keyMaps.TryGetValue(kid,out on)&&!on.Contains(nm))continue;ids.Add(kid);}if(ids.Count==0)continue;
      needed.Add(new Dictionary<string,object>{{"map",nm??""},{"keys",ids.ConvertAll(k=>(object)new Dictionary<string,object>{{"id",k},{"name",itemNames!=null?Tr(itemNames,k+" Name"):Convert.ToString(k)},{"need",KeyNeed(keyNeeds,Convert.ToString(t["id"]),Convert.ToString(k))}})}});}
-    if(places.Count>0)outQuests[Convert.ToString(t["id"])]=new Dictionary<string,object>{{"name",QuestName(ko,briefs,t,sameQuest(t))},{"places",places},{"steps",steps},{"needed",needed},{"trader",Convert.ToString(t["trader"])},{"wiki",t.Contains("wikiLink")?Convert.ToString(t["wikiLink"]):""},{"brief",sameQuest(t)?Brief(briefs,Convert.ToString(t["id"])):""},{"level",t.Contains("minPlayerLevel")?Convert.ToInt32(t["minPlayerLevel"]):0}};}
+    outQuests[Convert.ToString(t["id"])]=new Dictionary<string,object>{{"name",QuestName(ko,briefs,t,sameQuest(t))},{"places",places},{"steps",steps},{"needed",needed},{"trader",Convert.ToString(t["trader"])},{"wiki",t.Contains("wikiLink")?Convert.ToString(t["wikiLink"]):""},{"brief",sameQuest(t)?Brief(briefs,Convert.ToString(t["id"])):""},{"level",t.Contains("minPlayerLevel")?Convert.ToInt32(t["minPlayerLevel"]):0}};}
    // Trader names in the UI language (for the quest card).
    var traders=new Dictionary<string,object>();try{var tn=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"traders_"+I18n.ApiLocale)))["data"] as IDictionary;if(tn!=null)foreach(DictionaryEntry e in tn){var k=Convert.ToString(e.Key);if(k.EndsWith(" Nickname"))traders[k.Substring(0,k.Length-9)]=Convert.ToString(e.Value);}}catch{}
    var barters=new Dictionary<string,List<object>>();try{var all=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"barters")))["data"];foreach(IDictionary trade in Seq(all)){var item=trade.Contains("offeredItem")?trade["offeredItem"] as IDictionary:null;if(item==null||!item.Contains("item"))continue;var itemId=Convert.ToString(item["item"]);if(!keyInfo.ContainsKey(itemId))continue;var vendor=Convert.ToString(trade["trader"]);object label;if(!traders.TryGetValue(vendor,out label))continue;var level=trade.Contains("minTraderLevel")?Convert.ToInt32(trade["minTraderLevel"]):0;var s=I18n.Format("{0} 우호도 {1} · 물물교환",Convert.ToString(label),level);if(trade.Contains("taskUnlock")&&!string.IsNullOrEmpty(Convert.ToString(trade["taskUnlock"])))s+=" · "+I18n.Text("퀘스트 완료 필요");if(!barters.ContainsKey(itemId))barters[itemId]=new List<object>();if(!barters[itemId].Contains(s))barters[itemId].Add(s);}}catch{}
-   return js.Serialize(new Dictionary<string,object>{{"keyDetails",15},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
+   return js.Serialize(new Dictionary<string,object>{{"keyDetails",16},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
   }
   // Fandom boss, cultist and PMC-spawn pins in the UI language with this mode's spawn chance as the note; descriptions
   // translated line by line (FandomText). Exit names stay as they are.
@@ -798,6 +798,19 @@ namespace ModePulse {
   // only counted so the map can say so. They appear by themselves once tarkov.dev publishes them (daily refresh).
   public static int Unlisted(string logs,string store){var mode=CurrentMode(logs);if(mode.Length==0)return 0;var root=FandomMarkers.Parsed(CachePath(store,mode));var data=root==null?null:root["quests"] as IDictionary;if(data==null)return 0;
    var all=new HashSet<string>();foreach(var k in data.Keys)all.Add(Convert.ToString(k));if(!root.Contains("listed"))return 0;foreach(var k in (IEnumerable)root["listed"])all.Add(Convert.ToString(k));int n=0;foreach(var q in Active(logs,mode))if(!all.Contains(q))n++;return n;}
+  // Active quests with work on this map but no spot drawn here: kill quests (also "any map" ones) and objectives
+  // tarkov.dev ties to the map without a position. Map-specific first; a row opens the same quest card as a marker.
+  public static List<Pin> SideQuests(string id,string logs,string store){
+   var list=new List<Pin>();var anyMap=new List<Pin>();var mode=CurrentMode(logs);if(mode.Length==0)return list;
+   var root=FandomMarkers.Parsed(CachePath(store,mode));var data=root==null?null:root["quests"] as IDictionary;if(data==null)return list;
+   foreach(var q in Active(logs,mode)){if(!data.Contains(q))continue;var quest=(IDictionary)data[q];bool placed=false;
+    foreach(IDictionary p in Seq(quest.Contains("places")?quest["places"]:null))if(Convert.ToString(p["map"])==id)placed=true;if(placed)continue;
+    bool here=false,kill=false,extract=false,anywhere=false;
+    foreach(IDictionary st in Seq(quest.Contains("steps")?quest["steps"]:null)){var type=st.Contains("type")?Convert.ToString(st["type"]):"";var maps=new List<string>();foreach(var m in Seq(st["maps"]))maps.Add(Convert.ToString(m));
+     if(maps.Contains(id)){here=true;if(type=="shoot")kill=true;else if(type=="extract")extract=true;}else if(maps.Count==0&&type=="shoot")anywhere=true;}
+    if(!here&&!anywhere)continue;
+    (here?list:anyMap).Add(new Pin{Kind="quest",Ref=q,Name=Convert.ToString(quest["name"]),Condition=I18n.Text(!here?"킬 퀘스트 · 모든 맵":kill?"킬 퀘스트":extract?"탈출 퀘스트":"위치 정보 없음")});}
+   Comparison<Pin> byName=(a,b)=>string.Compare(a.Name,b.Name,StringComparison.CurrentCulture);list.Sort(byName);anyMap.Sort(byName);list.AddRange(anyMap);return list;}
   // Pins for the active quests on this map: nearby objectives (within 2% of the image) share one pin.
   public static List<Pin> Pins(string id,string logs,string store,string shippedMarkers){
    var pins=new List<Pin>();var t=FandomMarkers.Transform(id,shippedMarkers);var mode=CurrentMode(logs);if(t==null||mode.Length==0)return pins;
@@ -1057,7 +1070,7 @@ namespace ModePulse {
   }
   public static string Next(){string f;return queue.TryDequeue(out f)?f:null;}
  }
- public class MapCanvas:Control {
+ public partial class MapCanvas:Control {
   public Image MapImage;public List<Pin> Pins=new List<Pin>();public HashSet<string> Available=new HashSet<string>();public Dictionary<string,TaxiState> TaxiStates=new Dictionary<string,TaxiState>();
   // Player position from the last in-raid screenshot (normalised) and facing (image-pixel direction).
   public bool MeShown;public float MeX,MeY,MeDirX,MeDirY;
@@ -1109,13 +1122,33 @@ namespace ModePulse {
   }
   // This map's bosses and their spawn chance (Quests.BossSummary): first line bold, in a dark box at the top-left.
   public string Info="";
-  void DrawInfo(Graphics g){
-   if(string.IsNullOrEmpty(Info))return;var lines=Info.Split('\n');float pad=8,y0=10,x0=10,w=0,h=0;var sizes=new SizeF[lines.Length];
+  float DrawInfo(Graphics g){
+   if(string.IsNullOrEmpty(Info))return 0;var lines=Info.Split('\n');float pad=8,y0=10,x0=10,w=0,h=0;var sizes=new SizeF[lines.Length];
    for(int i=0;i<lines.Length;i++){sizes[i]=g.MeasureString(lines[i],i==0?tipBold:tipFont);w=Math.Max(w,sizes[i].Width);h+=sizes[i].Height;}
+   if(SideQuests.Count>0)w=Math.Max(w,300*DeviceDpi/96f-pad*2); // same width as the quest list under it
    var box=new RectangleF(x0,y0,w+pad*2,h+pad*2);using(var path=new GraphicsPath()){float d=10;path.AddArc(box.Left,box.Top,d,d,180,90);path.AddArc(box.Right-d,box.Top,d,d,270,90);path.AddArc(box.Right-d,box.Bottom-d,d,d,0,90);path.AddArc(box.Left,box.Bottom-d,d,d,90,90);path.CloseFigure();
     using(var b=new SolidBrush(Color.FromArgb(215,14,18,26)))g.FillPath(b,path);using(var pen=new Pen(Color.FromArgb(120,90,110,150),1f))g.DrawPath(pen,path);}
    float y=y0+pad;using(var ink=new SolidBrush(Color.FromArgb(240,240,244,252)))using(var dim=new SolidBrush(Color.FromArgb(230,190,200,218)))for(int i=0;i<lines.Length;i++){g.DrawString(lines[i],i==0?tipBold:tipFont,i==0?ink:dim,x0+pad,y);y+=sizes[i].Height;}
+   return box.Bottom;
   }
+  // Active quests on this map with no spot (Quests.SideQuests): a list under the boss box; a row opens its card (PinClicked).
+  public List<Pin> SideQuests=new List<Pin>();readonly List<KeyValuePair<RectangleF,Pin>> sideRows=new List<KeyValuePair<RectangleF,Pin>>();Pin sideHover;
+  Pin SideAt(Point at){foreach(var r in sideRows)if(r.Key.Contains(at))return r.Value;return null;}
+  void DrawSide(Graphics g,float top){sideRows.Clear();if(SideQuests.Count==0)return;
+   float k=DeviceDpi/96f,pad=8*k,x0=10,w=300*k,line=tipFont.GetHeight(g),rowH=line*2+8*k,head=tipBold.GetHeight(g)+6*k;
+   int n=Math.Max(1,Math.Min(SideQuests.Count,(int)((Height-top-80*k-head-pad*2)/rowH)));int rest=SideQuests.Count-n;if(rest>0&&n>1){n--;rest++;}
+   var box=new RectangleF(x0,top,w,pad*2+head+n*rowH+(rest>0?line+4*k:0));
+   Theme.Round(g,box,10,Color.FromArgb(215,14,18,26),Color.FromArgb(120,90,110,150),1f);
+   using(var ink=new SolidBrush(Color.FromArgb(240,240,244,252)))using(var dim=new SolidBrush(Color.FromArgb(220,170,182,204)))using(var sf=new StringFormat(StringFormatFlags.NoWrap){Trimming=StringTrimming.EllipsisCharacter})using(var mid=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+    g.DrawString(I18n.Format("위치 없는 퀘스트 {0}개",SideQuests.Count),tipBold,ink,box.X+pad,box.Y+pad);float y=box.Y+pad+head;
+    for(int i=0;i<n;i++){var p=SideQuests[i];var row=new RectangleF(box.X+4*k,y,box.Width-8*k,rowH);sideRows.Add(new KeyValuePair<RectangleF,Pin>(row,p));
+     if(p==sideHover)Theme.Round(g,row,8,Color.FromArgb(55,24,160,255),Color.FromArgb(0,0,0,0),1f);
+     float r=9*k,cx=row.X+pad+r-4*k,cy=y+rowH/2;using(var b=new SolidBrush(QuestBlue))g.FillEllipse(b,cx-r,cy-r,2*r,2*r);using(var rim=new Pen(Color.White,1.4f))g.DrawEllipse(rim,cx-r,cy-r,2*r,2*r);
+     g.DrawString("!",pinFont,Brushes.White,new RectangleF(cx-r,cy-r,2*r,2*r),mid);
+     float tx=cx+r+8*k,tw=row.Right-tx-6*k;g.DrawString(p.Name,tipFont,ink,new RectangleF(tx,y+4*k,tw,line),sf);g.DrawString(p.Condition,tipFont,dim,new RectangleF(tx,y+4*k+line,tw,line),sf);y+=rowH;}
+    if(rest>0)g.DrawString(I18n.Format("외 {0}개",rest),tipFont,dim,box.X+pad,y+2*k);}
+  }
+  void DrawOverlays(Graphics g){float bottom=DrawInfo(g);DrawSide(g,bottom>0?bottom+8:10);DrawShareBanner(g);}
   protected override void OnPaint(PaintEventArgs e){
    var g=e.Graphics;if(MapImage==null||Width<1||Height<1){using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,ClientRectangle);return;}
    var o=Origin;float s=Scale;bool sameView=cache!=null&&cacheSize==Size&&cacheZoom==Zoom;
@@ -1132,8 +1165,8 @@ namespace ModePulse {
    }
    g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
    if(pinFont==null){pinFont=BlueAshUi.UiFont.New(I18n.FontName,9.5f,FontStyle.Bold);tipFont=BlueAshUi.UiFont.New(I18n.FontName,9.5f);tipBold=BlueAshUi.UiFont.New(I18n.FontName,10.5f,FontStyle.Bold);}
-   DrawInfo(g);DrawStoryChip(g);
-   if(Pins.Count==0&&!MeShown){DrawKeyTip(g);return;}
+   PaintSketch(g);DrawStoryChip(g);
+   if(Pins.Count==0&&!MeShown){DrawOverlays(g);DrawKeyTip(g);return;}
    float big=Radius,small=big*0.42f;
    using(var plate=new SolidBrush(Color.FromArgb(200,14,14,15)))
    using(var dot=new SolidBrush(Color.FromArgb(225,226,214,170)))using(var dotEdge=new Pen(Color.FromArgb(220,10,10,10),1.5f))using(var pick=new Pen(Color.FromArgb(255,255,214,64),2.5f)){
@@ -1164,7 +1197,7 @@ namespace ModePulse {
    if(Pins.Count>0)foreach(var p in Pins)if(p.Kind=="quest"){var at=ToScreen(p);DrawQuest(g,at.X,at.Y,Radius*0.55f,p.Count);}
    if(MeShown)DrawMe(g);else if((Available.Count>0||HighlightRef.Length>0)&&!pulse.Enabled)pulse.Start();
    foreach(var p in Pins)if(IsHighlighted(p))DrawFocusedKey(g,p,unchecked(Environment.TickCount-keyJumpAt));
-   if(hover!=null&&dragging==null)DrawTip(g,hover);DrawKeyTip(g);
+   DrawOverlays(g);if(hover!=null&&dragging==null)DrawTip(g,hover);DrawKeyTip(g);
   }
   // Quest objective: a round sky-blue "!" (or count) balloon on a thin stem, its tip on the spot. Blue and round so it
   // never reads as a PMC spawn (yellow triangle); the balloon bobs gently (the tip stays put) so quests stand out from
@@ -1368,8 +1401,8 @@ namespace ModePulse {
     using(var b=new SolidBrush(color))g.DrawString(shown[i].Key,shown[i].Value,b,new RectangleF(x+pad+2,cy,maxW,sizes[i].Height));cy+=sizes[i].Height;}  }
   void Select(Pin p){Selected=p;var h=SelectionChanged;if(h!=null)h(this,EventArgs.Empty);Invalidate();}
   protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);Focus();}
-  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(hover!=null){hover=null;Invalidate();}}
-  protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(MapImage==null)return;
+  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(hover!=null||sideHover!=null){hover=null;sideHover=null;Invalidate();}}
+  protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(MapImage==null)return;if(ShareDown(e))return;
    if(EditMode){
     var hit=PinAt(e.Location);
     if(e.Button==MouseButtons.Right){if(hit!=null){Pins.Remove(hit);if(Selected==hit)Select(null);Dirty=true;hover=null;Invalidate();}return;}
@@ -1378,20 +1411,22 @@ namespace ModePulse {
      if(nx<0||nx>1||ny<0||ny>1)return;hit=new Pin{X=nx,Y=ny};Pins.Add(hit);Dirty=true;}
     Select(hit);dragging=hit;Capture=true;return;
    }
-   if(e.Button!=MouseButtons.Left)return;drag=true;last=e.Location;Capture=true;downAt=e.Location;downPin=PinAt(e.Location);
+   if(e.Button!=MouseButtons.Left)return;drag=true;last=e.Location;Capture=true;downAt=e.Location;downPin=SideAt(e.Location)??PinAt(e.Location);
   }
   // A click (no drag) on a quest marker opens its card (MapWindow.ShowQuest).
   public event EventHandler<PinEventArgs> PinClicked;Point downAt;Pin downPin;
   protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);
+   if(dragging==null&&!drag&&ShareMove(e))return;
    if(dragging!=null){var o=Origin;float s=Scale;dragging.X=Math.Max(0,Math.Min(1,(e.X-o.X)/(MapImage.Width*s)));dragging.Y=Math.Max(0,Math.Min(1,(e.Y-o.Y)/(MapImage.Height*s)));Invalidate();return;}
    if(drag){PanX+=e.X-last.X;PanY+=e.Y-last.Y;last=e.Location;Moved();return;}
+   var sh=SideAt(e.Location);if(sh!=sideHover){sideHover=sh;Invalidate();}if(sh!=null){if(hover!=null){hover=null;Invalidate();}Cursor=Cursors.Hand;return;}
    var h=PinAt(e.Location);if(h!=hover||(h!=null&&e.Location!=hoverAt)){hover=h;hoverAt=e.Location;Invalidate();}
    Cursor=(h!=null&&(h.Kind=="quest"||h.Kind=="story")||storyChip.Contains(e.Location))&&!EditMode?Cursors.Hand:Cursors.Default;
   }
-  protected override void OnMouseUp(MouseEventArgs e){if(dragging!=null){dragging=null;Dirty=true;}
+  protected override void OnMouseUp(MouseEventArgs e){if(ShareUp(e)){base.OnMouseUp(e);return;}if(dragging!=null){dragging=null;Dirty=true;}
    bool still=Math.Abs(e.X-downAt.X)<5&&Math.Abs(e.Y-downAt.Y)<5;
    if(drag&&downPin==null&&still&&storyChip.Contains(e.Location)&&storyChip.Contains(downAt))downPin=new Pin{Kind="story",Ref=StoryUnknown,Story="unknown"};
-   bool click=drag&&downPin!=null&&(downPin.Kind=="quest"||downPin.Kind=="story")&&still&&(downPin.Story=="unknown"||PinAt(e.Location)==downPin);var hit=downPin;downPin=null;
+   bool click=drag&&downPin!=null&&(downPin.Kind=="quest"||downPin.Kind=="story")&&still&&(downPin.Story=="unknown"||PinAt(e.Location)==downPin||SideAt(e.Location)==downPin);var hit=downPin;downPin=null;
    drag=false;Capture=false;base.OnMouseUp(e);if(click){var c=PinClicked;if(c!=null)c(this,new PinEventArgs(hit));}}
   protected override void OnMouseWheel(MouseEventArgs e){ZoomAt(e.Delta>0?1.2f:1/1.2f,e.Location);base.OnMouseWheel(e);}
   protected override void Dispose(bool d){if(d){settle.Dispose();pulse.Dispose();if(MapImage!=null)MapImage.Dispose();foreach(var f in new[]{pinFont,tipFont,tipBold})if(f!=null)f.Dispose();if(cache!=null)cache.Dispose();}base.Dispose(d);}
@@ -2180,7 +2215,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    public override Color SeparatorDark{get{return Theme.Border;}}public override Color SeparatorLight{get{return Theme.Panel;}}
    public override Color CheckBackground{get{return Theme.Accent;}}public override Color CheckSelectedBackground{get{return Theme.Accent;}}public override Color CheckPressedBackground{get{return Theme.Accent;}}}
  }
- public class MapWindow:Form {
+ public partial class MapWindow:Form {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr pid);
@@ -2199,7 +2234,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   public ComboBox PinName=new ComboBox();public TextBox Condition=new TextBox(),Destination=new TextBox();public CheckBox Taxi=new CheckBox();public Button DeletePin=new ThemeButton(),ClearPins=new ThemeButton();
   // Quest card over the map (MapCanvas.PinClicked); MapId/QuestLogs/Store set by the helper's Load-Map.
   public QuestCard Card=new QuestCard{Visible=false};public string MapId="",QuestLogs="",Store="";
-  public bool Typing{get{return ActiveControl is TextBox||ActiveControl==PinName;}}
+  // Typing anywhere in the window (pin name, the 같이 그리기 card's name and code boxes): keys go to the box, not to closing the map.
+  public bool Typing{get{return ActiveControl is TextBox||ActiveControl==PinName||FocusedBox(this);}}
+  static bool FocusedBox(Control root){foreach(Control c in root.Controls){if(c.Focused&&c is TextBoxBase)return true;if(c.HasChildren&&FocusedBox(c))return true;}return false;}
   Pin shownPin;
   // ---- Story helper: card, ticks, locate, filters ----
   public event EventHandler StoryChanged;public event EventHandler<KeyLocationEventArgs> StoryLocateRequested;
@@ -2301,7 +2338,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    Maps.Width=200;Role.Width=80;
    var filters=Flat(I18n.Text("필터"));filters.Click+=delegate{OpenFilters(filters);};var fit=Flat(I18n.Text("맞춤"));fit.Click+=delegate{Canvas.ResetView();};var edit=Flat(I18n.Text("편집"));editButton=edit;edit.Click+=delegate{SetEditMode(!editBar.Visible);};
    var close=new ThemeButton{Text="✕",FlatStyle=FlatStyle.Flat,BackColor=CloseBg,ForeColor=Theme.Ink,TabStop=false,Cursor=Cursors.Hand};close.FlatAppearance.BorderSize=0;close.FlatAppearance.MouseOverBackColor=Theme.AccentHover;close.Click+=delegate{HideMap();};
-   tools.Controls.AddRange(new Control[]{Maps,Role,filters,fit,edit,close});header.Controls.Add(title);header.Controls.Add(tools);
+   tools.Controls.AddRange(new Control[]{Maps,Role});tools.Controls.AddRange(ShareButtons());tools.Controls.AddRange(new Control[]{filters,fit,edit,close});header.Controls.Add(title);header.Controls.Add(tools);
    // Drag the panel by its header like a game window.
    MouseEventHandler grab=(s,e)=>{if(e.Button==MouseButtons.Left){ReleaseCapture();SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}};header.MouseDown+=grab;title.MouseDown+=grab;
    // Pin editing tools stay hidden until "편집".
@@ -2327,14 +2364,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    Card.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;Canvas.Controls.Add(Card);
    filterMenu.Closing+=(s,e)=>{if(e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;};
    Canvas.PinClicked+=(s,e)=>{if(e.Pin.Story=="unknown"){var ids=new List<string>(e.Pin.Ref.Split(','));ShowStory(ids,ids[0]);}else ShowQuest(e.Pin);};Card.NeededKeys=q=>Quests.NeededKeys(q,QuestLogs,Store,MyKeys);
-   Controls.Add(Canvas);Controls.Add(KeyList);Controls.Add(State);Controls.Add(editBar);Controls.Add(header);Bind();
+   Controls.Add(Canvas);Controls.Add(KeyList);Controls.Add(State);Controls.Add(editBar);Controls.Add(header);Bind();InitShare();
    EventHandler retitle=delegate{title.Text=I18n.Text("지도")+"  ·  "+Maps.SelectedItem+"  ·  "+Role.SelectedItem;};Maps.SelectedIndexChanged+=retitle;Role.SelectedIndexChanged+=retitle;
    FormClosing+=delegate(object s,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideMap();}};
    // Quick exits: Esc always; the map key, Tab and movement keys (W A S D) too unless typing in the editor,
    // so the map gets out of the way the moment you start moving.
    // Esc steps back one layer: the quest card, then the map. The map key closes everything; it is
    // handled by the helper's key watcher (also when the map has focus), so it is not handled here as well.
-   KeyDown+=delegate(object s,KeyEventArgs e){bool typing=ActiveControl is TextBox||ActiveControl==PinName;
+   KeyDown+=delegate(object s,KeyEventArgs e){if(ShareKey(e))return;bool typing=Typing;
     if(e.KeyCode==Keys.Escape&&CardOpen){CloseCard();Canvas.Focus();e.Handled=true;e.SuppressKeyPress=true;}
     else if(e.KeyCode==Keys.Escape||(!typing&&(e.KeyCode==Keys.Tab||e.KeyCode==Keys.W||e.KeyCode==Keys.A||e.KeyCode==Keys.S||e.KeyCode==Keys.D))){HideMap();e.Handled=true;e.SuppressKeyPress=true;}
     else if(!typing&&(int)e.KeyCode==MapKey){e.Handled=true;e.SuppressKeyPress=true;}

@@ -50,7 +50,7 @@ namespace ModePulse {
    // The picture comes with the data pack (downloaded after BlueAsh starts): until it is there, say so and try again next time.
    var picture=Path.Combine(root,"..","maps",S(row,"file"));if(!File.Exists(picture)){map.Canvas.Visible=false;map.State.Text=T("지도 그림을 받는 중입니다. 잠시 뒤 다시 열어 주세요.");mapId="";return;}
    if(key!=mapId){mapId=key;lastFrame.Clear();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.LoadMap(picture);}
-   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.Selected=null;map.MapId=id;map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
+   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.Selected=null;map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
    // The player's own exit edits replace the Fandom exits/transits only; spawns, bosses and quests stay live.
    var own=PinsFor(key);
    foreach(var p in own){if(p==null)continue;var pin=new Pin{Name=Json.Str(Json.Get(p,"Name")),X=(float)Json.Num(Json.Get(p,"X"),0),Y=(float)Json.Num(Json.Get(p,"Y"),0),Taxi=Json.Bool(Json.Get(p,"Taxi"),false),Destination=Json.Str(Json.Get(p,"Destination")),Condition=Json.Str(Json.Get(p,"Condition")),Kind=Json.Str(Json.Get(p,"Kind"))=="transit"?"transit":"exit"};map.Canvas.Pins.Add(pin);}
@@ -61,6 +61,7 @@ namespace ModePulse {
    // Top-left box: every boss this mode's game data lists on this map, with its chance (also ones the map has no marker for).
    map.Canvas.Info="";try{map.Canvas.Info=Quests.BossSummary(id,questLogs,store,map.Canvas.Pins);}catch{}
    // Active quests missing from the quest data (new event quests): say so instead of showing nothing.
+   map.Canvas.SideQuests=new List<Pin>();if(config.showQuests&&role!="SCAV"){try{map.Canvas.SideQuests=Quests.SideQuests(id,questLogs,store);}catch{}}
    if(config.showQuests&&role!="SCAV"){try{int n=Quests.Unlisted(questLogs,store);if(n>0){var line=T("진행 중 퀘스트 {0}개는 아직 위치 데이터가 없습니다 (이벤트 퀘스트 등)",n);map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:map.Canvas.Info+"\n"+line;}}catch{}}
    if(config.showKeys){try{foreach(var pin in Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json")))map.Canvas.Pins.Add(pin);}catch{}}
    // The key list beside the map (add / remove there; its Changed event redraws the map).
@@ -108,6 +109,9 @@ namespace ModePulse {
     var target=CatalogRow(r=>S(r,"id")==e.MapId&&S(r,"role")=="PMC");if(target==null)return;
     map.Role.SelectedItem="PMC";map.Maps.SelectedItem=S(target,"displayName");LoadMap();
     if(!map.Canvas.FocusStory(e.Id))map.State.Text=T("이 지도에서 이 목표의 위치를 찾지 못했습니다.");};
+   // A friend drawing on another map: "보기" on the banner switches to it (same role when that map has it).
+   map.ShareMapRequested+=delegate(object s,KeyLocationEventArgs e){var role=Convert.ToString(map.Role.SelectedItem);var target=CatalogRow(r=>S(r,"id")==e.MapId&&S(r,"role")==role)??CatalogRow(r=>S(r,"id")==e.MapId);if(target==null)return;
+    map.Role.SelectedItem=S(target,"role");map.Maps.SelectedItem=S(target,"displayName");LoadMap();};
    map.KeyList.Changed+=delegate{LoadMap();};map.Maps.SelectedIndexChanged+=delegate{LoadMap();};map.Role.SelectedIndexChanged+=delegate{LoadMap();};
    map.ClearPins.Click+=delegate{if(MessageBox.Show(T("이 지도에서 직접 고친 탈출구를 지우고 기본(공유) 데이터로 되돌릴까요?"),"BlueAsh",MessageBoxButtons.YesNo)==DialogResult.Yes){pins.Remove(mapId);SavePins();mapId="";LoadMap();}};
    resetBtn.Click+=delegate{ResetRaid();Status(T("이번 레이드 표시를 지웠습니다."));};

@@ -53,5 +53,11 @@ int main(){
      Chain ch;ch.setCustom(customPreset(Custom()));ch.setPreset(3);ch.enable(true);auto s=tone(2500,.01,96000);ch.process(s.data(),48000);CHECK(ch.presetNow()==3,"custom selected");
      ch.setCustom(customPreset(c));ch.process(s.data()+96000,48000);CHECK(!ch.fault()&&peak(s)<=Ceiling+1e-6,"live custom change is safe");
      double mn=1;for(size_t i=48000;i<52000;i++)mn=std::min(mn,(double)std::fabs(s[i*2])+std::fabs(s[i*2+2]));CHECK(mn>1e-4,"no dip to silence on a live change");}
+    // 10. 발소리 집중 makes a shot quieter than the game, also with the game turned down (a shot peaking near -23 dBFS was
+    //     taken for quiet and came out louder): in both the shot's 50 ms loudness drops by 2 dB or more
+    for(double amp:{.7,.07}){std::mt19937 rng(9);std::normal_distribution<double> nd(0,1);std::vector<float> s(96000*2),in;
+        for(size_t i=0;i<96000;i++){double a=i<48000?amp/300:(i<52800?amp*std::exp(-(double)(i-48000)/1200):amp/300);double v=a*nd(rng);s[i*2]=s[i*2+1]=(float)v;}in=s;
+        Chain c;c.setPreset(1);c.enable(true);c.process(s.data(),96000);auto loud=[](const std::vector<float>& v){double a=0;for(size_t i=48000;i<50400;i++)a+=v[i*2]*v[i*2];return a;};
+        double d=10*std::log10(loud(s)/loud(in));char m[64];snprintf(m,64,"shot at %.2f: %+.1f dB",amp,d);CHECK(d<=-2,m);}
     if(!fails){printf("sound_dsp ok\n");}
     return fails?1:0;}

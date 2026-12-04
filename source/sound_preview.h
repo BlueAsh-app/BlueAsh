@@ -69,7 +69,7 @@ inline std::vector<float> asIs(const std::vector<float>& m){size_t pre=(size_t)(
 // dist <= 0: the recording as it is; otherwise placed at az, dist.
 inline std::vector<char> render(const std::vector<float>& mono,int kind,double az,double dist,int preset,const sbdsp::Preset& custom){
     std::vector<float> st=dist<=0?asIs(mono):place(mono,az,dist,gainAt(kind,dist));
-    if(preset>=0){auto chain=std::make_unique<sbdsp::Chain>();chain->setCustom(custom);chain->setPreset(preset);chain->enable(true);chain->process(st.data(),st.size()/2);}
+    if(preset>=0){auto chain=std::make_unique<sbdsp::Chain>();chain->setCustom(custom);chain->setPreset(preset);chain->setRef(-3);/* shortcut: the shipped recordings put a nearby M4 at -3 dBFS; a user recording at another volume shifts this */chain->enable(true);chain->process(st.data(),st.size()/2);}
     uint32_t data=(uint32_t)(st.size()*2);std::vector<char> w(44+data);auto put32=[&](size_t p,uint32_t v){memcpy(&w[p],&v,4);};auto put16=[&](size_t p,uint16_t v){memcpy(&w[p],&v,2);};
     memcpy(&w[0],"RIFF",4);put32(4,36+data);memcpy(&w[8],"WAVEfmt ",8);put32(16,16);put16(20,1);put16(22,2);put32(24,48000);put32(28,48000*4);put16(32,4);put16(34,16);memcpy(&w[36],"data",4);put32(40,data);
     for(size_t i=0;i<st.size();i++){int16_t v=(int16_t)std::lround(std::clamp((double)st[i],-1.0,1.0)*32767);memcpy(&w[44+i*2],&v,2);}

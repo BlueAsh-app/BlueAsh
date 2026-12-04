@@ -15,6 +15,9 @@ int main(){
     {struct C{double dx,dy,gx,gy;};C cs[]={{0,0,0,0},{3,-2,0,0},{7.4,5.6,0,0},{-12.3,9.25,-10,8},{24,-18,0,0},{-30,2,-28,0}};
      for(auto& c:cs){Gray a=wall(320,200,0,0,true),b=wall(320,200,-c.dx,-c.dy,true);auto pa=pyramid(a),pb=pyramid(b);Match m=match(pa,pb,c.gx,c.gy,8,160-6,160+6);
         char msg[96];snprintf(msg,96,"registration %.2f,%.2f -> %.2f,%.2f",c.dx,c.dy,m.dx,m.dy);CHECK(std::fabs(m.dx-c.dx)<.35&&std::fabs(m.dy-c.dy)<.35,msg);}}
+    // 1b. a muzzle flash brightens the next frame by 40 %: the move is still found (frames are levelled first)
+    {Gray a=wall(320,200,0,0,true),b=wall(320,200,-6.5,4.25,true);for(auto& v:b.p)v=(uint8_t)std::min(255.0,v*1.4);Match m=match(pyramid(a),pyramid(b),0,0,8,154,166);
+     char msg[96];snprintf(msg,96,"flash frame 6.50,-4.25 -> %.2f,%.2f",m.dx,m.dy);CHECK(std::fabs(m.dx-6.5)<.4&&std::fabs(m.dy+4.25)<.4,msg);}
     // 2. a spray: a short sideways look first (the camera follows the mouse at 0.8 px per count), then 2.5 s of fire where
     //    the gun climbs 300 px/s and the hand pulls only 80 % of it, the screen one frame behind the mouse
     {std::vector<Shift> s;std::vector<Mouse> m;double k=.8,t=0,dt=1/144.0;std::mt19937 rng(3);std::normal_distribution<double> noise(0,.15);std::vector<double> hx,hy;double carry=0;
@@ -86,4 +89,11 @@ int main(){
      Icon a=iconFrom(img.data(),W*4,W,H);CHECK(a.ok(),"icon found");CHECK(same(a,a)>.99,"icon matches itself");
      Icon back=unhex(hex(a));CHECK(same(a,back)>.99,"icon hex round trip");
      std::fill(img.begin(),img.end(),30);box(1500,960,180,22,240);box(1640,982,40,26,240);Icon b=iconFrom(img.data(),W*4,W,H);CHECK(b.ok()&&same(a,b)<.85,"a different gun differs");}
+    // 습관: the same stop count every magazine = the pad; stops at different counts = the hand; a curve that sags late = fade
+    {auto mk=[](long stop,double late){Burst b;b.ratio=1;b.react=.3;b.phase[0]=b.phase[1]=b.phase[2]=100;for(int i=0;i<24;i++)b.curve.push_back(i<18?100.f:(float)late);if(stop){b.stall=.8;b.stallCnt=stop;}b.jitter=10;return b;};
+     auto has=[](const std::vector<Habit>& h,int c){for(auto& x:h)if(x.code==c)return true;return false;};
+     std::vector<Burst> pad={mk(4000,10),mk(4200,15),mk(3900,10)};auto hp=habits(pad,1);CHECK(has(hp,PadEnd)&&!has(hp,Stop)&&!has(hp,PullSteady),"same stop count = the pad");
+     std::vector<Burst> hand={mk(2000,10),mk(4500,15),mk(3200,10)};auto hh=habits(hand,1);CHECK(has(hh,Stop)&&!has(hh,PadEnd),"different stop counts = the hand");
+     std::vector<Burst> fade={mk(0,65),mk(0,70),mk(0,60)};auto hf=habits(fade,1);CHECK(has(hf,Fade)&&!has(hf,PadEnd),"sagging late pull = fade");
+     std::vector<Burst> good={mk(0,100),mk(0,98),mk(0,103)};auto hg=habits(good,1);CHECK(has(hg,PullSteady)&&has(hg,Smooth)&&has(hg,SideGood)&&!has(hg,Fade),"steady pull: good habits only");}
     if(fails){printf("%d failed\n",fails);return 1;}printf("recoil_core ok\n");return 0;}

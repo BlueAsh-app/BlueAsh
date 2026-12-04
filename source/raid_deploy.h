@@ -28,19 +28,19 @@ struct Tracker {
  }
 };
 struct Gate {
- bool armed=false,done=false,cancelled=false,entered=false;unsigned token=0;double since=0;std::string scene;
- void cancel(){armed=false;cancelled=true;entered=false;token++;}
- void finish(){armed=false;done=true;token++;}
+ bool armed=false,done=false,cancelled=false,entered=false,started=false; /* started: GameStarted came while armed, no countdown alert yet */unsigned token=0;double since=0;std::string scene;
+ void cancel(){armed=false;cancelled=true;entered=false;started=false;token++;}
+ void finish(){armed=false;done=true;started=false;token++;}
  void line(const std::string& s,double at){
   bool begin=s.find("application|scene preset path:")!=std::string::npos;
   if(s.find("application|Network game matching aborted")!=std::string::npos||s.find("application|Network game matching cancelled")!=std::string::npos||s.find("Got notification | UserMatchOver")!=std::string::npos||
      (entered&&(s.find("SelectProfile ProfileId:")!=std::string::npos||s.find("SelectedProfile ProfileId:")!=std::string::npos||s.find("PrepareSelectedProfileLocally ProfileId:")!=std::string::npos))){cancel();return;}
-  if(begin&&s!=scene){scene=s;armed=false;done=false;cancelled=false;entered=false;token++;}
+  if(begin&&s!=scene){scene=s;armed=false;done=false;cancelled=false;entered=false;started=false;token++;}
   bool matched=s.find("application|TRACE-NetworkGameCreate profileStatus")!=std::string::npos||s.find("application|MatchingCompleted")!=std::string::npos;
   if(matched&&cancelled){cancelled=false;done=false;}
   bool signal=begin||matched||s.find("application|GamePooled")!=std::string::npos||s.find("application|GameStarting")!=std::string::npos||s.find("application|GameStarted")!=std::string::npos;
   if(signal&&!armed&&!done&&!cancelled){armed=true;since=at;token++;}
-  if(s.find("application|GameStarted")!=std::string::npos)entered=true;
+  if(s.find("application|GameStarted")!=std::string::npos){entered=true;if(armed)started=true;}
  }
 };
 // The red GET READY panel anchors the timer independently of display language and window borders.

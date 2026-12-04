@@ -16,15 +16,15 @@
 namespace sbdsp {
 const double Rate=48000,Ceiling=0.891,Pi=3.14159265358979323846; // ceiling: -1 dBFS
 struct Band {int type;double f,q,db;}; // 0 high-pass, 1 peak, 2 low shelf, 3 high shelf
-struct Preset {std::vector<Band> bands;double threshold,ratio,attackMs,releaseMs,makeup;};
+struct Preset {std::vector<Band> bands;double threshold,ratio,attackMs,releaseMs,makeup,tame=0;}; // tame: dB the loudest sounds (gunshots) leave under the game's own level
 // 0 밸런스: small, broad moves; light compression (keeps loudness differences, so distance cues stay).
 // 1 발소리 집중: presence (2-5 kHz, where steps on most surfaces carry) lifted, low rumble trimmed, a bit more compression.
 // (2 was 총성 완화; dropped: every preset already keeps loud sounds at or under the game's own level, so it only took the
 // footsteps' clarity away. Index 2 stays unused so 3 still means 사용자 지정 in saved settings.)
 inline const Preset& preset(int i){
     static const Preset p[2]={
-        {{{0,25,.707,0},{1,250,1.0,-1.5},{1,2200,1.0,2.5},{3,7000,.707,-1.5}},-18,2.0,5,120,2.0},
-        {{{0,30,.707,0},{2,120,.707,-2.0},{1,600,1.0,-1.0},{1,2500,.9,4.0},{1,5000,1.2,1.5}},-22,2.5,4,150,3.5}};
+        {{{0,25,.707,0},{1,250,1.0,-1.5},{1,2200,1.0,2.5},{3,7000,.707,-1.5}},-18,2.0,5,120,2.0,1.5},
+        {{{0,30,.707,0},{2,120,.707,-2.0},{1,600,1.0,-1.0},{1,2500,.9,4.0},{1,5000,1.2,1.5}},-22,2.5,4,150,3.5,4.0}};
     return p[i==1?1:0];}
 // 사용자 지정 (preset 3): six bands at fixed frequencies (the page drags their points), each -12..+6 dB, plus 압축 강도
 // (0..100: threshold -12 -> -30 dB, ratio 1 -> 5) and 조용한 소리 키우기 (make-up, 0..6 dB). Built through valid() like the others.
@@ -32,11 +32,11 @@ struct Custom {double g[6]={0,0,0,0,0,0};double comp=30,lift=2;};
 const double CustomHz[6]={100,250,1000,2500,5000,9000};
 inline Preset customPreset(const Custom& c){Preset p;p.bands.push_back({0,30,.707,0});
     for(int k=0;k<6;k++)p.bands.push_back({k==0?2:k==5?3:1,CustomHz[k],k==0||k==5?.707:1.0,std::clamp(c.g[k],-12.0,6.0)});
-    double s=std::clamp(c.comp,0.0,100.0)/100;p.threshold=-12-18*s;p.ratio=1+4*s;p.attackMs=3;p.releaseMs=150;p.makeup=std::clamp(c.lift,0.0,6.0);return p;}
+    double s=std::clamp(c.comp,0.0,100.0)/100;p.threshold=-12-18*s;p.ratio=1+4*s;p.attackMs=3;p.releaseMs=150;p.makeup=std::clamp(c.lift,0.0,6.0);p.tame=2;return p;}
 // What a preset may do at most: boosts up to +6 dB per band and +6 dB make-up, cuts down to -12 dB, sane compressor.
 inline bool valid(const Preset& p){
     for(auto& b:p.bands){if(b.type<0||b.type>3||!(b.f>=20&&b.f<=20000)||!(b.q>=.3&&b.q<=4)||!(b.db>=-12&&b.db<=6))return false;}
-    return p.threshold>=-40&&p.threshold<=0&&p.ratio>=1&&p.ratio<=10&&p.attackMs>=.5&&p.attackMs<=50&&p.releaseMs>=20&&p.releaseMs<=1000&&p.makeup>=0&&p.makeup<=6;}
+    return p.threshold>=-40&&p.threshold<=0&&p.ratio>=1&&p.ratio<=10&&p.attackMs>=.5&&p.attackMs<=50&&p.releaseMs>=20&&p.releaseMs<=1000&&p.makeup>=0&&p.makeup<=6&&p.tame>=0&&p.tame<=8;}
 struct Biquad {double b0=1,b1=0,b2=0,a1=0,a2=0,z1[2]={0,0},z2[2]={0,0};
     void set(const Band& b){double A=std::pow(10,b.db/40),w=2*Pi*b.f/Rate,c=std::cos(w),s=std::sin(w),al=s/(2*b.q),a0=1;
         if(b.type==0){b0=(1+c)/2;b1=-(1+c);b2=(1+c)/2;a0=1+al;a1=-2*c;a2=1-al;}
@@ -59,6 +59,10 @@ inline Custom customFrom(const Preset& p){Custom c;for(int k=0;k<6;k++)c.g[k]=st
 //     and above). A gunshot leaves at most as loud as it went in, whatever the EQ and make-up did.
 //  2. Boosting EQ bands are dynamic: their gain follows how quiet the input is (full at -30 dBFS and below, none at -14 dBFS
 //     and above), so a footstep gets the presence lift and the crack of a shot in the same band does not. Cuts stay fixed.
+//  4. Loud and quiet are judged against the game's own recent loudest sound (ref: the dry peak, held, rising at once and falling
+//     only 1.2 dB a minute, so a quiet stretch does not make the footsteps the loud ones; it starts at -18 dBFS), not against fixed dBFS: with the game turned down a nearby shot peaks near -23 dBFS and was
+//     taken for quiet (the 2026-12-03 fix: it came out +2.3 dB, its crack +3.6 dB). Sounds near ref are also pulled
+//     preset.tame dB under their own level, so in 발소리 집중 a shot ends up quieter than in the game, not just as loud.
 //  3. The compressor looks 2 ms ahead (it acts on a delayed signal), so the first milliseconds of a shot are already turned
 //     down instead of slipping through before the gain reduction starts.
 class Chain {
@@ -70,12 +74,12 @@ class Chain {
     double sideEnv=-120,sideAtt=0,sideRel=0,quiet=1; // the dry input's level, for the dynamic EQ
     double cdl[Look][2]={},cdry[Look]={};int cpos=0; // compressor delay line (and the dry peak travelling with it)
     double dl[Look][2]={},need[Look]={};int pos=0;double lg=1,lrel=0,capEnv=0,capRel=0; // limiter
-    double loud=0,loudRel=0;int loudHold=0; // the loudest recent input, held 350 ms: no extra room right after a shot
+    double loud=0,loudRel=0;int loudHold=0;double ref=-18,refFall=.02/Rate,tame=0; // the loudest recent input, held 350 ms: no extra room right after a shot
     double fade=0,fadeTo=0,fadeStep=1/(.12*Rate);bool bad=false;
     // the high-pass is fixed; every other band is tuned by tuneDyn (its boost scaled by how quiet the input is, a cut kept whole)
     void apply(int i){if(!valid(pick(i)))i=0;const Preset& q=pick(i);fixedEq.clear();dynEq.clear();dynBands.clear();
         for(auto& b:q.bands){if(b.type!=0){dynBands.push_back(b);dynEq.emplace_back();}else{fixedEq.emplace_back();fixedEq.back().set(b);}}
-        dynQ=-1;comp(q);env=-120;cur=i;}
+        dynQ=-1;comp(q);tame=q.tame;env=-120;cur=i;}
     void comp(const Preset& q){thr=q.threshold;slope=1-1/q.ratio;att=std::exp(-1/(q.attackMs*.001*Rate));rel=std::exp(-1/(q.releaseMs*.001*Rate));makeup=std::pow(10,q.makeup/20);}
     void tuneDyn(){if(std::fabs(quiet-dynQ)<.01)return;dynQ=quiet;for(size_t k=0;k<dynBands.size();k++){Band b=dynBands[k];if(b.db>0)b.db*=quiet;dynEq[k].set(b);}}
 public:
@@ -87,7 +91,9 @@ public:
     // dragging a point is heard at once without clicks. An invalid preset is ignored.
     void setCustom(const Preset& p){if(!valid(p))return;bool same=p.bands.size()==custom.bands.size();for(size_t k=0;same&&k<p.bands.size();k++)same=p.bands[k].type==custom.bands[k].type;custom=p;
         if(cur!=3){return;}if(!same){cur=-1;return;} /* a new shape: dip and rebuild like a preset change */
-        size_t f=0,d=0;for(auto& b:p.bands){if(b.type!=0)dynBands[d++]=b;else fixedEq[f++].set(b);}dynQ=-1;comp(p);}
+        size_t f=0,d=0;for(auto& b:p.bands){if(b.type!=0)dynBands[d++]=b;else fixedEq[f++].set(b);}dynQ=-1;comp(p);tame=p.tame;}
+    // the preview knows the game level of its recordings (a nearby shot), so it does not have to learn it
+    void setRef(double db){ref=std::clamp(db,-40.0,0.0);}
     int presetNow()const{return cur;}
     bool fault()const{return bad;}
     double level()const{return fade;}
@@ -100,7 +106,8 @@ public:
             if(want!=cur&&fade<=0)apply(want);
             double dry=std::max(std::fabs(l),std::fabs(r)),ddb=dry>1e-6?20*std::log10(dry):-120;
             sideEnv=ddb>sideEnv?sideAtt*sideEnv+(1-sideAtt)*ddb:sideRel*sideEnv+(1-sideRel)*ddb;
-            quiet=std::clamp((-14-sideEnv)/16,0.0,1.0);if(dynTick--<=0){dynTick=32;tuneDyn();}
+            ref=std::max({ddb,ref-refFall,-40.0});
+            quiet=std::min(std::clamp((-14-sideEnv)/16,0.0,1.0),std::clamp((ref-12-sideEnv)/16,0.0,1.0));if(dynTick--<=0){dynTick=32;tuneDyn();}
             for(auto& b:fixedEq){l=b.run(0,l);r=b.run(1,r);}for(auto& b:dynEq){l=b.run(0,l);r=b.run(1,r);}
             // compressor: the level is measured as the sample enters the delay line; the gain is applied to the sample leaving it
             double peak=std::max(std::fabs(l),std::fabs(r)),db=peak>1e-6?20*std::log10(peak):-120;
@@ -112,7 +119,8 @@ public:
             capEnv=cd>capEnv?cd:capRel*capEnv+(1-capRel)*cd;
             if(cd>=loud){loud=cd;loudHold=(int)(.35*Rate);}else if(loudHold>0)loudHold--;else loud*=loudRel;
             double ldb=loud>1e-6?20*std::log10(loud):-120;
-            double cap=std::min(Ceiling,std::max(capEnv*std::pow(10,std::clamp((-16-ldb)/20,0.0,1.0)*Allow/20),1e-5));
+            double room=std::min(std::clamp((-16-ldb)/20,0.0,1.0),std::clamp((ref-8-ldb)/20,0.0,1.0))*Allow,pull=(1-std::clamp((ref-ldb)/12,0.0,1.0))*tame;
+            double cap=std::min(Ceiling,std::max(capEnv*std::pow(10,(room-pull)/20),1e-5));
             // look-ahead limiter: the sample leaving the delay line gets the smallest gain any sample in the window needs
             double pk=std::max(std::fabs(l),std::fabs(r));need[pos]=pk>cap?cap/pk:1;double ol=dl[pos][0],orr=dl[pos][1];dl[pos][0]=l;dl[pos][1]=r;pos=(pos+1)%Look;
             double mn=1;for(int k=0;k<Look;k++)mn=std::min(mn,need[k]);lg=mn<lg?mn:std::min(mn,lrel*lg+(1-lrel));

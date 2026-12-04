@@ -928,8 +928,7 @@
   {
     "key": "최근 경기 분석",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -1291,8 +1290,7 @@
   {
     "key": "총 반동 · 내 손 (뒤집음)",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -1300,8 +1298,7 @@
   {
     "key": "조준점 · 추천 감도",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -1309,8 +1306,7 @@
   {
     "key": "조준점",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -1318,8 +1314,7 @@
   {
     "key": "마우스(손)",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -2188,6 +2183,14 @@
     "exclusion": ""
   },
   {
+    "key": "프로게이머 설정 보기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "배그 훈련장 벽 앞에서 %ls를 누르고 화면 안내를 따르세요 · 보정 3초 후 5탄창",
     "files": [
       "aim_ui.h"
@@ -2205,6 +2208,14 @@
   },
   {
     "key": "아직 측정이 없습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최근 경기 분석 및 교전 습관 보기",
     "files": [
       "aim_ui.h"
     ],
@@ -2412,6 +2423,334 @@
     "exclusion": ""
   },
   {
+    "key": "마우스 패드 끝에 닿음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "패드 위쪽에서 시작하거나 감도를 조금 올리세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "후반에 손이 멈춤",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "손목 대신 팔로 길게 당겨 보세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "후반 힘 빠짐",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "끝까지 같은 힘으로 당기세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "쏘는 중 마우스를 듦",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "쏘기 전에 마우스를 패드 위쪽에 두세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "당기는 손이 떨림",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그립을 조금 느슨하게, 팔 전체로 당기세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "첫 당김 늦음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "쏘자마자 당기기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "초반에 너무 세게 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "첫 발은 살짝만 당기세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좌우 반응 실수",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "튀는 반대쪽으로 잡기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좌우 과잉 보정",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좌우로 덜 움직이기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "탄창마다 다르게 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "같은 자세, 같은 힘으로 반복하세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "끝까지 일정하게 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "첫 당김이 빠름",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좌우 보정 정확",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "매번 같은 패턴",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "부드럽게 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "약 %ls cm에서 멈춤",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%d카운트에서 멈춤",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "끝부분 %d%% 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "탄창당 %ls번",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "흔들림 %d%%",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%ls초",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "처음 %d%% 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%d%% 상쇄",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "겹칠수록 잘 잡은 것",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "추천 감도면 이렇게 모입니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "내가 당긴 방향",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지금 조준점",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "습관",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "총 쏘는 습관 보기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이 측정에는 습관 정보가 없습니다 · 다시 측정하면 보입니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "눈에 띄는 습관이 없습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "수직 감도",
     "files": [
       "aim_ui.h",
@@ -2541,22 +2880,6 @@
     "exclusion": ""
   },
   {
-    "key": "좌우 과잉 보정",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "좌우로 덜 움직이기",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "오른쪽으로 흐름",
     "files": [
       "aim_ui.h"
@@ -2589,46 +2912,6 @@
     "exclusion": ""
   },
   {
-    "key": "좌우 반응 실수",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "튀는 반대쪽으로 잡기",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "첫 당김 늦음",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "%ls초",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "쏘자마자 당기기",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "탄이 일찍 흐트러짐",
     "files": [
       "aim_ui.h"
@@ -2646,14 +2929,6 @@
   },
   {
     "key": "그때부터 조금 더 당기기",
-    "files": [
-      "aim_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "후반 힘 빠짐",
     "files": [
       "aim_ui.h"
     ],
@@ -2837,6 +3112,150 @@
     "exclusion": ""
   },
   {
+    "key": "총 쏘는 습관",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좋은 습관 %d개",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "외 %d개",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "고칠 습관이 없습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최근 %d번 측정 · 두 번 이상 나온 것만 습관으로 봅니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "반동을 측정하면 당기는 습관을 알려 드립니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "당김 곡선 · 최근 측정",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "100% = 반동만큼 당김",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "처음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "끝",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "여기서 손이 멈춤",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "측정 후 표시됩니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "고칠 습관",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지금처럼 쏘면 됩니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 훈련장 벽 앞에서 %ls를 누르세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%d/%d번",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "잘하고 있는 점",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "측정이 쌓이면 좋은 습관도 보여 드립니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "실전 기록",
     "files": [
       "aim_ui.h"
@@ -2949,6 +3368,134 @@
     "exclusion": ""
   },
   {
+    "key": "교전 습관",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실전 연사 %d번 · 연습 측정 %d번",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교전에서만 나타남",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "연습과 교전 모두",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "연습에서 나타남",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "가장 먼저 고칠 것",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "아직 기록이 없습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "훈련장에서 반동을 측정하고, 배그에서 0.7초 이상 연사하면 비교해 드립니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "연습과 교전 모두 안정적으로 당기고 있습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "찾은 습관이 없습니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교전에서만",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "연습할 때",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "훈련장에서 반동을 측정하면 표시됩니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교전할 때",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실전 연사가 %d번 더 필요합니다 (0.7초 이상 누른 연사)",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교전은 적을 따라가며 쏜 움직임이 섞여 참고용입니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "조준 cm/360",
     "files": [
       "aim_ui.h"
@@ -2974,6 +3521,14 @@
   },
   {
     "key": "이 감도 적용",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교전 습관 보기",
     "files": [
       "aim_ui.h"
     ],
@@ -9947,7 +10502,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.33.1\r\n알림: ",
+    "key": "BlueAsh 2.34.0\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -10028,6 +10583,14 @@
   },
   {
     "key": "타르코프 시작 알림",
+    "files": [
+      "raid_alert.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "레이드 시작 · 카운트다운 없음",
     "files": [
       "raid_alert.h"
     ],
@@ -10396,6 +10959,14 @@
   },
   {
     "key": "반동이 보이지 않았습니다 · 벽을 보고 쏘세요",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "반동과 당긴 양이 맞지 않아 결과를 믿을 수 없습니다 · 다시 측정해 주세요",
     "files": [
       "recoil_capture.h"
     ],
@@ -10948,6 +11519,14 @@
   },
   {
     "key": "이 Windows 버전은 배그 소리만 따로 받을 수 없습니다 (Windows 10 2004 이상 필요)",
+    "files": [
+      "sound_boost.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "Windows가 지금 프로그램별 소리 받기를 막고 있습니다. PC를 다시 시작하면 해결됩니다",
     "files": [
       "sound_boost.h"
     ],
