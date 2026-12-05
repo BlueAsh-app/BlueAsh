@@ -486,12 +486,14 @@ namespace ModePulse {
   // Maps drawn floor by floor side by side (The Lab, Factory, Interchange's mall): maps/levels.json next to markers.json gives one transform per floor,
   // picked by the game height y; other maps (or no y) use the single transform above.
   static readonly Dictionary<string,IDictionary> levelFiles=new Dictionary<string,IDictionary>();
-  public static double[] ToImage(string id,string shippedPath,double x,double y,double z){
-   IDictionary all;if(!levelFiles.TryGetValue(shippedPath,out all)){all=null;try{var f=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(shippedPath),"levels.json");if(System.IO.File.Exists(f))all=(IDictionary)new JavaScriptSerializer().DeserializeObject(System.IO.File.ReadAllText(f));}catch{}levelFiles[shippedPath]=all;}
+  public static double[] ToImage(string id,string shippedPath,double x,double y,double z){IDictionary e;return ToImage(id,shippedPath,x,y,z,out e);}
+  // entry = the levels.json entry used (null = the map's own transform): its "floor" / "place" name the spot, "area" = drawn beside the outer map
+  public static double[] ToImage(string id,string shippedPath,double x,double y,double z,out IDictionary entry){
+   entry=null;IDictionary all;if(!levelFiles.TryGetValue(shippedPath,out all)){all=null;try{var f=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(shippedPath),"levels.json");if(System.IO.File.Exists(f))all=(IDictionary)new JavaScriptSerializer().DeserializeObject(System.IO.File.ReadAllText(f));}catch{}levelFiles[shippedPath]=all;}
    var floors=all!=null&&all.Contains(id)?all[id] as IEnumerable:null;
    if(floors!=null&&!double.IsNaN(y))foreach(IDictionary fl in floors){if(fl.Contains("below")&&y>=D(fl["below"]))continue;
     // "area" [x0,z0,x1,z1]: only inside it (Interchange mall floors); outside, the map's own transform
-    if(fl.Contains("area")){var ar=Nums(fl["area"]);if(ar.Length>=4&&(x<ar[0]||x>ar[2]||z<ar[1]||z>ar[3]))continue;}var t=new List<double>();foreach(var o in (IEnumerable)fl["t"])t.Add(D(o));if(t.Count>=6)return Affine(t.ToArray(),x,z);}
+    if(fl.Contains("area")){var ar=Nums(fl["area"]);if(ar.Length>=4&&(x<ar[0]||x>ar[2]||z<ar[1]||z>ar[3]))continue;}var t=new List<double>();foreach(var o in (IEnumerable)fl["t"])t.Add(D(o));if(t.Count>=6){entry=fl;return Affine(t.ToArray(),x,z);}}
    return ToImage(id,shippedPath,x,z);
   }
   // Every floor drawing a game x,z could be on (null for a map not drawn floor by floor). A story mark has no height, so its
@@ -1074,6 +1076,8 @@ namespace ModePulse {
   public Image MapImage;public List<Pin> Pins=new List<Pin>();public HashSet<string> Available=new HashSet<string>();public Dictionary<string,TaxiState> TaxiStates=new Dictionary<string,TaxiState>();
   // Player position from the last in-raid screenshot (normalised) and facing (image-pixel direction).
   public bool MeShown;public float MeX,MeY,MeDirX,MeDirY;
+  // floor name under the dot ("나 · 1층"), and for a floor drawn beside the outer map the same spot on the outer map (ghost ring)
+  public string MeFloor,MePlace;public bool MeGhost;public float MeGhostX,MeGhostY;
   public float Zoom=1,PanX,PanY;
   // Edit mode: click empty map = new pin, drag a pin = move it, right-click a pin = delete. Dirty tells the
   // helper script to save; SelectionChanged lets the window bind its editor fields to Selected.
@@ -1100,7 +1104,7 @@ namespace ModePulse {
    using(var wave=new Pen(Color.FromArgb((int)(235*(1-t)),c),3.2f))g.DrawEllipse(wave,x-ring,y-ring,2*ring,2*ring);
   }
   readonly Timer pulse=new Timer{Interval=50};
-  Rectangle MeArea(){var o=Origin;float s=Scale,x=o.X+MeX*MapImage.Width*s,y=o.Y+MeY*MapImage.Height*s,e=Radius*3.6f;return Rectangle.Round(new RectangleF(x-e,y-e,2*e,2*e));}
+  Rectangle MeArea(){var o=Origin;float s=Scale,x=o.X+MeX*MapImage.Width*s,y=o.Y+MeY*MapImage.Height*s,e=Radius*3.6f,w=string.IsNullOrEmpty(MeFloor)?e:Math.Max(e,120*DeviceDpi/96f);return Rectangle.Round(new RectangleF(x-w,y-e,2*w,2*e+(string.IsNullOrEmpty(MeFloor)?0:30*DeviceDpi/96f)));}
   void DrawMap(Graphics g,InterpolationMode mode){
    using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,0,0,Width,Height);var o=Origin;float s=Scale;
    var view=RectangleF.Intersect(new RectangleF(o.X,o.Y,MapImage.Width*s,MapImage.Height*s),new RectangleF(0,0,Width,Height));if(view.Width<=0||view.Height<=0)return;
@@ -1148,7 +1152,7 @@ namespace ModePulse {
      float tx=cx+r+8*k,tw=row.Right-tx-6*k;g.DrawString(p.Name,tipFont,ink,new RectangleF(tx,y+4*k,tw,line),sf);g.DrawString(p.Condition,tipFont,dim,new RectangleF(tx,y+4*k+line,tw,line),sf);y+=rowH;}
     if(rest>0)g.DrawString(I18n.Format("외 {0}개",rest),tipFont,dim,box.X+pad,y+2*k);}
   }
-  void DrawOverlays(Graphics g){float bottom=DrawInfo(g);DrawSide(g,bottom>0?bottom+8:10);DrawShareBanner(g);}
+  void DrawOverlays(Graphics g){float bottom=DrawInfo(g);DrawSide(g,bottom>0?bottom+8:10);DrawShareBanner(g);DrawFullscreen(g);}
   protected override void OnPaint(PaintEventArgs e){
    var g=e.Graphics;if(MapImage==null||Width<1||Height<1){using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,ClientRectangle);return;}
    var o=Origin;float s=Scale;bool sameView=cache!=null&&cacheSize==Size&&cacheZoom==Zoom;
@@ -1195,7 +1199,7 @@ namespace ModePulse {
     using(var back=new SolidBrush(Color.FromArgb(p.Faded?120:205,12,12,14)))g.FillRectangle(back,nx-2,ny,size.Width+4,size.Height);using(var ink=new SolidBrush(p.Faded?Color.FromArgb(150,255,255,255):Color.White))g.DrawString(p.Note,tipFont,ink,nx,ny);}
    foreach(var p in Pins)if(p.Kind=="story"){var at=ToScreen(p);DrawStory(g,at.X,at.Y,p);}
    if(Pins.Count>0)foreach(var p in Pins)if(p.Kind=="quest"){var at=ToScreen(p);DrawQuest(g,at.X,at.Y,Radius*0.55f,p.Count);}
-   if(MeShown)DrawMe(g);else if((Available.Count>0||HighlightRef.Length>0)&&!pulse.Enabled)pulse.Start();
+   if(MeShown&&MeGhost&&!string.IsNullOrEmpty(MeFloor))DrawGhost(g);if(MeShown)DrawMe(g);else if((Available.Count>0||HighlightRef.Length>0)&&!pulse.Enabled)pulse.Start();
    foreach(var p in Pins)if(IsHighlighted(p))DrawFocusedKey(g,p,unchecked(Environment.TickCount-keyJumpAt));
    DrawOverlays(g);if(hover!=null&&dragging==null)DrawTip(g,hover);DrawKeyTip(g);
   }
@@ -1269,7 +1273,26 @@ namespace ModePulse {
    using(var halo=new Pen(Color.FromArgb(200,0,0,0),5f))g.DrawEllipse(halo,x-r,y-r,2*r,2*r);
    using(var b=new SolidBrush(Color.FromArgb(255,240,24,24)))g.FillEllipse(b,x-r,y-r,2*r,2*r);
    using(var w=new Pen(Color.White,2.6f))g.DrawEllipse(w,x-r,y-r,2*r,2*r);
+   if(!string.IsNullOrEmpty(MeFloor))FloorPill(g,I18n.Text("나")+" · "+MeFloor,x,y+r*1.9f,true);
    if(!pulse.Enabled)pulse.Start();
+  }
+  // Floors drawn beside the outer map (Interchange mall, Reserve buildings and bunkers): a dashed ring on the mall roof (same spot outside),
+  // linked to the real dot by a faint dotted line, so the player sees both where the mall is and which floor.
+  void DrawGhost(Graphics g){
+   var o=Origin;float s=Scale,x=o.X+MeX*MapImage.Width*s,y=o.Y+MeY*MapImage.Height*s,gx=o.X+MeGhostX*MapImage.Width*s,gy=o.Y+MeGhostY*MapImage.Height*s,r=Radius*0.75f;
+   using(var link=new Pen(Color.FromArgb(120,255,255,255),1.6f){DashStyle=DashStyle.Dot})g.DrawLine(link,gx,gy,x,y);
+   using(var halo=new Pen(Color.FromArgb(150,0,0,0),4.6f))g.DrawEllipse(halo,gx-r*1.3f,gy-r*1.3f,2.6f*r,2.6f*r);
+   using(var ring=new Pen(Color.FromArgb(235,255,90,90),2.4f){DashStyle=DashStyle.Dash})g.DrawEllipse(ring,gx-r*1.3f,gy-r*1.3f,2.6f*r,2.6f*r);
+   using(var dot=new SolidBrush(Color.FromArgb(150,255,60,60)))g.FillEllipse(dot,gx-r*0.4f,gy-r*0.4f,0.8f*r,0.8f*r);
+   FloorPill(g,string.IsNullOrEmpty(MePlace)?MeFloor:MePlace+" · "+MeFloor,gx,gy+r*2.1f,false);
+  }
+  // A small rounded name tag centred under a point: navy glass, white text (red dot first for "me").
+  void FloorPill(Graphics g,string text,float cx,float top,bool me){
+   var f=pinFont??Font;var sz=g.MeasureString(text,f);float k=DeviceDpi/96f,dot=me?8*k:0,w=sz.Width+16*k+dot,h=sz.Height+6*k,x=cx-w/2;
+   using(var p=new GraphicsPath()){float d=h;p.AddArc(x,top,d,d,90,180);p.AddArc(x+w-d,top,d,d,270,180);p.CloseFigure();
+    using(var b=new SolidBrush(Color.FromArgb(me?235:190,13,22,44)))g.FillPath(b,p);using(var e=new Pen(Color.FromArgb(me?150:90,255,255,255),1f))g.DrawPath(e,p);}
+   if(me)using(var b=new SolidBrush(Color.FromArgb(255,240,40,40)))g.FillEllipse(b,x+9*k,top+h/2-3*k,6*k,6*k);
+   using(var b=new SolidBrush(Color.FromArgb(me?255:215,255,255,255)))g.DrawString(text,f,b,x+8*k+dot,top+3*k);
   }  // exit: dark green dot, transit: purple dot, PMC spawn: yellow triangle, boss: red diamond (black outline),
   // cultist: black diamond (white outline). Exits/transits are drawn a little larger: they matter most.
   // Saturated fill, a dark halo and a thin white rim: readable on pale (Customs) and dark (Streets) maps alike.

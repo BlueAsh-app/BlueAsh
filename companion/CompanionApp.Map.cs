@@ -49,7 +49,7 @@ namespace ModePulse {
    var row=rows[0];string id=S(row,"id"),role=S(row,"role"),key=id+"_"+role;
    // The picture comes with the data pack (downloaded after BlueAsh starts): until it is there, say so and try again next time.
    var picture=Path.Combine(root,"..","maps",S(row,"file"));if(!File.Exists(picture)){map.Canvas.Visible=false;map.State.Text=T("지도 그림을 받는 중입니다. 잠시 뒤 다시 열어 주세요.");mapId="";return;}
-   if(key!=mapId){mapId=key;lastFrame.Clear();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.LoadMap(picture);}
+   if(key!=mapId){mapId=key;map.Canvas.MeShown=false; /* my spot (and its floor tag) belongs to the map it was read on */lastFrame.Clear();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.LoadMap(picture);}
    map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.Selected=null;map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
    // The player's own exit edits replace the Fandom exits/transits only; spawns, bosses and quests stay live.
    var own=PinsFor(key);
@@ -88,6 +88,7 @@ namespace ModePulse {
    map=new MapWindow();
    foreach(var name in catalog.Select(r=>S(r,"displayName")).Distinct())map.Maps.Items.Add(name);map.Maps.SelectedIndex=0;
    map.MapKey=config.mapKey;
+   map.Canvas.FullscreenFix+=delegate{var w=FindWindow("ModeSwitch",null);if(w!=IntPtr.Zero)PostMessage(w,0x8000+208,IntPtr.Zero,IntPtr.Zero);};
    // Map markers (exits, transits, PMC spawns, bosses, cultists) from the Fandom interactive maps: the snapshot shipped
    // in maps/markers.json, replaced by a copy refreshed at most daily in the background. The user's own pin edits
    // (map-pins.json) still win per map.
@@ -115,7 +116,7 @@ namespace ModePulse {
    map.KeyList.Changed+=delegate{LoadMap();};map.Maps.SelectedIndexChanged+=delegate{LoadMap();};map.Role.SelectedIndexChanged+=delegate{LoadMap();};
    map.ClearPins.Click+=delegate{if(MessageBox.Show(T("이 지도에서 직접 고친 탈출구를 지우고 기본(공유) 데이터로 되돌릴까요?"),"BlueAsh",MessageBoxButtons.YesNo)==DialogResult.Yes){pins.Remove(mapId);SavePins();mapId="";LoadMap();}};
    resetBtn.Click+=delegate{ResetRaid();Status(T("이번 레이드 표시를 지웠습니다."));};
-   mapBtn.Click+=delegate{LoadMap();map.ShowOver(Desktop.Game());};
+   mapBtn.Click+=delegate{map.Canvas.FullscreenWarn=false;LoadMap();map.ShowOver(Desktop.Game());};
    hideBtn.Click+=delegate{discordForm.Hide();};closeMapBtn.Click+=delegate{mapForm.Hide();};
    saveMapBtn.Click+=delegate{int before=config.mapKey;if(SaveConfig()){Status(T("저장했습니다."));if(config.mapKey!=before)config.mapKeyIgnore="";CheckMapKeyConflicts(false);}};
    saveBtn.Click+=delegate{if(SaveConfig())DStatus(T("저장했습니다."));};
@@ -197,7 +198,7 @@ namespace ModePulse {
    if(page=="hideout"){ShowHideoutLevels();return;}
    // The pairing window and the map window by request (same as the page buttons; used to check them).
    if(page=="phone"){StartPhone();return;}
-   if(page=="mapview"){LoadMap();map.ShowOver(Desktop.Game());return;}
+   if(page=="mapview"){map.Canvas.FullscreenWarn=false;LoadMap();map.ShowOver(Desktop.Game());return;}
    // discord@<main window> / map@<main window>: a page inside BlueAsh's main window, in the page box under its header.
    if(page.StartsWith("discord@")){if(!Embed.Attach(discordForm,Handle(page.Substring(8)),260,118,852,622))discordForm.Show();return;}
    if(page.StartsWith("map@")){if(!Embed.Attach(mapForm,Handle(page.Substring(4)),260,118,852,600))mapForm.Show();CheckMapKeyConflicts(false);return;}

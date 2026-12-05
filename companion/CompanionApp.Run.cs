@@ -105,7 +105,8 @@ namespace ModePulse {
     var pos=ScreenshotPosition.Parse(file);if(pos==null||!config.shotPos||mapId.Length==0)continue;
     var id=mapId.Substring(0,mapId.LastIndexOf('_'));var t=FandomMarkers.Transform(id,markerShipped);
     if(t==null||map.Canvas.MapImage==null){Status(T("이 지도는 스크린샷 위치 표시를 지원하지 않습니다 (탈출구 좌표가 부족한 지도)."));continue;}
-    var c=map.Canvas;var img=FandomMarkers.ToImage(id,markerShipped,pos[0],pos[1],pos[2]);c.MeX=(float)img[0];c.MeY=(float)img[1];
+    var c=map.Canvas;System.Collections.IDictionary level;var img=FandomMarkers.ToImage(id,markerShipped,pos[0],pos[1],pos[2],out level);c.MeX=(float)img[0];c.MeY=(float)img[1];
+    c.MeFloor=level!=null&&level.Contains("floor")?T(Convert.ToString(level["floor"])):null;c.MePlace=level!=null&&level.Contains("place")?T(Convert.ToString(level["place"])):null;var outer=level!=null&&level.Contains("area")?FandomMarkers.ToImage(id,markerShipped,pos[0],pos[2]):null;c.MeGhost=outer!=null;if(outer!=null){c.MeGhostX=(float)outer[0];c.MeGhostY=(float)outer[1];}
     c.MeDirX=(float)((t[0]*pos[3]+t[1]*pos[4])*c.MapImage.Width);c.MeDirY=(float)((t[3]*pos[3]+t[4]*pos[4])*c.MapImage.Height);c.MeShown=true;c.Invalidate();map.SharePosition(c.MeX,c.MeY,c.MeDirX,c.MeDirY);
     Status(T("내 위치 표시 · ")+DateTime.Now.ToString("HH:mm:ss")+T(" 스크린샷 기준 · 지도 키로 확인하세요."));
     if(config.shotDelete)shotDeletes.Add(new PendingDelete{Path=file,At=now.AddSeconds(2),Until=now.AddSeconds(20)});
@@ -174,8 +175,15 @@ namespace ModePulse {
   sealed class MapRead{public IntPtr Game;public Bitmap Image;public int Nav;public Task<OcrText> Task;public bool Discard;public DateTime Until;}
   MapRead mapRead;
   void DisposeMapRead(MapRead job){if(job.Image!=null)job.Image.Dispose();}
+  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
+  // Graphics.ini "FullScreenMode": 0 = true fullscreen (no window can appear over the game), 1 borderless, 2 windowed.
+  static bool TarkovFullscreen(){try{var f=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Battlestate Games\Escape from Tarkov\Settings\Graphics.ini");
+   if(!File.Exists(f))return false;string text;using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))using(var r=new StreamReader(s))text=r.ReadToEnd();
+   var m=Regex.Match(text,@"""FullScreenMode""\s*:\s*(\d+)");return m.Success&&m.Groups[1].Value=="0";}catch{return false;}}
   void RequestMapOpen(IntPtr game){
    if(map.Visible){map.HideMap();return;}
+   map.Canvas.FullscreenWarn=TarkovFullscreen();map.Canvas.FullscreenAuto=Reg("TarkovBorderless")!="0";
    if(mapRead!=null){mapRead.Discard=true;return;}
    if(raidPhase=="started"&&!ClickTrigger.CursorShown()){LoadMap();map.ShowOver(game);return;}
    Bitmap frame=null;

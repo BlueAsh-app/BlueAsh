@@ -57,4 +57,8 @@ struct Watch {
 };
 }
 phonegame::Watch phoneGame;
+// Owner's stats: which game BlueAsh is used with. Every 30 s looks at running games; each of tarkov / pubg / other
+// (a game from the PC's game list) is sent once per UTC day, as a fixed name only, and only when usage stats are on.
+void reportGames(){static ULONGLONG at=0;static int day=0;static std::atomic<unsigned> sent{0};static std::atomic<bool> busy{false};ULONGLONG now=GetTickCount64();if(now<at||busy)return;at=now+30000;if(!usageStats())return;auto id=installId();if(id.empty())return;SYSTEMTIME st;GetSystemTime(&st);int d=st.wYear*10000+st.wMonth*100+st.wDay;if(d!=day){day=d;sent=0;}if(sent==7u)return;busy=true;std::thread([id]{unsigned long long tk,pg;phonegame::running(tk,pg);unsigned have=(tk?1u:0u)|(pg?2u:0u);{if(!(sent&4u)&&gameswitch::scanned&&!phonegame::otherGame().name.empty())have|=4u;}{ /* process scan off the UI thread */
+        unsigned fresh=have&~sent.fetch_or(have);for(int i=0;i<3;i++)if(fresh&(1u<<i)&&relayRequest(L"GET",std::wstring(L"/usage/game?id=")+id+L"&g="+(i==0?L"tarkov":i==1?L"pubg":L"other"))!=200)sent.fetch_and(~(1u<<i)); /* offline: try again in 30 s */busy=false;}}).detach();}
 void phoneAlert(const char* kind){phoneGame.alert(kind);}

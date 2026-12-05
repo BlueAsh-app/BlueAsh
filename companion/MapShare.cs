@@ -307,11 +307,27 @@ namespace ModePulse {
    if(bw>0){bannerBtn=new Rectangle(box.Right-bw-(int)(6*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,bannerBtn,bannerBtn.Height/2f,Theme.Accent,Theme.Accent,1f);
     TextRenderer.DrawText(g,btn,bannerFont,bannerBtn,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);bannerMap=who.DrawMap;}
    bannerRect=box;}
+  // Tarkov in true fullscreen: this window cannot appear over the game, so the map says why (seen after Alt+Tab) and
+  // offers the fix: the main window switches Graphics.ini to borderless once the game closes (전체창모드 자동 맞춤).
+  public bool FullscreenWarn,FullscreenAuto;public event EventHandler FullscreenFix;Rectangle fsBox,fsBtn;
+  void DrawFullscreen(Graphics g){fsBox=fsBtn=Rectangle.Empty;if(!FullscreenWarn)return;float k=SK;
+   var text=I18n.Text("전체화면이라 지도가 게임 위에 안 보입니다");var btn=FullscreenAuto?"":I18n.Text("게임을 끄면 전체창모드로 바꾸기");var after=FullscreenAuto?I18n.Text("게임을 끄면 전체창모드로 바뀝니다"):"";
+   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
+   int tw=TextRenderer.MeasureText(g,text+(after.Length>0?" · "+after:""),bannerFont).Width,bw=btn.Length>0?TextRenderer.MeasureText(g,btn,bannerFont).Width+(int)(26*k):0,h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k);
+   int w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+tw+(bw>0?(int)(12*k)+bw:0)+(int)(6*k)+pad/2);var at=BannerSpot(new Size(w,h));if(!bannerRect.IsEmpty)at.Y=bannerRect.Bottom+(int)(8*k);
+   var box=new Rectangle(at,new Size(w,h));var amber=Color.FromArgb(255,176,64);
+   Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(220,amber),1.5f);using(var b=new SolidBrush(amber))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
+   var textBox=new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,Math.Max(10,box.Width-pad-dot-(int)(10*k)-(bw>0?bw+(int)(12*k):0)-pad/2),h);
+   TextRenderer.DrawText(g,text+(after.Length>0?" · "+after:""),bannerFont,textBox,Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   if(bw>0){fsBtn=new Rectangle(box.Right-bw-(int)(6*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,fsBtn,fsBtn.Height/2f,Theme.Accent,Theme.Accent,1f);
+    TextRenderer.DrawText(g,btn,bannerFont,fsBtn,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);}
+   fsBox=box;}
   // Whether the banner would read differently now (the 20-second window ran out, someone else started): the window repaints.
   public bool ShareBannerStale(){var who=Share==null||!Share.InRoom?null:Share.Drawer(ShareMapId);var key=who==null?"":who.Id+"|"+who.DrawMap+"|"+who.Name;if(key==bannerKey)return false;bannerKey=key;return true;}
   // 동선 짜기: right-drag draws (pen, or the bar's tool while it is open), a middle click clears my own lines on this map; left stays the map's own.
   string ActiveTool{get{return DrawMode?Tool:"auto";}}
   bool ShareDown(MouseEventArgs e){
+   if(e.Button==MouseButtons.Left&&fsBox.Contains(e.Location)){if(fsBtn.Contains(e.Location)){FullscreenAuto=true;var h=FullscreenFix;if(h!=null)h(this,EventArgs.Empty);Invalidate();}return true;}
    if(e.Button==MouseButtons.Left&&bannerMap.Length>0&&bannerRect.Contains(e.Location)){var h=ShareBannerClicked;if(h!=null)h(this,new KeyLocationEventArgs("",bannerMap));return true;}
    if(e.Button==MouseButtons.Left&&rosterRect.Contains(e.Location)){var h=RosterClicked;if(h!=null)h(this,EventArgs.Empty);return true;}
    if(Share==null||MapImage==null||EditMode||ShareMapId.Length==0)return false;
@@ -320,6 +336,7 @@ namespace ModePulse {
    if(ActiveTool=="erase"){erasing=true;erased.Clear();EraseAt(e.Location);Capture=true;return true;}
    var n=Norm(e.Location);if(n.X<0||n.X>1||n.Y<0||n.Y>1)return true;ink=new List<PointF>{n};inkLast=e.Location;Capture=true;Invalidate();return true;}
   bool ShareMove(MouseEventArgs e){
+   if(!drag&&ink==null&&!erasing&&fsBox.Contains(e.Location)){Cursor=fsBtn.Contains(e.Location)?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&bannerRect.Contains(e.Location)){Cursor=bannerMap.Length>0?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&rosterRect.Contains(e.Location)){Cursor=Cursors.Hand;return true;}
    if(Share==null||MapImage==null)return false;

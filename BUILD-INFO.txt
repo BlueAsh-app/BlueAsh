@@ -1,2 +1,2 @@
-﻿BlueAsh 2.34.0 — 타르코프 지도 친구와 같이 그리기·동선 짜기·아군 위치 공유·에임랩 교전 습관 (2026-12-04)
+﻿BlueAsh 2.34.1 — 타르코프 지도 층 표시(랩·팩토리·인터체인지·리저브 건물·벙커)·전체화면 안내 (2026-12-05)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).
