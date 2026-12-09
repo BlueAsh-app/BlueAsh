@@ -9,6 +9,7 @@
 #include "recoil_core.h"
 #include "aim_core.h"
 #include <sstream>
+#include <map>
 namespace recoilcap {
 using namespace wgc;
 std::wstring folder(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);std::wstring r=std::wstring(d)+dataSub();CreateDirectoryW(r.c_str(),nullptr);
@@ -21,6 +22,8 @@ std::wstring folder(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCA
 std::string readFile(const std::wstring& p){std::string s;FILE* f=_wfopen(p.c_str(),L"rb");if(!f){return s;}char b[65536];size_t n;while((n=fread(b,1,sizeof(b),f))>0)s.append(b,n);fclose(f);return s;}
 std::string profileValue(const char* key){std::istringstream in(readFile(folder()+L"\\profile.txt"));std::string l,k=std::string(key)+"=";while(std::getline(in,l)){if(!l.empty()&&l.back()=='\r')l.pop_back();if(l.rfind(k,0)==0)return l.substr(k.size());}return "";}
 unsigned key(){std::string v=profileValue("rkey");return v.empty()?VK_INSERT:(unsigned)atoi(v.c_str());}
+// The scope-picture key: Home (End when Home is the measuring key). Three seconds of the reticle square, aimed, no shots.
+unsigned shotKey(){return key()==VK_HOME?VK_END:VK_HOME;}bool shotMode=false;bool shotDown=false;
 aim::Sens pubgSens(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);return aim::readIni(readFile(std::wstring(d)+L"\\TslGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini"));}
 double qpcNow(){static LARGE_INTEGER f={};if(!f.QuadPart)QueryPerformanceFrequency(&f);LARGE_INTEGER c;QueryPerformanceCounter(&c);return double(c.QuadPart)/f.QuadPart;}
 
@@ -28,11 +31,11 @@ enum State {Idle,Recording,Showing};
 State state=Idle;HWND badge=nullptr,game=nullptr;double startedAt=0,shownAt=0;std::wstring title,line;COLORREF tone=0;int mark=0; // mark: 0 recording dot, 1 check, 2 warning
 // The guided steps while recording: 0 = the sweep (aimed in as for the spray, up and down three times, no shots: measures
 // pixels per count in the spray's own aim state), 1 = the magazines (counted live; the fifth ends it). prog: the sweep's bar.
-int step=0,mags=0;double calEnd=0,doneAt=0,prog=-1;bool keyHeld=false,keyDown=false;void toggle();struct Sweep {size_t seen=0;double travel=0,acc=0;int dir=0,flips=0;bool down=false;double pressT=0;}sweep;
+int step=0,mags=0;double calEnd=0,doneAt=0,prog=-1;bool keyHeld=false,keyDown=false;void toggle();void start(bool shot);struct Sweep {size_t seen=0;double travel=0,acc=0;int dir=0,flips=0,run=0;bool down=false;double pressT=0,lastRel=-9;}sweep; /* run: taps in the current single-shot series */
 // pre-roll: the last ~3 s the live recorder kept before the key (frames shrunk as it shrinks them, its scale and the
 // columns to skip), so the ordinary aim movement before the first shot measures pixels per count (no wiggle needed)
 bool(*preroll)(std::vector<std::pair<double,recoil::Gray>>&,std::vector<recoil::Mouse>&,int&,int&,int&)=nullptr;std::vector<std::pair<double,recoil::Gray>> pre;int preScale=1,preL=0,preR=0;
-std::mutex mu;std::vector<recoil::Shift> shifts;std::vector<recoil::Mouse> mice;recoil::Icon icon;recoil::StillMap still;bool liveInput=false;std::atomic<void(*)(const recoil::Mouse&)> liveMouse{nullptr};std::thread worker;HANDLE stopEvent=nullptr;std::wstring failure;
+std::mutex mu;std::vector<recoil::Shift> shifts;std::vector<recoil::Mouse> mice;recoil::Icon icon;recoil::StillMap still,fine,strip; /* fine, strip: data to build scope recognition from (see finish) */bool liveInput=false;std::atomic<void(*)(const recoil::Mouse&)> liveMouse{nullptr};std::thread worker;HANDLE stopEvent=nullptr;std::wstring failure;
 void(*onSaved)()=nullptr; // the 에임랩 page refreshes its list
 
 // ---- the capture thread -------------------------------------------------------------------------------------------
@@ -55,8 +58,8 @@ void capture(HWND hwnd){
         noBorder(session.p);require(session->Start());
         // the picture around the crosshair, above the character (third person) and inside a scope: 30..70 % across, 18..46 % down
         int W=size.width,H=size.height,cx=W*30/100,cy=H*18/100,cw=W*40/100,ch=H*28/100,f=std::max(1,cw/320),skip=W*3/100/f,mid=cw/f/2;
-        int lv=0;while((48<<(lv+1))<=H*30/100)lv++;int fc=1<<lv,cs=48<<lv,ccx=W/2-cs/2,ccy=H/2-cs/2;unsigned nth=0; /* 48 << lv: the same square the live recorder shrinks on the GPU */
-        Ptr<ID3D11Texture2D> crop,full,cen;recoil::Pyramid prev;bool have=false;double gx=0,gy=0,lastT=0;
+        int lv=0;while((48<<(lv+1))<=H*30/100)lv++;int fc=1<<lv,cs=48<<lv,ccx=W/2-cs/2,ccy=H/2-cs/2;unsigned nth=0;int fs=std::max(64,H*14/100/2*2),ff=std::max(1,fs/128),fx=W/2-fs/2,fy=H/2-fs/2,sy=H/2-4; /* fine: the reticle at about full size; strip: a centre row across the screen (a scope's dark tube) */ /* 48 << lv: the same square the live recorder shrinks on the GPU */
+        Ptr<ID3D11Texture2D> crop,full,cen,fin,stp;recoil::Pyramid prev;bool have=false;double gx=0,gy=0,lastT=0;
         while(WaitForSingleObject(stopEvent,1)==WAIT_TIMEOUT){
             if(!IsWindow(hwnd))break;
             FramePtr frame;require(pool->Next(frame.out()));if(!frame)continue;
@@ -72,7 +75,10 @@ void capture(HWND hwnd){
             D3D11_MAPPED_SUBRESOURCE m={};require(context->Map(crop.p,0,D3D11_MAP_READ,0,&m));recoil::Gray g=recoil::shrink((const uint8_t*)m.pData,(int)m.RowPitch,cw,ch,f);context->Unmap(crop.p,0);
             if(++nth%3==0){if(!cen){D3D11_TEXTURE2D_DESC d={};d.Width=cs;d.Height=cs;d.MipLevels=1;d.ArraySize=1;d.Format=src.Format;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;require(device->CreateTexture2D(&d,nullptr,cen.out()));}
                 D3D11_BOX cb={(UINT)ccx,(UINT)ccy,0,(UINT)(ccx+cs),(UINT)(ccy+cs),1};context->CopySubresourceRegion(cen.p,0,0,0,0,texture.p,0,&cb);D3D11_MAPPED_SUBRESOURCE cm={};
-                if(SUCCEEDED(context->Map(cen.p,0,D3D11_MAP_READ,0,&cm))){recoil::Gray cg=recoil::shrink((const uint8_t*)cm.pData,(int)cm.RowPitch,48*fc,48*fc,fc);context->Unmap(cen.p,0);std::lock_guard<std::mutex> l(mu);still.add(cg);}}
+                if(SUCCEEDED(context->Map(cen.p,0,D3D11_MAP_READ,0,&cm))){recoil::Gray cg=recoil::shrink((const uint8_t*)cm.pData,(int)cm.RowPitch,48*fc,48*fc,fc);context->Unmap(cen.p,0);std::lock_guard<std::mutex> l(mu);still.add(cg);}
+                auto grab=[&](Ptr<ID3D11Texture2D>& t,int x,int y,int w,int h,int fct,recoil::StillMap& into){if(!t){D3D11_TEXTURE2D_DESC d={};d.Width=w;d.Height=h;d.MipLevels=1;d.ArraySize=1;d.Format=src.Format;d.SampleDesc.Count=1;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;if(FAILED(device->CreateTexture2D(&d,nullptr,t.out())))return;}
+                    D3D11_BOX bx={(UINT)x,(UINT)y,0,(UINT)(x+w),(UINT)(y+h),1};context->CopySubresourceRegion(t.p,0,0,0,0,texture.p,0,&bx);D3D11_MAPPED_SUBRESOURCE mm={};if(SUCCEEDED(context->Map(t.p,0,D3D11_MAP_READ,0,&mm))){recoil::Gray gg=recoil::shrink((const uint8_t*)mm.pData,(int)mm.RowPitch,w,h,fct);context->Unmap(t.p,0);std::lock_guard<std::mutex> l(mu);into.add(gg);}};
+                grab(fin,fx,fy,fs,fs,ff,fine);grab(stp,0,sy,W/4*4,8,4,strip);}
             recoil::Pyramid now=recoil::pyramid(std::move(g));
             if(have){recoil::Match mt=recoil::match(prev,now,gx,gy,8,mid-skip,mid+skip);if(mt.score>40){recoil::Match wide=recoil::match(prev,now,0,0,16,mid-skip,mid+skip);if(wide.score<mt.score)mt=wide;} // a fast flick: search wider once
                 gx=mt.dx;gy=mt.dy;std::lock_guard<std::mutex> l(mu);shifts.push_back({t,mt.dx*f,mt.dy*f});}
@@ -154,15 +160,16 @@ void draw(){if(!badge||!game)return;if(state==Showing&&card.on){drawCard();retur
 void hide(){if(badge)ShowWindow(badge,SW_HIDE);state=Idle;}
 void finish();
 void show(const std::wstring& t,const std::wstring& l2,int mk,COLORREF c);std::wstring fmtw(const wchar_t* key,...);
-void guideText(){if(step==0)show(i18n::text(L"1/2 · 조준 보정"),i18n::text(L"총은 쏘지 말고, 벽을 보고 조준(우클릭)한 채 마우스를 위아래로 천천히 3번 움직이세요"),0,0);
+void guideText(){if(shotMode){prog=std::min(1.0,(qpcNow()-startedAt)/3);show(i18n::text(L"스코프 사진"),i18n::text(L"조준(우클릭)한 채 마우스를 천천히 움직이세요 · 쏘지 마세요"),0,0);return;}if(step==0)show(i18n::text(L"1/2 · 조준 보정"),i18n::text(L"총은 쏘지 말고, 벽을 보고 조준(우클릭)한 채 마우스를 위아래로 천천히 3번 움직이세요"),0,0);
     else show(fmtw(L"2/2 · 벽에 쏘기 %d/5",mags),fmtw(L"한 점을 노리고 반동을 당겨 그 점을 지키세요 · 탄창마다 장전 후 반복 · %ls: 끝내기",keyName(key()).c_str()),0,0);}
 // Follows the player through the steps from the mouse alone: the sweep is done after 1.5 inches of vertical travel with
-// five turns (or at the first shot, which skips it); a magazine counts when the trigger was held 0.35 s or more.
-void guide(){double now=qpcNow();std::vector<recoil::Mouse> fresh;{std::lock_guard<std::mutex> l(mu);for(size_t i=sweep.seen;i<mice.size();i++)fresh.push_back(mice[i]);sweep.seen=mice.size();}
+// five turns (or at the first shot, which skips it); a magazine counts when the trigger was held 0.35 s or more, or at the
+// third tap of a single-shot series (taps less than 0.8 s apart).
+void guide(){if(shotMode){guideText();return;}double now=qpcNow();std::vector<recoil::Mouse> fresh;{std::lock_guard<std::mutex> l(mu);for(size_t i=sweep.seen;i<mice.size();i++)fresh.push_back(mice[i]);sweep.seen=mice.size();}
     int dpi=atoi(profileValue("dpi").c_str());double need=(dpi>0?dpi:800)*1.5,chunk=need/12;
     for(auto& q:fresh){if(q.t<startedAt)continue; /* the pre-roll's mouse */
-        if(q.button>0){sweep.down=true;sweep.pressT=q.t;if(step==0){step=1;calEnd=q.t;prog=-1;}}
-        else if(q.button<0&&sweep.down){sweep.down=false;if(step==1&&q.t-sweep.pressT>=.35&&q.t>calEnd&&++mags>=5)doneAt=now;}
+        if(q.button>0){if(q.t-sweep.lastRel>.8)sweep.run=0;sweep.down=true;sweep.pressT=q.t;if(step==0){step=1;calEnd=q.t;prog=-1;}}
+        else if(q.button<0&&sweep.down){sweep.down=false;if(step==1&&q.t-sweep.pressT>=.35&&q.t>calEnd&&++mags>=5)doneAt=now; /* a DMR series counts as a magazine at its third tap */if(q.t-sweep.pressT<.35){sweep.lastRel=q.t;if(++sweep.run==3&&step==1&&q.t>calEnd&&++mags>=5)doneAt=now;}}
         if(step==0&&q.dy){sweep.travel+=std::fabs((double)q.dy);sweep.acc+=q.dy;if(std::fabs(sweep.acc)>=chunk){int d=sweep.acc>0?1:-1;if(sweep.dir&&d!=sweep.dir)sweep.flips++;sweep.dir=d;sweep.acc=0;}}}
     if(step==0){prog=std::min(sweep.travel/need,sweep.flips/5.0);if(sweep.travel>=need&&sweep.flips>=5){step=1;calEnd=now;prog=-1;}}
     guideText();}
@@ -173,12 +180,14 @@ LRESULT CALLBACK badgeProc(HWND h,UINT m,WPARAM w,LPARAM l){
         // the key, read (not taken) while PUBG is in front. With NumLock off the keypad's 0 / 7 / 1 also say Insert / Home / End:
         // only the real keys (E0 prefix) count. Auto-repeat while held counts once.
         if(ri.header.dwType==RIM_TYPEKEYBOARD){const RAWKEYBOARD& kb=ri.data.keyboard;unsigned k=key();bool nav=k==VK_INSERT||k==VK_HOME||k==VK_END||k==VK_DELETE||k==VK_PRIOR||k==VK_NEXT;
-            if(kb.VKey==k&&(!nav||(kb.Flags&RI_KEY_E0))){bool down=!(kb.Flags&RI_KEY_BREAK);if(down&&!keyDown){keyDown=true;if(keyHeld)toggle();}else if(!down)keyDown=false;}break;}
+            if(kb.VKey==k&&(!nav||(kb.Flags&RI_KEY_E0))){bool down=!(kb.Flags&RI_KEY_BREAK);if(down&&!keyDown){keyDown=true;if(keyHeld)toggle();}else if(!down)keyDown=false;}
+            else if(kb.VKey==shotKey()&&(kb.Flags&RI_KEY_E0)&&betaChannel()){bool down=!(kb.Flags&RI_KEY_BREAK);if(down&&!shotDown){shotDown=true;if(keyHeld&&state!=Recording)start(true);}else if(!down)shotDown=false;}
+            break;}
         if(ri.header.dwType!=RIM_TYPEMOUSE||(state!=Recording&&!liveMouse)){break;}
         const RAWMOUSE& mo=ri.data.mouse;long dx=mo.usFlags&MOUSE_MOVE_ABSOLUTE?0:mo.lLastX,dy=mo.usFlags&MOUSE_MOVE_ABSOLUTE?0:mo.lLastY;int b=mo.usButtonFlags&RI_MOUSE_LEFT_BUTTON_DOWN?1:mo.usButtonFlags&RI_MOUSE_LEFT_BUTTON_UP?-1:0;
         if(!(dx||dy||b)){break;}recoil::Mouse mm={qpcNow(),dx,dy,b};if(liveMouse)liveMouse(mm);if(state!=Recording)break;std::lock_guard<std::mutex> lk(mu);mice.push_back(mm);break;}
     case WM_TIMER:{if(state==Recording){DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);DWORD gp=0;GetWindowThreadProcessId(game,&gp);
-            if(!IsWindow(game)||IsIconic(game)||pid!=gp||qpcNow()-startedAt>120||(doneAt>0&&qpcNow()-doneAt>.5)){finish();return 0;} /* PUBG left the front, 2 minutes passed, or the fifth magazine settled: stop and analyse */guide();}
+            if(!IsWindow(game)||IsIconic(game)||pid!=gp||qpcNow()-startedAt>120||(doneAt>0&&qpcNow()-doneAt>.5)||(shotMode&&qpcNow()-startedAt>3)){finish();return 0;} /* PUBG left the front, 2 minutes passed, or the fifth magazine settled: stop and analyse */guide();}
         else if(state==Showing){if(qpcNow()-shownAt>7)hide();else{DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);DWORD gp=0;GetWindowThreadProcessId(game,&gp);if(pid!=gp)ShowWindow(badge,SW_HIDE);}}
         else{KillTimer(h,1);}return 0;}
     }return DefWindowProcW(h,m,w,l);}
@@ -202,8 +211,8 @@ void show(const std::wstring& t,const std::wstring& l2,int mk,COLORREF c=0){titl
 
 // ---- start / stop -------------------------------------------------------------------------------------------------
 std::wstring fmtw(const wchar_t* key,...){wchar_t s[512];va_list a;va_start(a,key);vswprintf(s,512,i18n::text(key),a);va_end(a);return s;}
-void start(){if(state==Recording)return;DWORD pid=pubggame::gamePid();HWND h=pid?wgc::window(pid):nullptr;if(!h)return;game=h;ensureBadge();if(!badge)return;
-    {std::lock_guard<std::mutex> l(mu);shifts.clear();mice.clear();icon=recoil::Icon();failure.clear();still=recoil::StillMap();}card.on=false;
+void start(bool shot){if(state==Recording)return;shotMode=shot;DWORD pid=pubggame::gamePid();HWND h=pid?wgc::window(pid):nullptr;if(!h)return;game=h;ensureBadge();if(!badge)return;
+    {std::lock_guard<std::mutex> l(mu);shifts.clear();mice.clear();icon=recoil::Icon();failure.clear();still=recoil::StillMap();fine=recoil::StillMap();strip=recoil::StillMap();}card.on=false;
     pre.clear();{std::vector<recoil::Mouse> pm;if(preroll&&preroll(pre,pm,preScale,preL,preR)){std::lock_guard<std::mutex> l(mu);mice=pm;}else pre.clear();}
     HWND mw=ensureMouse();RAWINPUTDEVICE rid={1,2,RIDEV_INPUTSINK,mw};if(!mw||!RegisterRawInputDevices(&rid,1,sizeof(rid)))return;
     stopEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);startedAt=qpcNow();state=Recording;step=0;mags=0;calEnd=0;doneAt=0;prog=0;sweep=Sweep();
@@ -239,6 +248,20 @@ std::string weaponOf(const recoil::Icon& ic){std::string weapon;double best=0;st
 std::string scopeOf(const recoil::Mask& sig){if(!sig.ok())return "";std::string code;double best=0;std::istringstream in(readFile(folder()+L"\\scopes.tsv"));std::string l;
     while(std::getline(in,l)){auto tab=l.find('\t');if(tab==std::string::npos)continue;double q=recoil::same(sig,recoil::unhexMask(l.substr(tab+1)));if(q>best){best=q;code=l.substr(0,tab);}}
     return best<.55?std::string():code;}
+// The scope by the reticle square's pictures (recoil::scopeByPicture) against the captures named on the result page
+// (recoil.tsv's scope column, their recoil/<at>-scope(-sd).pgm; the newest 12 per scope). The hybrid 1-4x reads as 1 or 4.
+std::vector<uint8_t> readPgm(const std::wstring& p,int& w,int& h){std::string b=readFile(p);w=h=0;int mx=0,off=0;if(b.size()<16||sscanf(b.c_str(),"P5 %d %d %d%n",&w,&h,&mx,&off)<3||w<=0||h<=0||size_t(off+1)+size_t(w)*h>b.size())return {};
+    return std::vector<uint8_t>(b.begin()+off+1,b.begin()+off+1+size_t(w)*h);}
+std::vector<double> picFeat(const std::vector<uint8_t>& mean,const std::vector<uint8_t>& sd,int w,int h){auto a=recoil::pictureFeat(mean.data(),w,h),b=recoil::pictureFeat(sd.data(),w,h);if(a.empty()||b.empty())return {};a.insert(a.end(),b.begin(),b.end());return a;}
+std::string scopeByPictures(const recoil::StillMap& fn){auto mean=recoil::stillPixels(fn,false),sd=recoil::stillPixels(fn,true);if(mean.empty())return "";auto f=picFeat(mean,sd,fn.w,fn.h);
+    static const char* codes[]={"t","1","2","3","4","6","8"};std::vector<recoil::ScopePic> ex;std::map<std::string,int> per;std::istringstream in(readFile(folder()+L"\\recoil.tsv"));std::string l;std::vector<std::pair<std::string,std::string>> named;
+    while(std::getline(in,l)){std::vector<std::string> c;std::stringstream ss(l);std::string x;while(std::getline(ss,x,'\t'))c.push_back(x);if(c.size()>3&&std::find(std::begin(codes),std::end(codes),c[3])!=std::end(codes))named.push_back({c[0],c[3]});}
+    for(auto it=named.rbegin();it!=named.rend();++it){if(++per[it->second]>12)continue;std::wstring base=folder()+L"\\recoil\\"+std::wstring(it->first.begin(),it->first.end());int w,h,w2,h2;auto m=readPgm(base+L"-scope.pgm",w,h),d=readPgm(base+L"-scope-sd.pgm",w2,h2);
+        if(m.empty()||d.empty()||w!=w2||h!=h2){continue;}auto e=picFeat(m,d,w,h);if(!e.empty())ex.push_back({it->second,e});}
+    /* the shipped pictures (source/pubg_scopes.tsv, resource 471, named on the developer PC): every player starts with them */
+    {HMODULE mod=GetModuleHandleW(nullptr);HRSRC r=FindResourceW(mod,MAKEINTRESOURCEW(471),RT_RCDATA);const char* p=r?(const char*)LockResource(LoadResource(mod,r)):nullptr;std::istringstream sh(p?std::string(p,SizeofResource(mod,r)):std::string());
+     while(std::getline(sh,l)){auto tab=l.find('\t');if(tab==std::string::npos||l.size()<tab+1+4*576)continue;std::vector<uint8_t> m(576),d(576);for(int i=0;i<576;i++){m[i]=(uint8_t)strtol(l.substr(tab+1+2*i,2).c_str(),nullptr,16);d[i]=(uint8_t)strtol(l.substr(tab+1+1152+2*i,2).c_str(),nullptr,16);}auto e=picFeat(m,d,24,24);if(!e.empty())ex.push_back({l.substr(0,tab),e});}}
+    return recoil::scopeByPicture(f,ex);}
 // The player picked a scope for a capture: its still picture joins scopes.tsv (at most six per scope, the newest kept).
 void learnScope(long long at,const std::string& code){if(code.empty())return;std::istringstream tr(readFile(folder()+L"\\recoil\\"+std::to_wstring(at)+L".txt"));std::string l,sig;while(std::getline(tr,l)){if(l.rfind("scope=",0)==0)sig=l.substr(6);}
     if(!recoil::unhexMask(sig).ok()){return;}std::vector<std::string> keep;int mine=0;{std::istringstream in(readFile(folder()+L"\\scopes.tsv"));std::vector<std::string> all;while(std::getline(in,l)){if(!l.empty())all.push_back(l);}
@@ -246,8 +269,16 @@ void learnScope(long long at,const std::string& code){if(code.empty())return;std
     keep.push_back(code+"\t"+sig);std::string body;for(auto& k:keep)body+=k+"\n";std::wstring path=folder()+L"\\scopes.tsv",tmp=path+L".tmp";if(FILE* f=_wfopen(tmp.c_str(),L"wb")){bool ok=fwrite(body.data(),1,body.size(),f)==body.size();ok=fclose(f)==0&&ok;if(ok)MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);}}
 void finish(){if(state!=Recording)return;if(stopEvent)SetEvent(stopEvent);if(worker.joinable())worker.join();if(stopEvent){CloseHandle(stopEvent);stopEvent=nullptr;}
     if(!liveInput){RAWINPUTDEVICE rid={1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));} /* the live recorder keeps reading the mouse */
-    std::vector<recoil::Shift> s;std::vector<recoil::Mouse> m;recoil::Icon ic;recoil::Mask sig;std::wstring fail;{std::lock_guard<std::mutex> l(mu);s=shifts;m=mice;ic=icon;fail=failure;sig=still.sig();}
-    std::string weapon=weaponOf(ic),scope=scopeOf(sig);aim::Sens sens=pubgSens();double vm=sens.found?sens.vertical:1;KCache fb=kLookup(sensPrint(sens),scope);recoil::Result r=recoil::analyse(s,m,vm,recoil::fireInterval(weapon),fb.h,fb.v,fb.lag,startedAt,step==0?qpcNow():calEnd);prog=-1;if(r.ok&&r.calibrated)kSave(sensPrint(sens),scope,r.kH,r.kV,r.lag);
+    std::vector<recoil::Shift> s;std::vector<recoil::Mouse> m;recoil::Icon ic;recoil::Mask sig;recoil::StillMap fn,sp;std::wstring fail;{std::lock_guard<std::mutex> l(mu);s=shifts;m=mice;ic=icon;fail=failure;sig=still.sig();fn=fine;sp=strip;}
+    if(shotMode){shotMode=false;prog=-1;state=Showing;shownAt=qpcNow();std::string sc=scopeByPictures(fn);long long at=(long long)time(nullptr);
+        auto px=recoil::stillPixels(fn,false);if(px.empty()){show(i18n::text(L"사진을 찍지 못했습니다"),i18n::text(L"조준한 채 3초 동안 마우스를 천천히 움직여 주세요"),2,RGB(240,180,90));return;}
+        std::wstring tdir=folder()+L"\\recoil";CreateDirectoryW(tdir.c_str(),nullptr);
+        auto put=[&](const recoil::StillMap& sm,bool sdev,const wchar_t* tag){auto p=recoil::stillPixels(sm,sdev);if(p.empty())return;if(FILE* pf=_wfopen((tdir+L"\\"+std::to_wstring(at)+tag).c_str(),L"wb")){fprintf(pf,"P5 %d %d 255\n",sm.w,sm.h);fwrite(p.data(),1,p.size(),pf);fclose(pf);}};
+        put(fn,false,L"-scope.pgm");put(fn,true,L"-scope-sd.pgm");put(sp,false,L"-strip.pgm");
+        /* a row with ratio 0 and bursts -1: a picture, not a spray (the page lists it to be named; no suggestion reads it) */
+        char row[160];snprintf(row,160,"%lld\t\t\t%s\t1.000\t0.0000\t0.0\t0.0\t0.0\t0.00\t0.0000\t-1\n",at,sc.c_str());if(FILE* f=_wfopen((folder()+L"\\recoil.tsv").c_str(),L"ab")){fputs(row,f);fclose(f);}
+        show(i18n::text(L"스코프 사진 저장"),i18n::text(L"에임랩 > 반동 분석 결과에서 배율을 골라 주세요"),1);if(onSaved)onSaved();return;}
+    std::string weapon=weaponOf(ic),scope=scopeByPictures(fn);if(scope.empty())scope=scopeOf(sig);aim::Sens sens=pubgSens();double vm=sens.found?sens.vertical:1;KCache fb=kLookup(sensPrint(sens),scope);recoil::Result r=recoil::analyse(s,m,vm,recoil::fireInterval(weapon),fb.h,fb.v,fb.lag,startedAt,step==0?qpcNow():calEnd);prog=-1;if(r.ok&&r.calibrated)kSave(sensPrint(sens),scope,r.kH,r.kV,r.lag);
     state=Showing;shownAt=qpcNow();
     // what this clip held, for the next look when an analysis fails (counts only, no picture)
     long moves=0,clicks=0;double counts=0,pix=0;for(auto& q:m){if(q.dx||q.dy){moves++;counts+=std::fabs((double)q.dx)+std::fabs((double)q.dy);}if(q.button>0)clicks++;}for(auto& q:s)pix+=std::fabs(q.dx)+std::fabs(q.dy);
@@ -263,15 +294,20 @@ void finish(){if(state!=Recording)return;if(stopEvent)SetEvent(stopEvent);if(wor
     std::wstring tdir=folder()+L"\\recoil";CreateDirectoryW(tdir.c_str(),nullptr);if(FILE* f=_wfopen((tdir+L"\\"+std::to_wstring(at)+L".txt").c_str(),L"wb")){std::string body="aim="+pts(r.aim)+"\nhand="+pts(r.hand)+"\ngun="+pts(r.gun)+"\nlaser="+pts(r.laser)+"\n";
         // each magazine in detail (자세한 분석): its numbers, then its crosshair path (at most ~60 points)
         {char hb[48];snprintf(hb,48,"hcomp=%.3f\n",r.hComp);body+=hb;}if(sig.ok())body+="scope="+recoil::hex(sig)+"\n";
-        for(auto& b:r.each){char bl[260];snprintf(bl,260,"b=%.4f,%.2f,%.2f,%.1f,%.3f,%.1f,%.1f,%.1f,%d,%d,%.3f,%ld,%d,%.1f\n",b.ratio,b.vErr,b.hErr,b.wrong,b.react,b.phase[0],b.phase[1],b.phase[2],b.shots,b.breakAt,b.stall,b.stallCnt,b.lifts,b.jitter);body+=bl;
+        for(auto& b:r.each){char bl[260];snprintf(bl,260,"b=%.4f,%.2f,%.2f,%.1f,%.3f,%.1f,%.1f,%.1f,%d,%d,%.3f,%ld,%d,%.1f,%.1f,%.1f\n",b.ratio,b.vErr,b.hErr,b.wrong,b.react,b.phase[0],b.phase[1],b.phase[2],b.shots,b.breakAt,b.stall,b.stallCnt,b.lifts,b.jitter,b.prePull,b.firstCatch);body+=bl;
             if(!b.curve.empty()){body+="bc=";for(size_t i=0;i<b.curve.size();i++){char c[16];snprintf(c,16,i?",%.0f":"%.0f",b.curve[i]);body+=c;}body+="\n";}std::vector<recoil::Pt> few;size_t st=std::max<size_t>(1,b.aim.size()/60);for(size_t i=0;i<b.aim.size();i+=st){few.push_back(b.aim[i]);}if(!b.aim.empty()&&(b.aim.size()-1)%st){few.push_back(b.aim.back());}body+="ba="+pts(few)+"\n";if(!b.shot.empty())body+="bs="+pts(b.shot)+"\n";}
         fputs(body.c_str(),f);fclose(f);}
+    // pictures to build scope recognition from (2.35): the average and the stillness of the reticle square and of a centre row,
+    // small grey files kept on this PC only (no picture leaves it); the scope the player picks on the result names them
+    {auto pgm=[&](const recoil::StillMap& sm,bool sdev,const wchar_t* tag){auto px=recoil::stillPixels(sm,sdev);if(px.empty())return;
+        if(FILE* pf=_wfopen((tdir+L"\\"+std::to_wstring(at)+tag).c_str(),L"wb")){fprintf(pf,"P5 %d %d 255\n",sm.w,sm.h);fwrite(px.data(),1,px.size(),pf);fclose(pf);}};
+     pgm(fn,false,L"-scope.pgm");pgm(fn,true,L"-scope-sd.pgm");pgm(sp,false,L"-strip.pgm");}
     // the badge's words come from the Aim Lab page (it knows the earlier records: the steady value, the gun's scope)
-    std::wstring t1,t2;if(describe)describe(at,weapon,vm,r.ratio,t1,t2);else{wchar_t a[16],b2[16];swprintf(a,16,L"%.2f",vm);swprintf(b2,16,L"%.2f",vm*r.ratio);t1=fmtw(L"수직 감도 %ls → %ls 추천",a,b2);}
+    std::wstring t1,t2;if(describe)describe(at,weapon,vm,r.ratio,t1,t2);else{wchar_t a[16],b2[16];swprintf(a,16,L"%.2f",vm);swprintf(b2,16,L"%.2f",recoil::vClamp(vm*r.ratio));t1=fmtw(L"수직 감도 %ls → %ls 추천",a,b2);}
     if(r.reused&&card.on)card.hint=i18n::text(L"지난 보정값으로 계산했습니다 · 감도를 바꿨다면 1단계 보정을 해 주세요");
     show(t1,t2,1);
     if(onSaved)onSaved();}
-void toggle(){if(state==Recording)finish();else start();}
+void toggle(){if(state==Recording)finish();else start(false);}
 // The key works only while PUBG is the front window (registered then, released otherwise, so Home / End / Insert stay
 // normal everywhere else). When it is the mode switch key itself, the mode hotkey hands it over (takes()).
 // Read with raw input (not RegisterHotKey, which cannot tell the keypad's NumLock-off 0 from Insert).

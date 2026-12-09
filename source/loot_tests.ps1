@@ -1,0 +1,29 @@
+﻿# Loot grade, flea fee and trader-offer rules (price/PriceCore.cs Loot), loaded from the built helper.
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'helper_test_load.ps1')
+$L=[ModeSwitchPrice.Loot]
+function Check($ok,$what){if(-not $ok){throw "FAIL: $what"}}
+# Fee: listing at the base value costs 2 x 5 % of it; asking 10x the base costs far more than asking the base.
+Check ($L::Fee(10000,10000) -eq 1000) 'fee at base value'
+Check ($L::Fee(10000,100000) -gt 10*$L::Fee(10000,10000)) 'fee grows above base value'
+Check ($L::Fee(0,5000) -eq 0) 'no base value, no fee'
+$i=New-Object ModeSwitchPrice.Item;$i.Price=50000;$i.Offers=10;$i.Base=40000;$i.Slots=2;$i.Stack=1;$i.TraderPrice=20000
+$net=$L::Net($i);Check ($net -gt 40000 -and $net -lt 50000) "net $net"
+Check ($L::PerSlot($i) -eq $net/2) 'per slot uses the better of net and trader'
+Check ($L::Grade(70000) -eq [char]'S' -and $L::Grade(30000) -eq [char]'A' -and $L::Grade(14999) -eq [char]'C' -and $L::Grade(100) -eq [char]'D') 'grades'
+$i.Banned=$true;Check ($L::Net($i) -eq 0 -and $L::PerSlot($i) -eq 10000) 'banned: trader price only'
+$i.Ammo=$true;Check ($L::PerSlot($i) -eq 0) 'ammo has no grade'
+# Trader offers: an open offer beats a lower-level quest-locked one; a completed quest opens its offer.
+$o=$L::BestOffer('t1|3|q1;t2|4|',$null);Check ($o.Open -and $o.Trader -eq 't2') 'open offer first'
+$o=$L::BestOffer('t1|3|q1',$null);Check ((-not $o.Open) -and $o.Quest -eq 'q1') 'quest locked'
+$done=New-Object 'System.Collections.Generic.HashSet[string]';[void]$done.Add('q1')
+$o=$L::BestOffer('t1|3|q1;t2|4|',$done);Check ($o.Open -and $o.Trader -eq 't1') 'completed quest opens the lower level'
+Check ($null -eq $L::BestOffer('',$null)) 'no offers'
+# Intelligence Center 3 takes 30 % off the fee; below level 3 nothing.
+$lv=New-Object 'System.Collections.Generic.Dictionary[string,int]';$lv[$L::IntelCenterId]=2;Check ($L::Discount($lv) -eq 0) 'intel 2: no discount'
+$lv[$L::IntelCenterId]=3;Check ($L::Discount($lv) -eq 0.3 -and $L::Fee(10000,10000,0.3) -eq 700) 'intel 3: 30 % off'
+Check ($L::Discount($null) -eq 0) 'no levels'
+$j=New-Object ModeSwitchPrice.Item;$j.Price=15000;$j.Offers=5;$j.Base=30000;$j.Slots=1;$j.Stack=1;$j.TraderPrice=12000
+Check ($L::Sell($j) -eq [Math]::Max($L::Net($j),12000)) 'sell = better of net and trader'
+$j.Category=[ModeSwitchPrice.Catalog]::CategoryKey('throwables');Check ($L::Grenade($j) -and $L::PerSlot($j) -eq 0) 'grenades get no grade'
+'PASS: flea fee, net, per-slot grade, ammo offers, hideout discount, grenades'

@@ -127,7 +127,7 @@ namespace ModePulse {
    if(discordCheck.Checked&&!phonePaired&&url.Length==0){var m=relay.Length>0?T("자리 비움 알림을 켜려면 먼저 휴대폰 연결(또는 Discord 연결)을 해 주세요."):T("디스코드 알림을 켜려면 먼저 웹후크 주소를 넣어 주세요. (웹후크 만드는 법 참고)");Status(m);DStatus(m);return false;}
    if(mapKeyBox.SelectedIndex<0){Status(T("지도 키를 골라 주세요."));return false;}
    config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);
-   config.discord=discordCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=Convert.ToString(mapKeyBox.SelectedItem)[0];
+   config.discord=discordCheck.Checked;config.restock=restockCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=Convert.ToString(mapKeyBox.SelectedItem)[0];
    config.webhook=Protect(url);config.relayKey=Protect(relayKey);
    activeUrl=url;map.MapKey=config.mapKey;
    config.Save(settingsPath);

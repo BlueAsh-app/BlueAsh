@@ -52,7 +52,7 @@ namespace ModePulse {
    connectionCard=new ThemeCard{BackColor=Theme.Panel};alertCard=new ThemeCard{BackColor=Theme.Panel};
    discordActions=new Panel{BackColor=Theme.Panel};
    foreach(var c in new Control[]{phoneTitle,phoneLabel,phoneBtn,phoneHelp,linkLabel,connectBtn,helpBtn,hookLabel,hook,discordStatus})connectionCard.Controls.Add(c);
-   foreach(var c in new Control[]{alertTitle,discordCheck,maintenanceCheck,idleLabel,idleBox,idleHint,serverHint})alertCard.Controls.Add(c);
+   foreach(var c in new Control[]{alertTitle,discordCheck,restockCheck,maintenanceCheck,idleLabel,idleBox,idleHint,serverHint})alertCard.Controls.Add(c);
    foreach(var c in new Control[]{testBtn,hideBtn,saveBtn}){discordActions.Controls.Add(c);c.Top=0;}
    foreach(var c in new Control[]{connectionCard,alertCard,discordActions})discordBody.Controls.Add(c);
    discordForm.Controls.Add(discordBody);DarkScroll(discordBody);
@@ -78,7 +78,8 @@ namespace ModePulse {
     }
     discordStatus.SetBounds(m,y,inner,Px(64));y+=Px(80);connectionCard.SetBounds(Px(8),Px(12),w,y);
     y=m;alertTitle.SetBounds(m,y,inner,Px(28));y+=Px(36);
-    int checkHeight=TextHeight(discordCheck,inner-Px(24),Px(30));discordCheck.SetBounds(m,y,inner,checkHeight);y+=checkHeight+Px(14);
+    int checkHeight=TextHeight(discordCheck,inner-Px(24),Px(30));discordCheck.SetBounds(m,y,inner,checkHeight);y+=checkHeight+Px(10);
+    checkHeight=TextHeight(restockCheck,inner-Px(24),Px(30));restockCheck.SetBounds(m,y,inner,checkHeight);y+=checkHeight+Px(14);
     labelWidth=Math.Max(Px(130),TextRenderer.MeasureText(idleLabel.Text,idleLabel.Font).Width+Px(8));
     int hintWidth=inner-labelWidth-Px(90)-Px(32);rowHeight=TextHeight(idleHint,hintWidth,Px(30));
     idleLabel.SetBounds(m,y+Px(4),labelWidth,rowHeight);idleBox.Location=new Point(m+labelWidth+Px(12),y-Px(1));idleHint.SetBounds(m+labelWidth+Px(160),y+Px(3),hintWidth-Px(42),rowHeight);y+=rowHeight+Px(14);

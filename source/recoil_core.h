@@ -60,6 +60,19 @@ struct StillMap {int w=0,h=0,n=0;std::vector<double> s,ss;
         for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){size_t i=size_t(y)*w+x;double var=ss[i]/n-mean[i]*mean[i],sd=std::sqrt(std::max(0.0,var));
             double grad=std::max({std::fabs(mean[i]-mean[i-1]),std::fabs(mean[i]-mean[i+1]),std::fabs(mean[i]-mean[i-w]),std::fabs(mean[i]-mean[i+w])}); /* a 1-pixel line has no central difference on itself */m.bits[i]=sd<7&&(grad>16||mean[i]<28);}
         int on=0;for(auto b:m.bits)on+=b;if(on<6)m.bits.assign(m.bits.size(),0);return m;}};
+// The scope by the picture itself (2.35): the reticle square's average and its stillness, each shrunk to 24x24 and brought to
+// zero mean and unit spread, against the captures the player named. A red dot / holo / the hybrid in 1x shows its housing inside
+// the square; 2x a circle, 3x arcs, 4x+ a cross with no housing (leave-one-out on 16 named captures: 14 right, the 2 misses
+// were the unsure ones this refuses). Unsure (best < .6, or a different scope within .1, or .05 when best >= .8) = "" (the player picks).
+inline std::vector<uint8_t> stillPixels(const StillMap& sm,bool sdev){std::vector<uint8_t> px;if(sm.n<12||!sm.w)return px;px.resize(size_t(sm.w)*sm.h);
+    for(size_t i=0;i<px.size();i++){double mn=sm.s[i]/sm.n;px[i]=(uint8_t)std::clamp(sdev?std::sqrt(std::max(0.0,sm.ss[i]/sm.n-mn*mn))*4:mn,0.0,255.0);}return px;}
+inline std::vector<double> pictureFeat(const uint8_t* p,int w,int h){const int N=24;std::vector<double> v(N*N,0);if(w<N||h<N)return {};
+    for(int y=0;y<N;y++)for(int x=0;x<N;x++){double s=0;int c=0;for(int yy=y*h/N;yy<(y+1)*h/N;yy++)for(int xx=x*w/N;xx<(x+1)*w/N;xx++){s+=p[size_t(yy)*w+xx];c++;}v[y*N+x]=c?s/c:0;}
+    double m=0,q=0;for(double a:v)m+=a;m/=v.size();for(double a:v)q+=(a-m)*(a-m);q=std::sqrt(q/v.size());if(q<1e-6)q=1;for(double& a:v)a=(a-m)/q;return v;}
+struct ScopePic {std::string code;std::vector<double> f;}; // f: the average's feature then the stillness's
+inline std::string scopeByPicture(const std::vector<double>& f,const std::vector<ScopePic>& ex){if(f.empty())return "";double best=-9,second=-9;std::string code;
+    for(auto& e:ex){if(e.f.size()!=f.size())continue;double c=0;for(size_t i=0;i<f.size();i++)c+=f[i]*e.f[i];c/=f.size();if(c>best){if(e.code!=code)second=best;best=c;code=e.code;}else if(e.code!=code&&c>second)second=c;}
+    return (best>=.6&&best-second>=.1)||(best>=.8&&best-second>=.05)?code:"";}
 inline double same(const Mask& a,const Mask& b){if(!a.ok()||!b.ok()||a.w!=b.w||a.h!=b.h)return 0;int i=0,u=0;for(size_t k=0;k<a.bits.size();k++){i+=a.bits[k]&&b.bits[k];u+=a.bits[k]||b.bits[k];}return u>=6?double(i)/u:0;}
 inline std::string hex(const Mask& a){std::string s=std::to_string(a.w)+"x"+std::to_string(a.h)+":";const char* d="0123456789abcdef";for(size_t k=0;k+3<a.bits.size();k+=4){s+=d[a.bits[k]|a.bits[k+1]<<1|a.bits[k+2]<<2|a.bits[k+3]<<3];}return s;}
 inline Mask unhexMask(const std::string& s){Mask a;int w=0,h=0;size_t c=s.find(':');if(c==std::string::npos||sscanf(s.c_str(),"%dx%d",&w,&h)!=2||w<=0||h<=0||(w*h)%4)return a;std::string b=s.substr(c+1);if(b.size()*4!=size_t(w*h))return a;
@@ -71,7 +84,9 @@ inline Mask unhexMask(const std::string& s){Mask a;int w=0,h=0;size_t c=s.find('
 struct Steady {double value=0,spread=0,target=0;int n=0;}; // value: what to set now; target: where the median points (value is a step toward it)
 // One round moves the setting at most 15 %: the hand adapts to a new sensitivity, so a big jump over-corrects; the next
 // capture at the new value aims again. sure: three magazines or more that agree within ±12 %.
-inline double nextStep(double vm,double target){return vm>0&&target>0?vm*std::clamp(target/vm,.85,1.15):target;}
+// The game's vertical sensitivity slider has limits: never suggest a value outside them (2.5 seen in the game; min unconfirmed).
+constexpr double vMin=.5,vMax=2.5;inline double vClamp(double v){return v>0?std::clamp(v,vMin,vMax):v;}
+inline double nextStep(double vm,double target){target=vClamp(target);return vClamp(vm>0&&target>0?vm*std::clamp(target/vm,.85,1.15):target);}
 inline bool sure(const Steady& s){return s.n>=3&&s.spread<=.12;}
 inline Steady steady(const std::vector<double>& targets){Steady s;std::vector<double> v;for(double t:targets){if(t>0)v.push_back(t);if(v.size()==5)break;}if(v.empty())return s;
     s.n=(int)v.size();std::vector<double> o=v;std::sort(o.begin(),o.end());s.value=o.size()%2?o[o.size()/2]:(o[o.size()/2-1]+o[o.size()/2])/2;s.spread=s.value>0?(o.back()-o.front())/2/s.value:0;return s;}
@@ -92,7 +107,10 @@ struct Pt {float x,y;};
 // when it stopped suddenly (0 = it faded instead): the same count every magazine = the mouse pad ran out; lifts: gaps of 50 ms+
 // with no counts in the middle of the pull (the mouse lifted to reposition); jitter: the pull's wobble around its own 150 ms
 // average, % of it (-1 = too short to tell).
-struct Burst {double ratio=0,vErr=0,hErr=0,wrong=-1,react=0,phase[3]={0,0,0},stall=0,jitter=-1;int shots=0,breakAt=-1,lifts=0;long stallCnt=0;std::vector<Pt> aim,shot;std::vector<float> curve;};
+// The first shots (2.35.x): prePull: how far the hand had already pulled down in the 0.3 s before the trigger, % of the travel
+// (the first bullets then go low); firstCatch: how much of the first two shots' kick the hand pulled back, % (PUBG kicks hardest on
+// those; 100 = all of it), up to just after the second shot (0.2 s if the gun is unknown).
+struct Burst {double ratio=0,vErr=0,hErr=0,wrong=-1,react=0,phase[3]={0,0,0},stall=0,jitter=-1,prePull=0,firstCatch=-999; /* -999: not measured (records before 2.35) */int shots=0,breakAt=-1,lifts=0;long stallCnt=0;std::vector<Pt> aim,shot;std::vector<float> curve;};
 inline Burst burst(const std::vector<Shift>& s,const std::vector<double>& mx,const std::vector<double>& my,size_t s0,size_t s1,double kH,double kV,int lag,double dt=0,double release=0){Burst b;
     double pl=0,rc=0,ax=0,ay=0,sax=0,say=0,t0=s[s0-1].t,dur=std::max(1e-6,s[s1].t-t0),ph[3]={0,0,0},pr[3]={0,0,0};int nf=0,wr=0,cnt=0;std::vector<double> cum,hv,gv;b.aim.push_back({0,0});
     // the gun's climb counts while it fires (and the frames the screen is late by); after the release PUBG pulls the gun back
@@ -105,6 +123,9 @@ inline Burst burst(const std::vector<Shift>& s,const std::vector<double>& mx,con
     // (clamping it gave live records like 2.5 with a 1298 % sideways error)
     double travel=-rc;if(travel<=0||pl<=travel*.05||!nf||travel/pl<.4||travel/pl>2.5)return b;
     b.ratio=travel/pl;b.vErr=-say/nf/travel*100;b.hErr=sax/nf/travel*100;b.wrong=cnt>=5?100.0*wr/cnt:-1;
+    // before the trigger the raw counts are on time (no screen lag): the 0.3 s up to the press
+    {double pp=0;for(size_t j=s0-1;j>0&&s[j].t>t0-.3;j--)pp+=kV*my[j];b.prePull=pp/travel*100;
+     double tf=dt>0?t0+2*dt+.05:t0+.2,hh=0,gg=0;for(size_t q=0;q<hv.size()&&s[s0+q].t<tf;q++){hh+=hv[q];gg-=gv[q];} /* PUBG kicks hardest on the first one or two shots */b.firstCatch=gg>0?std::clamp(hh/gg*100,-100.0,300.0):-999;}
     // the share is read from where the hand has started pulling: the shots before it are the reaction, not the sensitivity
     {size_t q0=0;for(size_t q=0;q<cum.size();q++)if(cum[q]>=pl*.1){b.react=s[s0+q].t-t0;q0=q;break;}
      // the steady part: from 0.15 s after the hand started (its lag behind the climb) to the release (the pull that runs on
@@ -138,6 +159,17 @@ inline Burst burst(const std::vector<Shift>& s,const std::vector<double>& mx,con
     if(dt>0&&release>t0){b.shots=(int)std::floor((release-t0)/dt+1e-9)+1;size_t j=0;for(int k=0;k<b.shots;k++){double tk=t0+k*dt;while(j+1<b.aim.size()-1&&s[s0+j].t<tk)j++;Pt p=b.aim[std::min(j+1,b.aim.size()-1)];b.shot.push_back(p);
         if(b.breakAt<0&&std::hypot(p.x,p.y)>travel*.06)b.breakAt=k+1;}}
     return b;}
+// Single shots (DMRs, the 단발 mode): a series of 3+ presses less than 0.8 s apart is one "magazine". Each shot kicks, PUBG pulls
+// part of it back by itself, the hand pulls the rest down before the next shot. The best sensitivity puts the crosshair back on
+// the same height every shot: the gun's net climb over the series (kick minus PUBG's own recovery) against the hand's pull.
+// starts: the frames each press began; vErr/hErr: the crosshair at each press against the first, % of the average kick.
+inline Burst taps(const std::vector<Shift>& s,const std::vector<double>& mx,const std::vector<double>& my,size_t s0,size_t s1,const std::vector<size_t>& starts,double kV,int lag){Burst b;
+    double pl=0,rc=0,ax=0,ay=0,kick=0,lastPress=-1;size_t si=0;b.aim.push_back({0,0});(void)mx;
+    for(size_t j=s0;j<=s1;j++){if(si<starts.size()&&j==starts[si]){b.shot.push_back({(float)ax,(float)ay});lastPress=s[j].t;si++;}
+        size_t k=j>=(size_t)lag?j-lag:0;double camX=-s[j].dx,camY=-s[j].dy,hY=kV*my[k],gY=camY-hY;
+        pl+=hY;rc+=gY;ax+=camX;ay+=camY;b.aim.push_back({(float)ax,(float)ay});if(lastPress>=0&&s[j].t-lastPress<.15&&gY<0)kick-=gY;}
+    double travel=-rc;b.shots=(int)b.shot.size();if(b.shots<3||kick<=0||pl<=kick*.02||travel<=0||travel/pl<.4||travel/pl>2.5)return b;
+    b.ratio=travel/pl;double per=kick/b.shots,sx=0,sy=0;for(auto& p:b.shot){sx+=p.x;sy+=p.y;}b.vErr=-sy/b.shots/per*100;b.hErr=sx/b.shots/per*100;return b;}
 // Several magazines summed up: the averages, how far the magazines disagreed (standard deviation), the median reaction.
 struct Summary {int n=0;double vErr=0,hErr=0,vSd=0,hSd=0,wrong=-1,react=0,phase[3]={0,0,0},shots=0;int breakAt=-1;};
 inline Summary summarize(const std::vector<Burst>& v){Summary m;std::vector<double> re;double w=0;int wn=0;for(auto& b:v){if(b.ratio<=0)continue;m.n++;m.vErr+=b.vErr;m.hErr+=b.hErr;for(int p=0;p<3;p++)m.phase[p]+=b.phase[p];re.push_back(b.react);if(b.wrong>=0){w+=b.wrong;wn++;}}
@@ -150,12 +182,22 @@ inline Summary summarize(const std::vector<Burst>& v){Summary m;std::vector<doub
 // Jitter/Smooth %, LateStart/QuickStart seconds, SideWrong %, SideOver/SideGood the share of the sideways kick countered,
 // Inconsistent/Consistent the spread of the vertical error in %.
 enum HabitCode {PadEnd,Stop,Fade,Lift,Jitter,LateStart,EarlyOver,SideWrong,SideOver,Inconsistent,  /* bad */
-    PullSteady,QuickStart,SideGood,Consistent,Smooth,HabitCount};                                /* good */
+    PullSteady,QuickStart,SideGood,Consistent,Smooth,                                            /* good */
+    PrePull,FirstClimb,FirstCaught,HabitCount};  /* 2.35.x: the first shots (bad, bad, good); after the others so saved codes keep their meaning */
+// The first shots: PrePull when the hand pulled more than 2.5 % of the travel before the trigger (a normal hand: under 1.2 %); FirstClimb
+// (초탄 반동을 못 잡음) when it pulled back less than CatchBad % of the first two shots' kick, FirstCaught (잘 잡음) CatchGood % or more with no
+// pre-pull (source/bench/recoil_validate.cpp RV_HABITS=1).
+const double PrePullBad=2.5,CatchBad=40,CatchGood=65;
 const double JitterBad=32,JitterGood=12;
 struct Habit {int code=0;bool good=false;double value=0;};
 inline double median(std::vector<double> v){if(v.empty())return 0;std::sort(v.begin(),v.end());return v.size()%2?v[v.size()/2]:(v[v.size()/2-1]+v[v.size()/2])/2;}
+// The first-shot habits alone (short bursts in fights are enough for these, not for the rest).
+inline std::vector<Habit> firstHabits(const std::vector<Burst>& all){std::vector<Habit> h;std::vector<double> pp,fd;for(auto& b:all)if(b.ratio>0&&b.firstCatch>-900){pp.push_back(b.prePull);fd.push_back(b.firstCatch);}if(fd.empty())return h;
+    double pre=median(pp),fdr=median(fd);if(pre>PrePullBad)h.push_back({PrePull,false,pre});if(fdr<CatchBad)h.push_back({FirstClimb,false,fdr});
+    if(pre<=PrePullBad&&fdr>=CatchGood){h.push_back({FirstCaught,true,fdr});}return h;}
+inline bool firstShotHabit(int code){return code==PrePull||code==FirstClimb||code==FirstCaught;}
 inline std::vector<Habit> habits(const std::vector<Burst>& all,double hComp){std::vector<Habit> h;std::vector<const Burst*> v;for(auto& b:all)if(b.ratio>0)v.push_back(&b);if(v.empty())return h;
-    int n=(int)v.size(),half=std::max(1,(n+1)/2);std::vector<double> stops,p0,p1,p2,re,wr,jt,lm;
+    int n=(int)v.size(),half=std::max(1,(n+1)/2);std::vector<double> stops,p0,p1,p2,re,wr,jt,lm,fd;for(auto* b:v)if(b->firstCatch>-900)fd.push_back(b->firstCatch);
     // late against middle from the pull curve (the phases also count the gun settling after the release)
     for(auto* b:v){size_t c=b->curve.size();if(c<12)continue;double mi=0,la=0;int a=0,z=0;for(size_t i=c/3;i<2*c/3;i++)if(b->curve[i]>=0){mi+=b->curve[i];a++;}for(size_t i=c*3/4;i<c;i++)if(b->curve[i]>=0){la+=b->curve[i];z++;}if(a&&z&&mi>0)lm.push_back(la/z/(mi/a));}int stalled=0,lifts=0,lifted=0;
     for(auto* b:v){if(b->stall>.5)stalled++;if(b->stallCnt>0)stops.push_back((double)b->stallCnt);p0.push_back(b->phase[0]);p1.push_back(b->phase[1]);p2.push_back(b->phase[2]);re.push_back(b->react);if(b->wrong>=0)wr.push_back(b->wrong);if(b->jitter>=0)jt.push_back(b->jitter);lifts+=b->lifts;lifted+=b->lifts>0;}
@@ -165,13 +207,15 @@ inline std::vector<Habit> habits(const std::vector<Burst>& all,double hComp){std
     double fade=lm.empty()?1:median(lm);if(!late&&fade<.8){h.push_back({Fade,false,fade*100});late=true;}
     if(lifted>=std::min(2,n)){h.push_back({Lift,false,(double)lifts/n});}
     double j=jt.empty()?-1:median(jt);if(j>JitterBad)h.push_back({Jitter,false,j});
-    double r=median(re);if(r>.25)h.push_back({LateStart,false,r});
+    auto fh=firstHabits(all);double fdr=median(fd);for(auto& x:fh)if(!x.good)h.push_back(x);
+    double r=median(re);if(r>.25&&(fd.empty()||fdr>=CatchBad))h.push_back({LateStart,false,r}); /* a missed first kick already says the start was late */
     if(median(p0)>125)h.push_back({EarlyOver,false,median(p0)});
     double w=wr.empty()?-1:median(wr);if(w>40)h.push_back({SideWrong,false,w});
     if(hComp>1.15)h.push_back({SideOver,false,hComp});
     if(n>=3&&m.vSd>8)h.push_back({Inconsistent,false,m.vSd});
     if(!late&&!lm.empty()&&fade>=.9&&fade<=1.12)h.push_back({PullSteady,true,fade*100});
     if(r>0&&r<=.12)h.push_back({QuickStart,true,r});
+    for(auto& x:fh)if(x.good)h.push_back(x);
     if(hComp>=.75&&hComp<=1.15&&(w<0||w<=25))h.push_back({SideGood,true,hComp});
     if(n>=3&&m.vSd<=4)h.push_back({Consistent,true,m.vSd});
     if(j>=0&&j<=JitterGood&&!lifted)h.push_back({Smooth,true,j});
@@ -181,7 +225,7 @@ struct Result {bool ok=false;std::string why;     // why: "short" "still" "nopul
     std::vector<Burst> each;double hComp=-9;      // each magazine in detail; hComp: how much of the sideways kick the hand countered (1 = all, >1 too much, -9 = too little sideways kick to tell)
     std::vector<double> burstRatios;              // one answer per burst (trigger held) long enough to read; the ratio is their median when there are 2+
     double fitH=0,fitV=0,movedH=0,movedV=0;       // how well the camera followed the mouse (r2) and how many counts moved (for the diagnosis file)
-    double recoil=0,pull=0,ratio=1,drift=0,fireSec=0;int frames=0,lag=0,bursts=0;
+    double recoil=0,pull=0,ratio=1,drift=0,fireSec=0;int frames=0,lag=0,bursts=0,taps=0; /* taps: single-shot series read (DMR) */
     std::vector<Pt> aim,hand,gun,laser;};       // from the first shot: where the crosshair went, the hand (as screen motion), the gun alone, the gun at the suggested sensitivity
 // vm: the current vertical multiplier (PUBG scales y by it), for the vertical pixels per count when only x could be measured.
 // fbH/fbV/fbLag: pixels per count from an earlier capture with the same PUBG sensitivity settings (0 = none), used when
@@ -226,6 +270,11 @@ inline Result analyse(const std::vector<Shift>& s,const std::vector<Mouse>& m,do
     bool inRange=r.recoil/r.pull>=.4&&r.recoil/r.pull<=2.5;r.ratio=inRange?r.recoil/r.pull:1;
     {std::vector<double> each;size_t i=1;while(i<n){if(!fire[i]){i++;continue;}size_t s0=i;while(i<n&&fire[i])i++;size_t s1=i-1;double te=s[s1].t+.25;while(s1+1<n&&s[s1+1].t<=te&&!fire[s1+1])s1++;
         if(s[s1].t-s[s0-1].t<.35){continue;}Burst bd=burst(s,mx,my,s0,s1,r.kH,r.kV,r.lag,dt,s[i-1].t);if(bd.ratio>0){each.push_back(bd.ratio);r.each.push_back(std::move(bd));}}
+     // no held spray: single-shot series (DMR)
+     if(each.empty()){std::vector<size_t> st,en;for(size_t q=1;q<n;q++){if(fire[q]&&!fire[q-1])st.push_back(q);if(fire[q]&&(q+1==n||!fire[q+1]))en.push_back(q);}
+        for(size_t g=0;g<st.size();){size_t h=g;while(h+1<st.size()&&s[st[h+1]].t-s[en[h]].t<.8)h++;
+            if(h-g+1>=3){size_t s1=en[h];while(s1+1<n&&s[s1+1].t<=s[en[h]].t+.4)s1++;std::vector<size_t> ss(st.begin()+g,st.begin()+h+1);
+                Burst bd=taps(s,mx,my,st[g],s1,ss,r.kV,r.lag);if(bd.ratio>0){each.push_back(bd.ratio);r.each.push_back(std::move(bd));r.taps++;}}g=h+1;}}
      r.burstRatios=each;if(!each.empty()){std::sort(each.begin(),each.end());r.ratio=each.size()%2?each[each.size()/2]:(each[each.size()/2-1]+each[each.size()/2])/2;}}
     if(r.burstRatios.empty()&&!inRange){r.why="range";return r;}
     // the same hand at ratio x the sensitivity: the vertical pull scaled, the horizontal as it was

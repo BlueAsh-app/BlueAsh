@@ -11,6 +11,7 @@ int main(){
     assert(std::fabs(aim::cm360(50,800)-22.86)<0.01);
     assert(aim::typeOf(20)==aim::High&&aim::typeOf(25)==aim::Mid&&aim::typeOf(45)==aim::Mid&&aim::typeOf(46)==aim::Low&&aim::typeOf(0)==aim::Unknown);
     assert(std::fabs(aim::converted(aim::sliderFor(32,1.05))/aim::converted(32)-1.05)<1e-9);
+    assert(aim::sliderFor(98,3)==100&&aim::sliderFor(3,.2)==1);
     // flick: from 10 deg right, overshoot to -1, settle back inside, click at 0.5 s
     std::vector<aim::Sample> f;for(int i=0;i<=50;i++){double t=i*.01,x=t<=.3?10-t/.3*11:t<=.4?-1+(t-.3)/.1:0;f.push_back({t,x,0});}
     auto tr=aim::flick(f,1.5,0.5,1.0);assert(tr.valid&&tr.hit&&tr.overshoot>9&&tr.overshoot<11&&tr.reach>0.2&&tr.reach<0.3&&std::fabs(tr.score-.5)<1e-9);

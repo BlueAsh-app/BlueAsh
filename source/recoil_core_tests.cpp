@@ -1,5 +1,6 @@
 // g++ -std=c++17 -Wall -Wextra -Werror recoil_core_tests.cpp -o t.exe && ./t.exe
 #include "recoil_core.h"
+#include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -11,6 +12,9 @@ static Gray wall(int w,int h,double ox,double oy,bool cross){Gray g;g.w=w;g.h=h;
     auto f=[](double x,double y){return 128+40*std::sin(x*.21)*std::cos(y*.17)+30*std::sin(x*.053+y*.091)+20*std::cos(x*.37-y*.23);};
     for(int y=0;y<h;y++){for(int x=0;x<w;x++){double v=f(x+ox,y+oy);if(cross&&std::abs(x-w/2)<2)v=250;g.p[size_t(y)*w+x]=(uint8_t)std::clamp(v,0.0,255.0);}}return g;}
 int main(){
+    {auto has=[](const std::vector<Habit>& h,int c){for(auto& x:h)if(x.code==c)return true;return false;};std::vector<Burst> v(3);for(auto& b:v){b.ratio=1;b.react=.1;b.prePull=4;b.firstCatch=80;} /* the first shots: pre-pull flagged, old records (-999) say nothing */
+     assert(has(habits(v,1),PrePull)&&!has(habits(v,1),FirstCaught));for(auto& b:v){b.prePull=0;b.firstCatch=20;}assert(has(habits(v,1),FirstClimb));for(auto& b:v)b.firstCatch=-999;auto o=habits(v,1);assert(!has(o,PrePull)&&!has(o,FirstClimb)&&!has(o,FirstCaught));}
+    assert(nextStep(2.4,3.4)==vMax&&nextStep(.55,.3)==vMin&&vClamp(9)==vMax&&std::fabs(nextStep(1,1.1)-1.1)<1e-9);
     // 1. registration: integer and fractional moves, a crosshair strip that stays put, a guess far from the answer
     {struct C{double dx,dy,gx,gy;};C cs[]={{0,0,0,0},{3,-2,0,0},{7.4,5.6,0,0},{-12.3,9.25,-10,8},{24,-18,0,0},{-30,2,-28,0}};
      for(auto& c:cs){Gray a=wall(320,200,0,0,true),b=wall(320,200,-c.dx,-c.dy,true);auto pa=pyramid(a),pb=pyramid(b);Match m=match(pa,pb,c.gx,c.gy,8,160-6,160+6);
@@ -39,6 +43,15 @@ int main(){
         if(i==pre){m.push_back({t-dt/2,0,0,1});}if(i==pre+fire){m.push_back({t-dt/2,0,0,-1});}m.push_back({t-dt/3,mx,my,0});hx.push_back(mx);hy.push_back(my);
         size_t j=hx.size()>=2?hx.size()-2:0;double camX=k*hx[j],camY=k*hy[j];if(i-1>=pre&&i-1<pre+fire)camY-=300*dt;s.push_back({t,-camX,-camY});}
      Result r=analyse(s,m,1.0);char msg[160];snprintf(msg,160,"gentle wobble ok=%d why=%s kH=%.3f moved=%.0f",r.ok,r.why.c_str(),r.kH,r.movedH);CHECK(r.ok&&std::fabs(r.kH-.8)<.05,msg);}
+    // 2b2. single shots (DMR): two series of six taps 0.3 s apart; each shot kicks, PUBG takes 40 % back, the hand pulls 80 % of the rest
+    {std::vector<Shift> s;std::vector<Mouse> m;double k=.8,t=0,dt=1/144.0,carry=0;std::vector<double> hx,hy;int pre=90,per=43,series=6*per,gap=216,total=pre+2*(series+gap);
+     auto phase=[&](int i,int& sh)->int{if(i<pre)return -1;int r=(i-pre)%(series+gap);if(r>=series)return -1;sh=r/per;return r%per;};
+     for(int i=0;i<total;i++){t+=dt;long mx=0,my=0;int sh=0,p=phase(i,sh);if(i<pre)mx=std::lround(40*std::sin(i*.12));
+        double net=144*.6; /* px a shot after the recovery */if(p>=12&&p<36){carry+=net*.8/24/k;my=(long)carry;carry-=my;}
+        if(p==0){m.push_back({t-dt/2,0,0,1});}if(p==4){m.push_back({t-dt/2,0,0,-1});}m.push_back({t-dt/3,mx,my,0});hx.push_back(mx);hy.push_back(my);
+        size_t j=hx.size()>=2?hx.size()-2:0;double camX=k*hx[j],camY=k*hy[j];int s2=0,q=phase(i-1,s2);if(q>=0&&q<14)camY-=144.0/14;else if(q>=14&&q<36)camY+=144*.4/22;s.push_back({t,-camX,-camY});}
+     Result r=analyse(s,m,1.0);char msg[160];snprintf(msg,160,"taps ok=%d why=%s series=%d ratio=%.3f shots=%d",r.ok,r.why.c_str(),r.taps,r.ratio,r.each.empty()?0:r.each[0].shots);
+     CHECK(r.ok&&r.taps==2&&std::fabs(r.ratio-1/.8)<.06&&r.each[0].shots==6,msg);}
     // 2c. the steady suggestion: the median of the newest five, one wild spray does not move it
     {Steady a=steady({.97,.93,.95,1.20,.94,.50});char msg[96];snprintf(msg,96,"steady %.3f spread %.3f n %d",a.value,a.spread,a.n);CHECK(a.n==5&&std::fabs(a.value-.95)<1e-9,msg);
      Steady b=steady({.97});CHECK(b.n==1&&b.value==.97&&b.spread==0,"one spray is its own value");CHECK(steady({}).n==0,"no sprays");}

@@ -55,8 +55,14 @@ namespace ModeSwitchPrice {
      if(b[anchor]>65||b[anchor+1]>65||b[anchor+2]>65)continue;
      // The title text can cross this row: step over short breaks (glyphs, up to 22 sampled px) and stop at a
      // long one (the window edge). Stopping at the first glyph used to keep only the last word ("Commando").
+     // The window's edge is a column unlike the bar over the bar's whole height (its border and the black line inside it);
+     // glyphs cover only part of it. Without this stop the walk ran on into a dark inventory panel left of the window, whose
+     // colour is within the bar's tolerance (4K frames sampled at 2048 make the edge only ~3 px wide).
+     int rh=0;while(rh<40&&y+rh<h&&Red(b,((y+rh)*w+start+1)*4))rh++; /* left side of the button: its middle has the white X */
      int left=start-5,gap=0;
-     for(int xx=start-5;xx>0;xx--){if(Similar(b,(y*w+xx)*4,anchor)){left=xx;gap=0;}else if(++gap>22)break;}
+     for(int xx=start-5;xx>0;xx--){if(Similar(b,(y*w+xx)*4,anchor)){left=xx;gap=0;continue;}
+      bool edge=rh>=4;for(int yy=y+1;edge&&yy<y+rh-1;yy++)if(Similar(b,(yy*w+xx)*4,anchor))edge=false;if(edge)break;
+      if(++gap>22)break;}
      left--;
      int width=start-left-8;if(width<180||width>w*0.85)continue;
      int top=Math.Max(0,y-3),height=Math.Min(32,h-top);
@@ -65,6 +71,39 @@ namespace ModeSwitchPrice {
     }
    }
    return result.ToArray();
+  }
+ }
+ // What an item is worth to carry out: flea fee and money in hand, roubles per grid slot and a loot grade.
+ public static class Loot {
+  // The game's listing fee (tarkov.dev fleaMarket sellOfferFeeRate = sellRequirementFeeRate = 0.05), for one item listed
+  // at price: VO = base value, VR = asking price. shortcut: no Intelligence Center / Hideout Management discount.
+  // discount: share of the fee taken off (Intelligence Center level 3 = 0.3, tarkov.dev hideout bonus RagfairCommission).
+  public static double Fee(double basePrice,double price,double discount=0){
+   if(basePrice<=0||price<=0)return 0;const double t=0.05;double po=Math.Log10(basePrice/price),pr=Math.Log10(price/basePrice);
+   if(price<basePrice)po=Math.Pow(po,1.08);else pr=Math.Pow(pr,1.08);
+   return Math.Round((basePrice*t*Math.Pow(4,po)+price*t*Math.Pow(4,pr))*(1-discount));
+  }
+  public const string IntelCenterId="5d484fdf654e7600691aadf8";
+  // The fee discount from the hideout levels the player entered (shortcut: the Hideout Management skill is not known, so not counted).
+  public static double Discount(IDictionary<string,int> levels){int l;return levels!=null&&levels.TryGetValue(IntelCenterId,out l)&&l>=3?0.3:0;}
+  // Roubles in hand for listing at the lowest offer (0 when it cannot be listed or the fee eats it).
+  public static double Net(Item i,double discount=0){if(i==null||i.Banned||!i.Price.HasValue||i.Price.Value<=0||(i.Offers.HasValue&&i.Offers.Value==0)||i.Base<=0)return 0;return Math.Max(0,i.Price.Value-Fee(i.Base,i.Price.Value,discount));}
+  // What one item is worth to the player: the better of flea money in hand and the trader buy-back (0 = unknown).
+  public static double Sell(Item i,double discount=0){return i==null?0:Math.Max(Net(i,discount),i.TraderPrice??0);}
+  // Throwables are kept as emergency tools, not graded by their (often flea-banned) price.
+  static readonly string Throwables=Catalog.CategoryKey("throwables");
+  public static bool Grenade(Item i){return i!=null&&i.Category==Throwables;}
+  // Best of flea money in hand and the trader buy-back, per slot; 0 for ammo, grenades, stacks and unknown sizes (a slot holds many).
+  public static double PerSlot(Item i,double discount=0){if(i==null||i.Ammo||Grenade(i)||i.Stack>1||i.Slots<=0)return 0;return Sell(i,discount)/i.Slots;}
+  // S ≥ 60k, A ≥ 30k, B ≥ 15k, C ≥ 7k roubles per slot, else D (PvE prices, 2026-12: median ~10k).
+  public static char Grade(double perSlot){return perSlot>=60000?'S':perSlot>=30000?'A':perSlot>=15000?'B':perSlot>=7000?'C':'D';}
+  // Trader offers of a round: the open one with the lowest loyalty level, else the quest-locked one; done = completed quests.
+  public sealed class Offer{public string Trader,Quest;public int Level;public bool Open;}
+  public static Offer BestOffer(string buy,ICollection<string> done){
+   Offer best=null;foreach(var part in (buy??"").Split(';')){var f=part.Split('|');if(f.Length<3||f[0].Length==0)continue;int lv;int.TryParse(f[1],out lv);
+    var o=new Offer{Trader=f[0],Level=lv,Quest=f[2],Open=f[2].Length==0||(done!=null&&done.Contains(f[2]))};
+    if(best==null||(o.Open&&!best.Open)||(o.Open==best.Open&&o.Level<best.Level))best=o;}
+   return best;
   }
  }
 }

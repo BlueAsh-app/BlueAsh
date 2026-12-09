@@ -2,7 +2,7 @@
 // PUBG 실전 기록 – the live recorder. While PUBG is the front window (and 에임랩 > 실전 기록 is on), it keeps the last
 // 1.5 s of two small pictures per frame (the area above the crosshair, shrunk on the GPU, and the square at the screen
 // centre) and reads the mouse (read only). Nothing heavy runs until the left button is held: then the gun is read from
-// its HUD icon, and when the button is released after 0.7 s or more, the frames from 1.2 s before the press to 0.3 s
+// its HUD icon, and when the button is released after 0.4 s or more, the frames from 1.2 s before the press to 0.3 s
 // after the release are analysed on a low-priority thread (recoil_core.h, the same analysis as the Insert recorder).
 // Every press is logged (the gun, the shots: hold time / the gun's fire interval + 1); long ones also get the numbers.
 // Nothing is kept but the numbers (live.tsv); no picture leaves the PC. In a real fight the player also follows the
@@ -15,7 +15,7 @@ struct Frame {double t;recoil::Gray crop,center;};
 std::mutex mu;std::deque<recoil::Mouse> mice;bool down=false;double pressT=0,releaseT=0;unsigned pressSeq=0,releaseSeq=0;
 std::deque<Frame> ring;std::mutex ringMu;int ringScale=1,ringL=0,ringR=0; // the recent frames (shared with the Insert recorder's pre-roll)
 std::thread worker;HANDLE stopEv=nullptr;bool running=false;std::atomic<bool> borderForced{false};std::atomic<int> jobs{0};std::atomic<bool> ended{false};std::mutex fileMu;
-const double before=1.2,after=.3,longHold=.7,maxHold=6.0;
+const double before=1.2,after=.3,longHold=.4,maxHold=6.0; // 0.4 s: short bursts are read for the first shots too (only presses of 0.7 s+ count for the rest, see aim_ui.h liveHabitStats)
 void onMouse(const recoil::Mouse& m){std::lock_guard<std::mutex> l(mu);mice.push_back(m);if(m.button>0&&!down){down=true;pressT=m.t;pressSeq++;}else if(m.button<0&&down){down=false;releaseT=m.t;releaseSeq++;}
     while(!mice.empty()&&mice.front().t<m.t-(down?maxHold+3:3)&&!(down&&mice.front().t>=pressT-before-.2))mice.pop_front();}
 // the match the shots belong to: the join time of the current PUBG match (pubg_alert.h), 0 outside a match
@@ -27,7 +27,7 @@ bool enabled(){return recoilcap::profileValue("live")!="0";}
 void row(long long match,const std::string& weapon,const std::string& scope,int shots,double hold,const recoil::Result* r){char b[900];
     if(r&&r->ok){recoil::Summary sm=recoil::summarize(r->each);int n=snprintf(b,600,"%lld\t%lld\t%s\t%s\t%d\t%.2f\t1\t%.4f\t%.2f\t%.2f\t%.1f\t%.3f\t%d\t",(long long)time(nullptr),match,weapon.c_str(),scope.c_str(),shots,hold,r->ratio,sm.vErr,sm.hErr,sm.wrong,sm.react,sm.breakAt);
         const recoil::Burst* e=r->each.empty()?nullptr:&r->each[0];
-        if(e&&n>0&&n<600){n+=snprintf(b+n,900-n,"\t%.1f\t%ld\t%d\t%.1f\t%.3f\t",e->stall,e->stallCnt,e->lifts,e->jitter,r->hComp);for(size_t i=0;i<e->curve.size()&&i<24&&n<880;i++)n+=snprintf(b+n,900-n,i?",%.0f":"%.0f",e->curve[i]);}
+        if(e&&n>0&&n<600){n+=snprintf(b+n,900-n,"\t%.1f\t%ld\t%d\t%.1f\t%.3f\t",e->stall,e->stallCnt,e->lifts,e->jitter,r->hComp);for(size_t i=0;i<e->curve.size()&&i<24&&n<860;i++)n+=snprintf(b+n,900-n,i?",%.0f":"%.0f",e->curve[i]);if(n<880)n+=snprintf(b+n,900-n,"\t%.1f\t%.1f",e->prePull,e->firstCatch);} /* the first shots (2.35): pre-pull %, crosshair 0.3 s in % */
         if(n>0&&n<898){b[n++]='\n';b[n]=0;}}
     else snprintf(b,900,"%lld\t%lld\t%s\t%s\t%d\t%.2f\t0\t0\t0\t0\t-1\t0\t-1\t%s\n",(long long)time(nullptr),match,weapon.c_str(),scope.c_str(),shots,hold,r?r->why.c_str():"short");
     std::lock_guard<std::mutex> l(fileMu);if(FILE* f=_wfopen((recoilcap::folder()+L"\\live.tsv").c_str(),L"ab")){fputs(b,f);fclose(f);}}

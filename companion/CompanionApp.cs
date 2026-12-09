@@ -68,7 +68,7 @@ namespace ModePulse {
   // notifications page
   string relay="";string relayKey="";bool webhookRoute;
   Label phoneTitle,phoneHelp,linkLabel,hookLabel,alertTitle,idleLabel,idleValue,idleHint,serverHint,discordStatus;StatusPill phoneLabel;ThemeButton phoneBtn,connectBtn,helpBtn,testBtn,hideBtn,saveBtn,idleMinus,idlePlus;
-  TextBox hook;ThemeSwitch discordCheck,maintenanceCheck;NumericUpDown idle;Panel idleBox;
+  TextBox hook;ThemeSwitch discordCheck,maintenanceCheck,restockCheck;NumericUpDown idle;Panel idleBox;
 
   void BuildMapPage(){
    form=mapForm;
@@ -129,6 +129,7 @@ namespace ModePulse {
    int top=webhookRoute?196:142;
    alertTitle=Section(T("알림 받을 상황"),top);
    discordCheck=Check(T("알림을 지원하는 게임 중 자리를 비우면 알려 드립니다"),top+32,config.discord);
+   restockCheck=Check(T("상인 재입고 알림 · 게임 위에 띄우고, 자리를 비우면 휴대폰으로 보냅니다"),top+62,config.restock);
    maintenanceCheck=Check("",0,false);maintenanceCheck.Visible=false;
    idleLabel=Lab(T("자리 비움 기준"),8,top+78,130);
    // The seconds are kept in a NumericUpDown that is never shown (its white spin buttons did not fit the app);
@@ -153,7 +154,7 @@ namespace ModePulse {
  // companion-settings.json (UTF-8 with BOM, the shape ConvertTo-Json wrote): unknown keys are dropped, missing ones keep defaults.
  public sealed class CompanionConfig {
   public string phoneCode="",mapKeyIgnore="",webhook="",relayKey="";
-  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false;
+  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true;
   public int mapDefaults=0,idle=20,delay=1100,mapKey=77,exitKey=79;
   public static CompanionConfig Load(string path){
    var c=new CompanionConfig();if(!File.Exists(path))return c;
@@ -161,7 +162,7 @@ namespace ModePulse {
     Func<string,object> g=key=>Json.Get(o,key);
     if(g("phoneCode")!=null)c.phoneCode=Json.Str(g("phoneCode"));if(g("mapKeyIgnore")!=null)c.mapKeyIgnore=Json.Str(g("mapKeyIgnore"));if(g("webhook")!=null)c.webhook=Json.Str(g("webhook"));if(g("relayKey")!=null)c.relayKey=Json.Str(g("relayKey"));
     c.showQuests=Json.Bool(g("showQuests"),c.showQuests);c.showKeys=Json.Bool(g("showKeys"),c.showKeys);c.shotPos=Json.Bool(g("shotPos"),c.shotPos);c.shotDelete=Json.Bool(g("shotDelete"),c.shotDelete);
-    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);
+    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);
     c.mapDefaults=(int)Json.Num(g("mapDefaults"),c.mapDefaults);c.idle=(int)Json.Num(g("idle"),c.idle);c.delay=(int)Json.Num(g("delay"),c.delay);c.mapKey=(int)Json.Num(g("mapKey"),c.mapKey);c.exitKey=(int)Json.Num(g("exitKey"),c.exitKey);
    }catch{}
    return c;
@@ -171,7 +172,7 @@ namespace ModePulse {
   static string Q(string s){return Json.Write(s??"");}
   static string B(bool b){return b?"true":"false";}
   public string ToJson(){
-   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey};
+   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey};
    return "{\r\n    "+string.Join(",\r\n    ",rows)+"\r\n}";
   }
   public void Save(string path){File.WriteAllText(path,ToJson(),new UTF8Encoding(true));}

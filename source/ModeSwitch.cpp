@@ -982,6 +982,7 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "donate_ui.h"
 #include "game_art.h"
 #include "help_ui.h"
+#include "source_ask.h"
 #include "lang_menu.h"
 #include "maintenance_ui.h"
 #include "tray_menu.h"
@@ -1039,7 +1040,7 @@ void placeContent(){if(!win)return;for(HWND k=GetWindow(win,GW_CHILD);k;k=GetWin
     if(k==pageWindow){moveChild(k,pageBox(),win);}else if(k==embedHost){placeEmbedHost();}
     else if(GetPropW(k,L"BlueAsh.Page.Map")||GetPropW(k,L"BlueAsh.Page.Discord")){moveChild(k,embedBox(GetPropW(k,L"BlueAsh.Page.Map")?8:5),win);}}}
 void selectMainPage(int page,int game=-1){
-    if(page<2||page==9){closePage();}mainPage=page;if(game>=0)selectedGame=game;
+    if(page<2||page==9){closePage();}mainPage=page;if(game>=0)selectedGame=game;if(page==5)usageFeature(L"page.phone");
     bool redraw=IsWindowVisible(win)!=FALSE;if(redraw)SendMessageW(win,WM_SETREDRAW,FALSE,0);
     for(int id:{1,2,10,11,61,62,63,64,65,66,69,70,75,76,271,272,273,274})ShowWindow(GetDlgItem(win,id),page==0?SW_SHOW:SW_HIDE);
     // Game tools stay together on the game page; the dashboard only exposes mode, devices and alerts.
@@ -1093,6 +1094,7 @@ void fitPage(HWND page){
 void openPage(WNDPROC callback,const wchar_t* className,int page){
     // The same page is already open (its icon clicked again): keep it as it is (typed text, a loaded QR) instead of rebuilding it.
     if(pageWindow&&mainPage==page){wchar_t open[64]={};GetClassNameW(pageWindow,open,64);if(!wcscmp(open,className)){showWindow();return;}}
+    {const wchar_t* f=page==14?L"page.graphics":page==15?L"page.optimize":page==16?L"page.modtr":page==17?L"page.stability":page==18?L"page.aimlab":page==19?L"page.sound":page==2?L"page.profile":nullptr;if(f)usageFeature(f);} /* owner stats: which pages people open */
     closePage();
     WNDCLASSW wc={};wc.lpfnWndProc=callback;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=className;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=backgroundBrush;RegisterClassW(&wc);
     selectMainPage(page);showWindow();
@@ -1255,6 +1257,17 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         {auto o=SelectObject(mem,titleFont);SIZE z{};GetTextExtentPoint32W(mem,L"BlueAsh",7,&z);SelectObject(mem,o);
         textAt(mem,L"BlueAsh",{90,30,214,66},titleFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
         textAt(mem,std::wstring(L"v")+appVersion,{90,64,std::min(214,(int)(90+z.cx+6)),82},captionFont,RGB(118,130,156),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
+        // The owner's PC runs the beta channel: every build there is a pre-release test, so say so in big amber letters on every page.
+        if(betaChannel()&&ownerstat::on()){roundBox(mem,{16,592,204,708},RGB(52,36,8),RGB(255,186,82),16);
+            textAt(mem,i18n::text(L"개발자용"),{24,600,196,634},titleFont,RGB(255,196,96),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            int td=ownerstat::today,nw=ownerstat::unseen();wchar_t a[96],b[96];
+            if(td<0)wcscpy(a,i18n::text(L"통계를 불러오는 중…"));else swprintf(a,96,i18n::text(L"오늘 접속 %d명"),td);
+            swprintf(b,96,i18n::text(L"새 제보 %d개"),nw);
+            textAt(mem,a,{24,638,196,664},captionFont,RGB(240,214,170),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            textAt(mem,b,{24,668,196,694},captionFont,nw>0?RGB(255,140,130):RGB(200,170,120),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+        else if(betaChannel()){roundBox(mem,{16,624,204,708},RGB(52,36,8),RGB(255,186,82),16);
+            textAt(mem,i18n::text(L"개발자용"),{24,634,196,670},titleFont,RGB(255,196,96),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            textAt(mem,i18n::text(L"배포 전 시험 빌드"),{24,670,196,698},captionFont,RGB(232,190,120),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
         if(mainPage==0)headline(mem,pageTitle(),{252,30,904,78},headFont);else textAt(mem,pageTitle(),{252,30,904,78},headFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         textAt(mem,pageNote(),{253,84,1120,112},font,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         // The helper's pages (5, 8) are filled with the panel colour; this rounded panel frames them on the backdrop.
@@ -1368,6 +1381,9 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     // Stability Guard: a power loss / blue screen found at start (230) or a crash Windows just recorded (232) -> the warning window.
     case WM_APP+230:{std::unique_ptr<stability::Incident> c((stability::Incident*)lp);stabui::showAlert(*c);return 0;}
     case WM_APP+233:gameart::arrived((int)wp);return 0; // a game cover finished downloading
+    case WM_APP+251:phoneGame.afkResult(wp!=0);return 0; // Tarkov closed while the PC was idle: crash or idle disconnect (phone_game.h)
+    case WM_APP+240:ownerstat::arrived();return 0; // the owner PC's user count / report number arrived
+    case WM_LBUTTONDOWN:if(betaChannel()&&ownerstat::on()){POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};RECT card={16,592,204,708};if(PtInRect(&card,p)){ownerstat::open();return 0;}}break;
     case WM_APP+232:stabui::recorded((stability::Event*)lp);return 0;
     case WM_APP+182:raidWatch.deployed((unsigned)wp,(int)lp);return 0;
     case WM_APP+183:donateWatch.remember(wp);return 0;
@@ -1375,7 +1391,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;
         if(IsWindow(gameswitch::notify)&&GetDlgItem(gameswitch::notify,60)){addGameRows(gameswitch::notify);}return 0;}
     case WM_APP+186:{std::unique_ptr<std::wstring> id((std::wstring*)lp);gameswitch::changed(*id);return 0;}
-    case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)){InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
+    case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)){InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
     case WM_CLOSE:if(closeToTray)hideToTray();else quit();return 0;
     // Minimize goes to the taskbar like any window; only X (WM_CLOSE) hides to the tray.
     case WM_SIZE:if(wp!=SIZE_MINIMIZED){roundCorners(h);placeContent();if(HWND m=GetDlgItem(h,85))InvalidateRect(m,nullptr,FALSE);}return 0;

@@ -121,7 +121,7 @@ struct UpdateWatch {
   // So the regular check reads a static file (served without the worker, unlimited); the worker's /update/check, which
   // counts the install, only once per UTC day (and when usage stats are on).
   SYSTEMTIME st;GetSystemTime(&st);int day=st.wYear*10000+st.wMonth*100+st.wDay;std::wstring path=betaChannel()?L"/update/check-beta.txt":L"/update/check.txt";
-  if(usageStats()&&countedDay!=day){auto id=installId();if(!id.empty()){path=std::wstring(L"/update/check?v=")+appVersion+(betaChannel()?L"&channel=beta":L"")+L"&id="+id;countedDay=day;}}
+  if(usageStats()&&countedDay!=day){auto id=installId();if(!id.empty()){path=std::wstring(L"/update/check?v=")+appVersion+(betaChannel()?L"&channel=beta":L"")+L"&id="+id+L"&lang="+i18n::languageCode();countedDay=day;}} /* lang: the owner's stats show which UI languages are used */
   HWND target=win;std::thread([path,target]{auto* u=new UpdateInfo(fetchUpdate(path));if(!PostMessageW(target,WM_APP+178,0,(LPARAM)u))delete u;}).detach();
  }
  // First check 20 s after start (the network may not be up yet at login), then every 30 minutes while auto check is on,
@@ -367,3 +367,25 @@ LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  }return DefWindowProcW(h,msg,wp,lp);
 }
 void updateOnShow(){updateWatch.soon();}
+// The developer PC's own numbers in the sidebar (beta channel + %LOCALAPPDATA%\BlueAsh\owner-key.txt, which only that PC has):
+// today's users and new bug reports / questions, from the relay's /owner/summary every 5 minutes, so the dashboard need not be opened.
+// A new report also shows a tray notice once. owner-seen.txt keeps the last report number already looked at.
+namespace ownerstat {
+inline std::atomic<int> today{-1},lastReport{0};inline std::atomic<bool> busy{false};inline ULONGLONG nextAt=3000;inline int notified=0;
+inline std::wstring file(const wchar_t* name){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local)))return L"";return std::wstring(local)+dataSub()+L"\\"+name;}
+inline std::string readSmall(const std::wstring& p){std::string s;if(FILE* f=_wfopen(p.c_str(),L"rb")){char b[256];size_t n=fread(b,1,sizeof b,f);fclose(f);s.assign(b,n);}while(!s.empty()&&(unsigned char)s.back()<=' ')s.pop_back();while(!s.empty()&&(unsigned char)s.front()<=' ')s.erase(0,1);return s;}
+inline std::string key(){std::string k=readSmall(file(L"owner-key.txt"));for(char c:k)if(!isalnum((unsigned char)c)&&c!='-'&&c!='_')return "";return k;}
+inline bool on(){return betaChannel()&&!key().empty();}
+inline int seen(){return atoi(readSmall(file(L"owner-seen.txt")).c_str());}
+inline int unseen(){int n=lastReport-seen();return n>0?n:0;}
+inline int num(const std::string& j,const char* name){auto at=j.find(std::string("\"")+name+"\":");return at==std::string::npos?-1:atoi(j.c_str()+at+strlen(name)+3);}
+inline void poll(){if(GetTickCount64()<nextAt||busy||!on())return;nextAt=GetTickCount64()+300000;busy=true;std::string k=key();
+    std::thread([k]{std::string body;DWORD st=relayRequest(L"GET",L"/owner/summary?key="+std::wstring(k.begin(),k.end()),std::string(),&body);
+        if(st==200){int t=num(body,"today"),r=num(body,"lastReport");if(t>=0)today=t;if(r>=0)lastReport=r;}busy=false;if(st==200&&IsWindow(win))PostMessageW(win,WM_APP+240,0,0);}).detach();}
+// The numbers arrived: redraw the card, and tell once about a report that came in since the last look.
+inline void arrived(){RECT card={16,592,204,708};InvalidateRect(win,&card,FALSE);int r=lastReport;if(notified==0){notified=r;if(unseen()==0)return;}
+    if(r>notified){notified=r;balloon::show(i18n::text(L"새 버그·문의가 왔습니다"),i18n::text(L"사이드바의 개발자용 카드를 누르면 운영 화면이 열립니다."),L"");}}
+// The card was clicked: open the dashboard and count the reports as seen.
+inline void open(){std::string k=key();if(k.empty())return;std::wstring url=std::wstring(L"https://")+updateHost+L"/stats?key="+std::wstring(k.begin(),k.end());ShellExecuteW(nullptr,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+    if(FILE* f=_wfopen(file(L"owner-seen.txt").c_str(),L"wb")){fprintf(f,"%d",(int)lastReport);fclose(f);}RECT card={16,592,204,708};InvalidateRect(win,&card,FALSE);}
+}

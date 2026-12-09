@@ -48,11 +48,11 @@ namespace ModeSwitchPrice {
   static string P(string s){return Language.T(s);}
   static string P(string s,params object[] v){return Language.T(s,v);}
   sealed class Hit{public Item Item;public string Mode;public int Th,Right,Left,Bottom,Top,Start,Cx,Cy,R,W;public bool FullOnly,Old;}
-  sealed class Slot{public PriceTag Price,Quest,Hide;public KeyButton Key;public Hit Shown;public long At,Next;public int Z;public bool Covered;}
+  sealed class Slot{public PriceTag Price,Quest,Hide,Grade;public KeyButton Key;public RecipeButton Recipe;public Hit Shown;public long At,Next;public int Z;public bool Covered;}
   sealed class Job{public long At;public string Kind;public int X,Y;public bool Dbl,Deep;public Slot Slot;}
   readonly int parentId;readonly Process parent;readonly string store,statusPath,missPath,levelsPath,keysPath,raidState,gameIni;string logRoot,gameLang,paddleModel;
   OcrEngine main,eng,alt;PaddleRec paddle;bool paddleOff;System.Threading.Tasks.Task<PaddleRec> paddleLoad;
-  readonly Dictionary<string,Catalog> catalogs=new Dictionary<string,Catalog>();readonly Dictionary<string,TaskIndex> tasks=new Dictionary<string,TaskIndex>();readonly Dictionary<string,QuestHistory> histories=new Dictionary<string,QuestHistory>();
+  readonly Dictionary<string,Catalog> catalogs=new Dictionary<string,Catalog>();readonly Dictionary<string,TaskIndex> tasks=new Dictionary<string,TaskIndex>();readonly Dictionary<string,QuestHistory> histories=new Dictionary<string,QuestHistory>();readonly Dictionary<string,Recipes> recipes=new Dictionary<string,Recipes>();
   readonly TimeSpan refreshAge=TimeSpan.FromMinutes(10),taskAge=TimeSpan.FromHours(6);
   readonly List<Slot> slots=new List<Slot>();int zc;int lastBars;DateTime missFrameAt=DateTime.MinValue,editionAt=DateTime.MinValue;HashSet<string> editionSkip;
   readonly Dictionary<string,DateTime> wipeAt=new Dictionary<string,DateTime>();long levelsStamp=-1;readonly Dictionary<string,Dictionary<string,int>> levels=new Dictionary<string,Dictionary<string,int>>();
@@ -93,34 +93,101 @@ namespace ModeSwitchPrice {
   static string N0(double v){return v.ToString("N0",Language.Culture);}
   // Yellow "현재 시세 : 8,500루블" in the bottom-right corner of the inspect window's picture panel.
   void ShowPrice(Hit hit,Slot slot){
-   if(slot.Z!=0&&Covered(slot)){slot.Price.Hide();slot.Key.Hide();slot.Covered=true;return;}
+   if(slot.Z!=0&&Covered(slot)){slot.Price.Hide();slot.Key.Hide();slot.Recipe.Hide();slot.Covered=true;return;}
    var item=hit.Item;var mode=hit.Mode;var state=PriceLog.PriceState(item,mode);
    if(state=="invalid")throw new Exception(P("가격 데이터 모드 불일치"));
    var modeLabel=mode=="pve"?"PvE":mode=="pvp-season"?P("PvP S · 시즌"):mode=="regular"?"PvP":null;string line;Color color;
    // A range appears only for several items sharing this exact name with clearly different prices.
-   if(state=="price"){var value=N0(item.Price.Value);if(item.PriceMax.HasValue&&item.PriceMax.Value!=0)value+="~"+N0(item.PriceMax.Value);line=P("현재 시세 : {0}루블",value);color=Color.FromArgb(255,214,64);}
+   // One price: "시세 8,500 · 실수령 7,900루블" (what is left after the listing fee). A range never shows the fee.
+   // The fee drops with the Intelligence Center level the player entered in the hideout window.
+   double disc=Loot.Discount(HideoutLevels(mode));
+   if(state=="price"){var value=N0(item.Price.Value);bool range=item.PriceMax.HasValue&&item.PriceMax.Value!=0;if(range)value+="~"+N0(item.PriceMax.Value);double net=range?0:Loot.Net(item,disc),tpv=item.TraderPrice??0;
+    // A trader paying more than the flea leaves in hand: say so instead of the flea money.
+    if(!range&&tpv>0&&tpv>net){var who=catalogs[mode].TraderName(item.TraderId);line=who.Length>0?P("시세 {0} · 상인 판매 {1}루블 ({2})",value,N0(tpv),who):P("시세 {0} · 상인 판매 {1}루블",value,N0(tpv));}
+    else line=net>0&&net<item.Price.Value?P("시세 {0} · 실수령 {1}루블",value,N0(net)):P("현재 시세 : {0}루블",value);color=Color.FromArgb(255,214,64);}
    else if(state=="banned"){line=P("플리마켓 판매 금지");color=Color.FromArgb(235,96,80);}
    else{line=P("플리마켓 물량 없음");color=Color.FromArgb(205,205,205);}
    // No flea number (banned or no offers): the best trader buy-back price instead, so a number is always shown.
    if(state!="price"&&item.TraderPrice.HasValue&&item.TraderPrice.Value>0){var who=catalogs[mode].TraderName(item.TraderId);var tp=N0(item.TraderPrice.Value);
     line+=" · "+(!string.IsNullOrEmpty(who)?P("상인 {0}루블 ({1})",tp,who):P("상인 {0}루블",tp));}
-   int th=hit.Th;slot.Price.ShowAt(line,color,(int)(hit.Right-th*0.45),(int)(hit.Bottom-th*0.3),(int)(th*0.55));
+   int th=hit.Th;var history=histories[mode];history.RefreshIfStale();var tq=tasks[mode];tq.RefreshIfStale(taskAge);
+   var ids=!string.IsNullOrEmpty(item.Ids)?item.Ids:item.Id;
+   var q=history.Ready?tq.For(ids,history.Completed):new string[0];var hz=history.Ready?tq.Hideout(ids,HideoutLevels(mode),EditionSkip()):new TaskIndex.HideLine[0];
+   // Small line over the price, for rounds: can a trader sell them (or which quest opens the offer — gone once that quest is done).
+   // Other items get the loot grade instead, in the picture's top-left under the category line (big letter, then what to do).
+   string top=null;Color topColor=Color.White;bool isKey=MyKeys.IsKey(item);
+   if(item.Ammo){var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
+    if(o==null){top=P("상인 판매 없음 · 귀한 탄");topColor=Color.FromArgb(196,140,255);}
+    else if(o.Open){top=P("상인 구매 가능 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(128,214,140);}
+    else{var quest=tq.Name(o.Quest);top=quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 필요 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(236,168,84);}}
+   double ps=item.Ammo?0:Loot.PerSlot(item,disc);
+   // Grenades and flea-banned items (marked keys, keycards...) get no grade: their trader price says little about their worth.
+   bool grenade=Loot.Grenade(item),special=grenade||(item.Banned&&!item.Ammo);
+   int gx0=(int)(hit.Left+th*0.4),gb0=(int)(hit.Top+th*(isKey?3.6:2.95));var purple=Color.FromArgb(196,140,255);
+   if(special)ShowGrade(slot,"!",purple,grenade?P("비상용 물건"):P("판매 제한 물건"),grenade?P("수류탄 · 버리지 말고 챙기기"):P("플리마켓 판매 불가 · 상인가보다 귀할 수 있음"),gx0,gb0,th);
+   else if(ps>0){char g=Loot.Grade(ps);string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("버려도 됨");
+    var gc=g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);
+    // Keys keep their map button in that corner: the grade goes under it.
+    int gx=(int)(hit.Left+th*0.4),gb=(int)(hit.Top+th*(isKey?3.6:2.95));
+    ShowGrade(slot,g.ToString(),gc,word,P("칸당 {0}루블",N0(ps)),gx,gb,th);}
+   else slot.Grade.Hide();
+   int right=(int)(hit.Right-th*0.45),bottom=(int)(hit.Bottom-th*0.3);
+   if(top!=null)slot.Price.ShowStack(new[]{top,line},new[]{topColor,color},new[]{(int)(th*0.42),(int)(th*0.55)},right,bottom);else slot.Price.ShowAt(line,color,right,bottom,(int)(th*0.55));
    // Keys and keycards: a button at the picture's top-left puts the key on the map (or takes it off): the green
    // "✓ 지도에 등록됨" shows at a glance that this key is already on the map.
-   if(MyKeys.IsKey(item))slot.Key.ShowFor(keysPath,mode,item.Id,item.Name,(int)(hit.Left+th*0.4),(int)(hit.Top+th*1.35),(int)(th*0.42));else slot.Key.Hide();
+   if(isKey)slot.Key.ShowFor(keysPath,mode,item.Id,item.Name,(int)(hit.Left+th*0.4),(int)(hit.Top+th*1.35),(int)(th*0.42));else slot.Key.Hide();
+   // Barter / craft icons under the weight line (top-right); the card is built only when hovered.
+   var rc=recipes[mode];rc.RefreshIfStale(taskAge);var uses=rc.For(ids);
+   bool hb=uses.Any(r=>!r.Craft),hc=uses.Any(r=>r.Craft);
+   foreach(var r in uses){Icon(r.Output.Id);foreach(var p in r.Inputs)Icon(p.Id);}
+   if(hb||hc)slot.Recipe.ShowFor(hb,hc,(int)(hit.Right-th*0.4),(int)(hit.Top+th*2.2),(int)(th*0.95),k=>RecipeCard(k==1,uses,mode,disc,th));else slot.Recipe.Hide();
    // Optional quest/hideout tags follow only after the background history snapshot is ready.
-   var history=histories[mode];history.RefreshIfStale();
-   var tq=tasks[mode];tq.RefreshIfStale(taskAge);
    if(history.Ready){
-    var ids=!string.IsNullOrEmpty(item.Ids)?item.Ids:item.Id;
     // Quest use (left, orange): which quests need this item or key; nothing when none.
-    var q=tq.For(ids,history.Completed);
     if(q.Length>0)slot.Quest.ShowLines(q,Color.FromArgb(236,168,84),(int)(hit.Left+th*1.35),(int)(hit.Bottom-th*0.3),(int)(th*0.45));else slot.Quest.Hide();
     // Hideout upgrades (centre, light blue): "발전기 V2 (3개 필요)".
-    var hz=tq.Hideout(ids,HideoutLevels(mode),EditionSkip());
     if(hz!=null&&hz.Length>0)slot.Hide.ShowLines(hz.Select(h=>h.Text).ToArray(),hz.Select(h=>h.Now?Color.FromArgb(130,192,236):Color.FromArgb(120,128,140)).ToArray(),(hit.Left+hit.Right)/2,(int)(hit.Bottom-th*0.3),(int)(th*0.45),true);else slot.Hide.Hide();
    }else{slot.Quest.Hide();slot.Hide.Hide();}
    Status(modeLabel+" · "+catalogs[mode].DisplayName(item)+" · "+line+" · tarkov.dev "+item.Updated);
+  }
+  // Item pictures for the barter / craft card: the map key list's cache (icons\<id>.jpg), else one background download;
+  // when it lands the open card is drawn again. Nothing blocks the UI thread.
+  readonly Dictionary<string,Image> icons=new Dictionary<string,Image>();readonly HashSet<string> fetching=new HashSet<string>();
+  Image Icon(string id){
+   Image img;if(string.IsNullOrEmpty(id))return null;if(icons.TryGetValue(id,out img))return img;
+   var dir=Path.Combine(store,"icons");var file=Path.Combine(dir,id+".jpg");
+   if(File.Exists(file)){try{using(var ms=new MemoryStream(File.ReadAllBytes(file)))using(var raw=Image.FromStream(ms))img=new Bitmap(raw);icons[id]=img;return img;}catch{}}
+   // A failed download stays in fetching: no retry storm while a window is dragged (ShowPrice runs often).
+   if(fetching.Add(id))System.Threading.Tasks.Task.Run(()=>{try{var bytes=Catalog.Http.GetByteArrayAsync("https://assets.tarkov.dev/"+id+"-icon.jpg").Result;Directory.CreateDirectory(dir);File.WriteAllBytes(file,bytes);}catch{return;}
+    var host=slots.Select(x=>x.Recipe).FirstOrDefault(x=>x!=null&&x.IsHandleCreated);if(host!=null)try{host.BeginInvoke((Action)(()=>{fetching.Remove(id);foreach(var sl in slots)sl.Recipe.RefreshTip();}));}catch{}});
+   return null;
+  }
+  // The grade mark in the picture's top-left (under the category line, or under the map button on keys), bottom-aligned at bottom.
+  void ShowGrade(Slot slot,string mark,Color c,string word,string sub,int left,int bottom,int th){using(var b=RecipeButton.GradeBadge(mark,c,word,sub,th))slot.Grade.ShowBitmap(b,left,bottom-b.Height);}
+  // The hover card for one kind: best deals first (what comes out minus what goes in, both valued at what the player would get
+  // selling them: flea money in hand after the fee, or the trader buy-back when higher). Unknown prices go last.
+  Bitmap RecipeCard(bool craft,List<Recipes.Recipe> all,string mode,double disc,int th){
+   var cat=catalogs[mode];var tq=tasks[mode];var history=histories[mode];var done=history.Ready?history.Completed:null;
+   var stations=new Dictionary<string,string>();foreach(var s in tq.Stations)stations[s.Id]=s.Name;
+   var rows=new List<KeyValuePair<double,RecipeButton.Row>>();
+   foreach(var r in all){if(r.Craft!=craft)continue;string name=cat.NameOf(r.Output.Id);if(name.Length==0)continue;
+    // A flea-banned part is worth more than its trader price (secure containers, marked keys...): no rouble verdict then.
+    bool known=true,banned=false;double cost=0;var ins=new List<Image>();var cnt=new List<int>();
+    foreach(var p in r.Inputs){var pi=cat.ById(p.Id);double v=Loot.Sell(pi,disc);if(v<=0)known=false;if(pi!=null&&pi.Banned)banned=true;cost+=v*p.Count;ins.Add(Icon(p.Id));cnt.Add(p.Count);}
+    var oi=cat.ById(r.Output.Id);double gain=Loot.Sell(oi,disc)*r.Output.Count;if(gain<=0)known=false;if(oi!=null&&oi.Banned)banned=true;
+    string where;if(craft){if(!stations.TryGetValue(r.Where,out where))where="";}else where=cat.TraderName(r.Where);
+    var detail=(where.Length>0?where+" ":"")+"Lv."+r.Level;
+    if(craft&&r.Seconds>0){int h=r.Seconds/3600,m=r.Seconds%3600/60;detail+=" · "+(h>0?P("{0}시간 {1}분",h,m):P("{0}분",Math.Max(1,m)));}
+    if(r.Quest.Length>0&&(done==null||!done.Contains(r.Quest))){var qn=tq.Name(r.Quest);if(qn.Length>0)detail+=" · "+P("퀘스트 {0} 완료 시",qn);}
+    double profit=gain-cost;string verdict;Color vc;
+    if(banned){verdict=P("판매 제한 · 비교 안 함");vc=Color.FromArgb(196,140,255);known=false;}
+    else if(!known){verdict=P("가격 정보 없음");vc=Color.FromArgb(140,148,164);}
+    else if(profit>0){verdict=craft?P("만들면 {0}루블 이득",N0(profit)):P("교환하면 {0}루블 이득",N0(profit));vc=Color.FromArgb(128,214,140);}
+    else{verdict=P("재료가 {0}루블 더 비쌈 · 재료를 파세요",N0(-profit));vc=Color.FromArgb(236,140,96);}
+    rows.Add(new KeyValuePair<double,RecipeButton.Row>(known?profit:double.MinValue,new RecipeButton.Row{Name=name,Detail=detail,Verdict=verdict,VerdictColor=vc,Sum=known?P("재료 합계 {0} → 결과물 {1}루블",N0(cost),N0(gain)):null,Inputs=ins.Take(4).ToArray(),InCounts=cnt.Take(4).ToArray(),MoreInputs=Math.Max(0,ins.Count-4),Output=Icon(r.Output.Id),OutCount=r.Output.Count}));}
+   if(rows.Count==0)return null;
+   var top=rows.OrderByDescending(x=>x.Key).Take(4).Select(x=>x.Value).ToArray();
+   return RecipeButton.Card(craft?1:0,craft?P("제작 {0}개",rows.Count):P("물물교환 {0}개",rows.Count),top,rows.Count>4?P("외 {0}개",rows.Count-4):null,craft?P("시세 기준 · 연료 제외"):null,th);
   }
   // Name lookup; the magnifier icon left of the title often reads as a stray letter ("P Military cable ...").
   static Item FindTitle(Catalog catalog,string text){var item=catalog.Find(text);if(item==null){var m=Regex.Match(text??"",@"^\S{1,2}\s+(.+)$");if(m.Success)item=catalog.Find(m.Groups[1].Value);}return item;}
@@ -223,11 +290,11 @@ namespace ModeSwitchPrice {
   // A window under another one that overlaps it shows no tags (they would sit on top of the upper window) until it is uncovered.
   static Rectangle WindowRect(Hit h){return Rectangle.FromLTRB(h.Left-(int)(h.Th*0.3),h.Top,h.Right,h.Bottom+(int)(h.Th*1.2));}
   bool Covered(Slot s){if(s.Shown==null)return false;var a=WindowRect(s.Shown);foreach(var o in slots)if(o!=s&&o.Shown!=null&&o.Z>s.Z&&a.IntersectsWith(WindowRect(o.Shown)))return true;return false;}
-  void UpdateCovers(){foreach(var s in slots){if(s.Shown==null)continue;bool c=Covered(s);if(c!=s.Covered){if(c){s.Price.Hide();s.Key.Hide();s.Covered=true;}else{s.Covered=false;ShowPrice(s.Shown,s);}}}}
+  void UpdateCovers(){foreach(var s in slots){if(s.Shown==null)continue;bool c=Covered(s);if(c!=s.Covered){if(c){s.Price.Hide();s.Key.Hide();s.Recipe.Hide();s.Covered=true;}else{s.Covered=false;ShowPrice(s.Shown,s);}}}}
   void RaiseAt(int x,int y){Slot best=null;foreach(var s in slots)if(s.Shown!=null&&WindowRect(s.Shown).Contains(x,y)&&(best==null||s.Z>best.Z))best=s;
    if(best!=null){int top=0;foreach(var s in slots)if(s.Shown!=null&&s.Z>top)top=s.Z;if(best.Z<top){zc++;best.Z=zc;UpdateCovers();}}}
   static bool SamePlace(Hit a,Hit b){return Math.Abs(a.Top-b.Top)<=a.Th&&Math.Abs(a.Start-b.Start)<=a.Th;}
-  void HideSlot(Slot s){s.Price.Hide();s.Key.Hide();s.Shown=null;s.Covered=false;if(zc!=0)UpdateCovers();}
+  void HideSlot(Slot s){s.Price.Hide();s.Key.Hide();s.Recipe.Hide();s.Shown=null;s.Covered=false;if(zc!=0)UpdateCovers();}
   List<Hit> ShownHits(){return slots.Where(s=>s.Shown!=null).Select(s=>s.Shown).ToList();}
   // The window's own slot (same place: a new window opened over an old one replaces it), else a free one, else the oldest.
   void Place(Hit hit,long now){
@@ -258,18 +325,18 @@ namespace ModeSwitchPrice {
     foreach(var m in Catalog.Modes){var c=new Catalog(m,store,gameLang);c.LoadCache();catalogs[m]=c;}
     var mode="";try{mode=PriceLog.ReadLogMode(logRoot);}catch{}if(mode.Length>0)catalogs[mode].RefreshIfStale(refreshAge);
     // Quest needs per item: cached, refreshed every 6 h in the background.
-    foreach(var m in Catalog.Modes){var t=new TaskIndex(m,store);t.LoadCache();tasks[m]=t;}if(mode.Length>0)tasks[mode].RefreshIfStale(taskAge);
+    foreach(var m in Catalog.Modes){var t=new TaskIndex(m,store);t.LoadCache();tasks[m]=t;var rc=new Recipes(m,store);rc.LoadCache();recipes[m]=rc;}if(mode.Length>0)tasks[mode].RefreshIfStale(taskAge);
     // Completed quests/reset history is read in the background, at most every 30 s per mode.
     Quests.CacheFile=Path.Combine(store,"quest-log-index.json");
     foreach(var m in Catalog.Modes)histories[m]=new QuestHistory(logRoot,m);
     if(mode.Length>0)histories[mode].RefreshIfStale();
     // Up to three inspect windows at once (compare two items side by side): each slot has its own price / quest /
     // hideout tags, close check and drag follow. A new inspect click keeps the others and looks for the new window.
-    for(int i=0;i<3;i++){var p=new PriceTag();var qt=new PriceTag();var ht=new PriceTag();p.Linked.Add(qt);p.Linked.Add(ht);slots.Add(new Slot{Price=p,Quest=qt,Hide=ht,Key=new KeyButton()});}
+    for(int i=0;i<3;i++){var p=new PriceTag();var qt=new PriceTag();var ht=new PriceTag();var gt=new PriceTag();p.Linked.Add(qt);p.Linked.Add(ht);p.Linked.Add(gt);slots.Add(new Slot{Price=p,Quest=qt,Hide=ht,Grade=gt,Key=new KeyButton(),Recipe=new RecipeButton()});}
     Loop();
     return 0;
    }catch(Exception ex){if(!parent.HasExited){LogMiss("error",new[]{ex.Message});Status(P("시세 인식 오류: {0}",Language.Error(ex)));}return parent.HasExited?0:1;}
-   finally{foreach(var s in slots)foreach(var t in new Form[]{s.Price,s.Quest,s.Hide,s.Key})if(t!=null)t.Dispose();}
+   finally{foreach(var s in slots)foreach(var t in new Form[]{s.Price,s.Quest,s.Hide,s.Grade,s.Key,s.Recipe})if(t!=null)t.Dispose();}
   }
   void Loop(){
    var trigger=new ClickTrigger();trigger.Reset();

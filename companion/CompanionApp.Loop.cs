@@ -128,6 +128,7 @@ namespace ModePulse {
      if(fleaPending.Count==1)sent=PhoneSend("tarkov.flea.sold",new[]{name,first.Count.ToString(CultureInfo.CurrentCulture),Money(first.Amount,first.Currency)});
      else{var tot=string.Join(" + ",fleaPending.GroupBy(s=>s.Currency).Select(g=>Money(g.Sum(s=>s.Amount),g.Key)));sent=PhoneSend("tarkov.flea.sold.many",new[]{name,first.Count.ToString(CultureInfo.CurrentCulture),Money(first.Amount,first.Currency),(fleaPending.Count-1).ToString(CultureInfo.CurrentCulture),tot});}
      if(sent){fleaPending.Clear();fleaSince=null;fleaSentAt=now;}}}
+   try{PollRestock(game,now);}catch{}
    PollExitRead();
    PollMapRead(game);
    // A key added or removed from an inspect window (price helper, my-keys.json): redraw the map and its key list.

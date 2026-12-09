@@ -542,7 +542,8 @@
   {
     "key": "8배",
     "files": [
-      "aim_ui-attachment-isolated.h"
+      "aim_ui-attachment-isolated.h",
+      "aim_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -2093,7 +2094,7 @@
     "exclusion": ""
   },
   {
-    "key": "또는 %ls 감도 %ls → %ls",
+    "key": "%ls 감도 %ls → %ls",
     "files": [
       "aim_ui.h"
     ],
@@ -2121,6 +2122,14 @@
     "files": [
       "aim_ui.h",
       "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "기준 배율 · 수직 감도로 맞춤",
+    "files": [
+      "aim_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -2159,7 +2168,7 @@
     "exclusion": ""
   },
   {
-    "key": "둘 중 하나만 바꾸세요 · 스코프 감도는 가로도 함께 바뀝니다",
+    "key": "수직 감도는 모든 배율 공통 · 2배 이상은 그 배율 감도로 맞춥니다",
     "files": [
       "aim_ui.h"
     ],
@@ -2623,6 +2632,46 @@
     "exclusion": ""
   },
   {
+    "key": "쏘기 전부터 마우스를 내림",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "방아쇠를 당기는 순간에 같이 내리세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "초탄 반동을 잘못 잡음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "처음 한두 발이 가장 크게 튑니다 · 쏘는 순간 바로 내리세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "초탄 반동을 잘 잡음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "약 %ls cm에서 멈춤",
     "files": [
       "aim_ui.h"
@@ -2679,7 +2728,72 @@
     "exclusion": ""
   },
   {
+    "key": "미리 %d%% 내림",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "처음 2발 반동 %d%% 잡음",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "%d%% 상쇄",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "스코프 사진",
+    "files": [
+      "aim_ui.h",
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "알아보지 못함",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "화면을 보고 자동으로 인식",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "버튼 아래 막대 = 배율 인식 자료 · 3칸이면 충분",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이 사진의 배율을 위에서 골라 주세요",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이 배율로 기억합니다 · 틀리면 다른 배율을 누르세요",
     "files": [
       "aim_ui.h"
     ],
@@ -2743,6 +2857,14 @@
     "exclusion": ""
   },
   {
+    "key": "초탄 반동 보통",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "눈에 띄는 습관이 없습니다",
     "files": [
       "aim_ui.h"
@@ -2760,7 +2882,7 @@
     "exclusion": ""
   },
   {
-    "key": "둘 중 하나만 바꾸세요",
+    "key": "이 배율 기록으로 계산",
     "files": [
       "aim_ui.h"
     ],
@@ -3480,7 +3602,15 @@
     "exclusion": ""
   },
   {
-    "key": "실전 연사가 %d번 더 필요합니다 (0.7초 이상 누른 연사)",
+    "key": "실전 연사가 %d번 더 필요합니다 (0.4초 이상 누른 연사)",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실전 자동 기록이 꺼져 있어 교전 기록이 없습니다. 아래 자동 기록 켜기를 누르면 배그에서 쏠 때마다 기록합니다 (Insert는 누르지 않아도 됩니다)",
     "files": [
       "aim_ui.h"
     ],
@@ -7470,6 +7600,46 @@
     "exclusion": ""
   },
   {
+    "key": "개발자용",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "통계를 불러오는 중…",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오늘 접속 %d명",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "새 제보 %d개",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배포 전 시험 빌드",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "현재 상태",
     "files": [
       "ModeSwitch.cpp"
@@ -9561,6 +9731,38 @@
     "exclusion": ""
   },
   {
+    "key": "타르코프 꺼짐",
+    "files": [
+      "phone_game.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프 연결 끊김",
+    "files": [
+      "phone_game.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프가 오류로 꺼졌습니다. 다시 접속해 주세요.",
+    "files": [
+      "phone_game.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오랫동안 움직임이 없어 타르코프에서 연결을 끊었습니다.",
+    "files": [
+      "phone_game.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "꺼짐 · 타르코프를 켜면 자동으로 시작합니다.",
     "files": [
       "price_ui.h"
@@ -10846,6 +11048,14 @@
     "exclusion": ""
   },
   {
+    "key": "조준(우클릭)한 채 마우스를 천천히 움직이세요 · 쏘지 마세요",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "1/2 · 조준 보정",
     "files": [
       "recoil_capture.h"
@@ -10871,6 +11081,38 @@
   },
   {
     "key": "한 점을 노리고 반동을 당겨 그 점을 지키세요 · 탄창마다 장전 후 반복 · %ls: 끝내기",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사진을 찍지 못했습니다",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "조준한 채 3초 동안 마우스를 천천히 움직여 주세요",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "스코프 사진 저장",
+    "files": [
+      "recoil_capture.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "에임랩 > 반동 분석 결과에서 배율을 골라 주세요",
     "files": [
       "recoil_capture.h"
     ],
@@ -12150,6 +12392,150 @@
     "exclusion": ""
   },
   {
+    "key": "디시인사이드",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "유튜브",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "검색",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "친구·지인",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "디스코드·커뮤니티",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "기타",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh를 어디서 알게 되셨나요?",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "더 많은 분께 알리는 데 참고합니다. 한 번만 묻고, 답은 익명으로 보냅니다.",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "건너뛰기",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "잘못된 메모리 주소에 접근했습니다 (접근 위반)",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로그램이 이상을 발견하고 스스로 강제 종료했습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로그램이 내부 검사에 실패해 스스로 멈췄습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로그램의 메모리(힙)가 손상됐습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로그램의 스택이 넘쳤습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 코드가 처리하지 못한 오류가 났습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파일을 디스크에서 읽지 못했습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "CPU가 실행할 수 없는 명령을 만났습니다 (CPU 불안정일 수 있음)",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로그램 구성 요소(DLL)를 불러오지 못했습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "전원 버튼으로 컴퓨터를 끈 기록이 있습니다",
     "files": [
       "stability_core.h"
@@ -12790,7 +13176,7 @@
     "exclusion": ""
   },
   {
-    "key": "오류가 난 모듈과 관련된 프로그램·모드",
+    "key": "오류가 발생한 모듈 이름이 기록돼 있습니다",
     "files": [
       "stability_core.h"
     ],
@@ -12798,7 +13184,63 @@
     "exclusion": ""
   },
   {
-    "key": "오류가 발생한 모듈 이름이 기록돼 있습니다",
+    "key": "오류가 그래픽 드라이버 파일에서 났습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽 드라이버 문제",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "드라이버는 게임의 잘못된 요청 때문에 멈추기도 합니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽 드라이버를 깨끗하게 다시 설치해 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽카드 오버클럭을 끄고 확인하세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 파일 무결성 검사를 해 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임에 끼어드는 오버레이·모드 파일에서 오류가 났습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오버레이·화면 도구·모드 충돌",
     "files": [
       "stability_core.h"
     ],
@@ -12814,7 +13256,87 @@
     "exclusion": ""
   },
   {
-    "key": "게임 파일 무결성 검사를 해 보세요",
+    "key": "Discord·Steam·녹화 프로그램의 오버레이를 끄고 실행해 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 폴더에 넣은 모드 파일을 빼고 실행해 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "안티치트 파일에서 오류가 났습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "안티치트와 충돌",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임의 안티치트를 복구하거나 게임을 다시 설치해 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오류가 Windows 기본 구성 요소에서 기록됐습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 자체 오류 또는 게임 파일 손상",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "Windows 구성 요소는 보통 원인이 아니라 오류가 드러난 곳입니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오류가 게임 폴더 안의 파일에서 났습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 업데이트 직후라면 게임 쪽 문제일 수 있습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오류가 난 모듈과 관련된 프로그램·모드",
     "files": [
       "stability_core.h"
     ],
@@ -12879,6 +13401,38 @@
   },
   {
     "key": "응답 없음 기록에는 원인이 남지 않습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최근 90일 동안 같은 오류가 여러 번 반복됐습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽카드 응답 실패",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임이 꺼지기 직전에 그래픽카드가 응답하지 못한 기록이 있습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "두 기록이 우연히 겹쳤을 수도 있습니다",
     "files": [
       "stability_core.h"
     ],
@@ -14415,6 +14969,22 @@
   },
   {
     "key": "설치 파일로 받기",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "새 버그·문의가 왔습니다",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사이드바의 개발자용 카드를 누르면 운영 화면이 열립니다.",
     "files": [
       "update_ui.h"
     ],

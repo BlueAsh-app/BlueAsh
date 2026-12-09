@@ -77,12 +77,23 @@ namespace ModeSwitchPrice {
      Blit(bmp,centered?x-w/2:x,bottom-bmp.Height);}
    }finally{foreach(var p in parts)p.Dispose();}
   }
+  // A ready-made picture (premultiplied 32-bit, e.g. the restock card) at screen x,y, click-through like the price tags.
+  public void ShowBitmap(Bitmap bmp,int x,int y){Blit(bmp,x,y);}
   void Blit(Bitmap bmp,int x,int y){
    if(!Visible)Show();
    var screen=GetDC(IntPtr.Zero);var mem=CreateCompatibleDC(screen);var hbmp=bmp.GetHbitmap(Color.FromArgb(0));var old=SelectObject(mem,hbmp);
    try{var size=new SIZE{cx=bmp.Width,cy=bmp.Height};var pos=new Desktop.POINT{X=x,Y=y};var src=new Desktop.POINT();var blend=new BLEND{Op=0,Flags=0,Alpha=255,Format=1};UpdateLayeredWindow(Handle,screen,ref pos,ref size,mem,ref src,0,ref blend,2);}
    finally{SelectObject(mem,old);DeleteObject(hbmp);DeleteDC(mem);ReleaseDC(IntPtr.Zero,screen);}
    SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x2|0x1|0x10|0x40);
+  }
+  // Lines stacked upwards, right-aligned to right/bottom, each with its own color and text height (a small line over the price).
+  // left: x is the left edge and the lines are left-aligned (the loot grade under the item's category line).
+  public void ShowStack(string[] lines,Color[] colors,int[] heights,int x,int bottom,bool left=false){
+   var parts=new System.Collections.Generic.List<Bitmap>();try{
+    for(int i=0;i<lines.Length;i++)parts.Add(Render(lines[i],colors[i],heights[i]));int w=0,h=0;foreach(var p in parts){w=Math.Max(w,p.Width);h+=p.Height-2;}
+    using(var bmp=new Bitmap(w,h+2,PixelFormat.Format32bppArgb)){using(var g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);int y=0;foreach(var p in parts){g.DrawImageUnscaled(p,left?0:w-p.Width,y);y+=p.Height-2;}}
+     Blit(bmp,left?x:x-w,bottom-bmp.Height);}
+   }finally{foreach(var p in parts)p.Dispose();}
   }
   // right/bottom: screen pixels of the corner to align to; textHeight: pixel height of the text.
   public void ShowAt(string value,Color color,int right,int bottom,int textHeight){
@@ -162,6 +173,177 @@ namespace ModeSwitchPrice {
    try{var size=new SIZE{cx=bmp.Width,cy=bmp.Height};var pos=new Desktop.POINT{X=x,Y=y};var src=new Desktop.POINT();var blend=new BLEND{Op=0,Flags=0,Alpha=255,Format=1};UpdateLayeredWindow(Handle,screen,ref pos,ref size,mem,ref src,0,ref blend,2);}
    finally{SelectObject(mem,old);DeleteObject(hbmp);DeleteDC(mem);ReleaseDC(IntPtr.Zero,screen);}
    SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x2|0x1|0x10|0x40);
+  }
+ }
+ // Barter / craft icons at the top-right of the inspect picture: hovering one shows a card (what it makes, where,
+ // which loyalty level or quest opens it, and whether it beats selling). Takes the mouse but never focus, like KeyButton.
+ public class RecipeButton:Form {
+  public sealed class Row{public string Name,Detail,Verdict,Sum;public Color VerdictColor;public Image[] Inputs;public int[] InCounts;public int MoreInputs;public Image Output;public int OutCount;}
+  [StructLayout(LayoutKind.Sequential)] struct SIZE{public int cx,cy;}
+  [StructLayout(LayoutKind.Sequential,Pack=1)] struct BLEND{public byte Op,Flags,Alpha,Format;}
+  [StructLayout(LayoutKind.Sequential)] struct TRACK{public int Size;public int Flags;public IntPtr Window;public int Hover;}
+  [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dst,ref Desktop.POINT pos,ref SIZE size,IntPtr src,ref Desktop.POINT srcPos,int key,ref BLEND blend,int flags);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int ht,uint flags);
+  [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACK t);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  public readonly PriceTag Tip=new PriceTag();
+  // kind 0 = barter (amber), 1 = craft (cobalt)
+  static readonly Color[] Accent={Color.FromArgb(236,168,84),Color.FromArgb(104,176,255)};
+  static readonly string[] Glyph={"",""};
+  readonly System.Collections.Generic.List<int> kinds=new System.Collections.Generic.List<int>();
+  Func<int,Bitmap> card;int right,top,size,gap,hot=-1;bool tracking;
+  public RecipeButton(){FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;}
+  protected override bool ShowWithoutActivation {get{return true;}}
+  protected override CreateParams CreateParams {get{var c=base.CreateParams;c.ExStyle|=0x08000000|0x80000|0x80|0x8;return c;}}
+  protected override void Dispose(bool disposing){if(disposing)Tip.Dispose();base.Dispose(disposing);}
+  public void ShowFor(bool barter,bool craft,int rightEdge,int topEdge,int tile,Func<int,Bitmap> makeCard){
+   kinds.Clear();if(barter)kinds.Add(0);if(craft)kinds.Add(1);if(kinds.Count==0){Hide();return;}
+   right=rightEdge;top=topEdge;size=Math.Max(16,tile);gap=Math.Max(4,size/5);card=makeCard;if(!kinds.Contains(hot))hot=-1;
+   if(!Visible)Show();Draw();if(hot>=0)ShowTip();
+  }
+  protected override void OnVisibleChanged(EventArgs e){if(!Visible){hot=-1;tracking=false;if(Tip.Visible)Tip.Hide();}base.OnVisibleChanged(e);}
+  protected override void WndProc(ref Message m){
+   const int MOUSEACTIVATE=0x21,MOUSEMOVE=0x200,MOUSELEAVE=0x2A3;
+   if(m.Msg==MOUSEACTIVATE){m.Result=new IntPtr(3);return;}
+   if(Visible&&kinds.Count>0){
+    if(m.Msg==MOUSEMOVE){if(!tracking){var t=new TRACK{Size=Marshal.SizeOf(typeof(TRACK)),Flags=2,Window=Handle};tracking=TrackMouseEvent(ref t);}
+     int x=(short)(m.LParam.ToInt64()&0xFFFF);int k=kinds[Math.Max(0,Math.Min(kinds.Count-1,x/(size+gap)))];if(k!=hot){hot=k;Draw();ShowTip();}}
+    else if(m.Msg==MOUSELEAVE){tracking=false;if(hot>=0){hot=-1;Draw();Tip.Hide();}}
+   }
+   base.WndProc(ref m);
+  }
+  // A picture arrived: draw every open card again (cheap; only shows while hovered).
+  public void RefreshTip(){if(Visible&&hot>=0)ShowTip();}
+  void ShowTip(){if(card==null||hot<0)return;Bitmap b=null;try{b=card(hot);}catch{}if(b==null){Tip.Hide();return;}using(b)Tip.ShowBitmap(b,right-b.Width,top+size+gap);}
+  // The barter mark: two arrows chasing each other round a circle (one over the top, one under), round caps, solid heads.
+  static void Swap(Graphics g,RectangleF r,Color c){
+   float cx=r.X+r.Width/2,cy=r.Y+r.Height/2,R=r.Width*0.27f,w=Math.Max(1.6f,r.Width*0.085f),h=w*2.1f;
+   using(var pen=new Pen(c,w){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Flat})using(var b=new SolidBrush(c)){
+    foreach(var start in new[]{200f,20f}){float sweep=118f;g.DrawArc(pen,cx-R,cy-R,2*R,2*R,start,sweep);
+     double an=Math.PI/180*(start+sweep);var px=cx+(float)(R*Math.Cos(an));var py=cy+(float)(R*Math.Sin(an));
+     float tx=-(float)Math.Sin(an),ty=(float)Math.Cos(an),nx=(float)Math.Cos(an),ny=(float)Math.Sin(an);
+     var head=new[]{new PointF(px+tx*h*1.05f,py+ty*h*1.05f),new PointF(px-tx*h*0.25f+nx*h*0.8f,py-ty*h*0.25f+ny*h*0.8f),new PointF(px-tx*h*0.25f-nx*h*0.8f,py-ty*h*0.25f-ny*h*0.8f)};
+     using(var hp=new System.Drawing.Drawing2D.GraphicsPath()){hp.AddPolygon(head);g.FillPath(b,hp);using(var jp=new Pen(c,w*0.35f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(jp,hp);}}
+   }
+  }
+  // The craft mark: a wrench and a hammer crossed, drawn on a 24-unit grid with the swap mark's round-capped stroke.
+  static void Wrench(Graphics g,RectangleF r,Color c){
+   var st=g.Save();float k=r.Width*0.66f/24f;g.TranslateTransform(r.X+r.Width/2,r.Y+r.Height/2);g.ScaleTransform(k,k);g.TranslateTransform(-12,-12);
+   using(var b=new SolidBrush(c))using(var pen=new Pen(c,2.7f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round})using(var jp=new Pen(c,1.5f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
+    // Hammer: handle from bottom-right, a slim head across it at the top-left.
+    g.DrawLine(pen,19.6f,19.6f,8.4f,8.4f);
+    using(var head=new System.Drawing.Drawing2D.GraphicsPath()){head.AddPolygon(new[]{new PointF(8.97f,3.03f),new PointF(11.37f,5.43f),new PointF(5.43f,11.37f),new PointF(3.03f,8.97f)});g.FillPath(b,head);g.DrawPath(jp,head);}
+    // Wrench: handle from bottom-left to a round head at the top-right with a U jaw opening outwards.
+    g.DrawLine(pen,4.4f,19.6f,15.2f,8.8f);
+    using(var ring=new System.Drawing.Drawing2D.GraphicsPath())using(var notch=new System.Drawing.Drawing2D.GraphicsPath()){
+     ring.AddEllipse(12.7f,2.3f,9.0f,9.0f);notch.AddPolygon(new[]{new PointF(15.72f,6.02f),new PointF(20.31f,1.43f),new PointF(22.57f,3.69f),new PointF(17.98f,8.28f)});
+     using(var reg=new Region(ring)){reg.Exclude(notch);g.FillRegion(b,reg);}}
+   }
+   g.Restore(st);
+  }
+  static System.Drawing.Drawing2D.GraphicsPath Round(float x,float y,float w,float h,float r){var p=new System.Drawing.Drawing2D.GraphicsPath();float d=r*2;p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();return p;}
+  // Round navy tiles with the Segoe MDL2 swap (barter) / repair (craft) glyph in the kind's colour; the hovered one lights up.
+  void Draw(){if(!Visible)return;using(var bmp=Tiles(kinds,hot,size,gap))Blit(bmp,right-bmp.Width,top);}
+  public static Bitmap Tiles(System.Collections.Generic.IList<int> kinds,int hot,int size,int gap){
+   int w=kinds.Count*size+(kinds.Count-1)*gap+2,h=size+2;
+   var bmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);{
+    using(var g=Graphics.FromImage(bmp))using(var font=new Font("Segoe MDL2 Assets",size*0.46f,GraphicsUnit.Pixel))using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
+     g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.Clear(Color.Transparent);
+     for(int i=0;i<kinds.Count;i++){int k=kinds[i];bool on=k==hot;float x=1+i*(size+gap);var a=Accent[k];
+      // Navy glass tile: soft vertical gradient, a faint top sheen, a thin accent rim; the hovered tile glows a little.
+      using(var p=Round(x,1,size-1,size-1,size*0.26f)){
+       using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x,1,size,size),on?Color.FromArgb(250,40,62,108):Color.FromArgb(235,28,42,74),on?Color.FromArgb(250,16,26,52):Color.FromArgb(235,10,16,32),90f))g.FillPath(b,p);
+       using(var sheen=Round(x+size*0.1f,1+size*0.06f,size*0.8f-1,size*0.38f,size*0.18f))using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x,1,size,size*0.45f),Color.FromArgb(on?46:30,255,255,255),Color.FromArgb(0,255,255,255),90f))g.FillPath(b,sheen);
+       using(var pen=new Pen(Color.FromArgb(on?255:150,a),Math.Max(1.2f,size/24f)))g.DrawPath(pen,p);}
+      var ink=on?Color.White:a;if(k==0)Swap(g,new RectangleF(x,1,size-1,size-1),ink);else Wrench(g,new RectangleF(x,1,size-1,size-1),ink);}
+    }
+   }
+   return bmp;
+  }
+  void Blit(Bitmap bmp,int x,int y){
+   var screen=GetDC(IntPtr.Zero);var mem=CreateCompatibleDC(screen);var hbmp=bmp.GetHbitmap(Color.FromArgb(0));var old=SelectObject(mem,hbmp);
+   try{var sz=new SIZE{cx=bmp.Width,cy=bmp.Height};var pos=new Desktop.POINT{X=x,Y=y};var src=new Desktop.POINT();var blend=new BLEND{Op=0,Flags=0,Alpha=255,Format=1};UpdateLayeredWindow(Handle,screen,ref pos,ref sz,mem,ref src,0,ref blend,2);}
+   finally{SelectObject(mem,old);DeleteObject(hbmp);DeleteDC(mem);ReleaseDC(IntPtr.Zero,screen);}
+   SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x2|0x1|0x10|0x40);
+  }
+  // The hover card: title, then per recipe the result (with the verdict on the right) and one dim line of where / unlock / materials.
+  // The hover card, drawn like the wiki's barter rows: material icons (with counts) → result icon, then the result's
+  // name with the verdict on the right and one dim line of where / level / quest / time. Missing icons show an empty tile.
+  public static Bitmap Card(int kind,string title,Row[] rows,string more,string note,int th){
+   float f1=Math.Max(13,th*0.38f),f2=Math.Max(11,th*0.29f),pad=th*0.42f,gapR=th*0.26f,s=Math.Max(28,th*0.95f),ig=Math.Max(3,th*0.08f),arrow=th*0.55f;var a=Accent[kind];
+   using(var big=BlueAshUi.UiFont.New(Language.FontName,f1,FontStyle.Bold,GraphicsUnit.Pixel))using(var small=BlueAshUi.UiFont.New(Language.FontName,f2,FontStyle.Regular,GraphicsUnit.Pixel))
+   using(var badge=BlueAshUi.UiFont.New(Language.FontName,Math.Max(10,th*0.25f),FontStyle.Bold,GraphicsUnit.Pixel))
+   using(var icon=new Font("Segoe MDL2 Assets",f1*0.95f,GraphicsUnit.Pixel))using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe)){
+    var gt=StringFormat.GenericTypographic;Func<string,Font,float> W=(t,f)=>string.IsNullOrEmpty(t)?0:pg.MeasureString(t,f,PointF.Empty,gt).Width;
+    int maxIn=0;foreach(var r in rows)maxIn=Math.Max(maxIn,Math.Min(4,r.Inputs==null?0:r.Inputs.Length)+(r.MoreInputs>0?1:0));
+    float strip=maxIn*(s+ig)+arrow+s;float textW=th*4.5f;
+    foreach(var r in rows){textW=Math.Max(textW,Math.Max(Math.Max(W(r.Name,big),W(r.Verdict,small)*1.08f),Math.Max(W(r.Detail,small),W(r.Sum,small))));}
+    textW=Math.Min(textW,th*10f);float inner=Math.Max(strip+th*0.4f+textW,Math.Max(W(title,big)+f1*1.6f,Math.Max(W(more,small),W(note,small))));
+    int w=(int)Math.Ceiling(inner+pad*2);bool sums=false;foreach(var r in rows)if(!string.IsNullOrEmpty(r.Sum))sums=true;float lines=f1*1.3f+f2*1.4f*(sums?3:2),rh=Math.Max(s,lines);
+    float hgt=pad+f1*1.32f+th*0.22f+rows.Length*rh+Math.Max(0,rows.Length-1)*gapR+(string.IsNullOrEmpty(more)?0:f2*1.4f+th*0.12f)+(string.IsNullOrEmpty(note)?0:f2*1.4f+th*0.08f)+pad;
+    var bmp=new Bitmap(w+2,(int)Math.Ceiling(hgt)+2,PixelFormat.Format32bppArgb);
+    using(var g=Graphics.FromImage(bmp)){
+     g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.Clear(Color.Transparent);
+     using(var p=Round(1,1,w-1,bmp.Height-3,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,bmp.Height),Color.FromArgb(250,18,30,58),Color.FromArgb(250,9,15,32),90f))g.FillPath(b,p);
+      using(var pen=new Pen(Color.FromArgb(150,a),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
+     float x0=1+pad,y=1+pad;var ellipsis=new StringFormat(gt){Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap};
+     using(var ab=new SolidBrush(a))using(var ink=new SolidBrush(Color.FromArgb(240,244,250)))using(var dim=new SolidBrush(Color.FromArgb(150,162,184)))using(var tileFill=new SolidBrush(Color.FromArgb(255,26,38,64)))using(var tileEdge=new Pen(Color.FromArgb(120,92,112,150),1f))
+     using(var pill=new SolidBrush(Color.FromArgb(225,6,10,20))){
+      if(kind==0)Swap(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);else Wrench(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);g.DrawString(title,big,ab,x0+f1*1.45f,y,gt);y+=f1*1.32f+th*0.22f;
+      Action<Image,int,float,float> tile=(img,count,tx,ty)=>{
+       using(var tp=Round(tx,ty,s,s,s*0.14f)){g.FillPath(tileFill,tp);if(img!=null){var st=g.Save();g.SetClip(tp);float k=Math.Min(s/img.Width,s/img.Height);float iw=img.Width*k,ih=img.Height*k;g.DrawImage(img,tx+(s-iw)/2,ty+(s-ih)/2,iw,ih);g.Restore(st);}
+        else g.DrawString("?",big,dim,tx+s/2-W("?",big)/2,ty+s/2-f1*0.6f,gt);g.DrawPath(tileEdge,tp);}
+       if(count>1){var c="×"+count;float cw=W(c,badge)+th*0.12f,ch=badge.Size*1.3f;using(var bp=Round(tx+s-cw-1,ty+s-ch-1,cw,ch,ch*0.4f))g.FillPath(pill,bp);g.DrawString(c,badge,ink,tx+s-cw-1+th*0.06f,ty+s-ch-1+badge.Size*0.12f,gt);}};
+      float tx0=x0+strip+th*0.4f,tw=inner-strip-th*0.4f;
+      foreach(var r in rows){
+       float cy=y+(rh-s)/2,x=x0;int n=r.Inputs==null?0:Math.Min(4,r.Inputs.Length);
+       // Inputs right-aligned to the arrow, so every arrow and result sits in one column.
+       float used=n*(s+ig)+(r.MoreInputs>0?s+ig:0);x=x0+(maxIn*(s+ig))-used;
+       for(int i=0;i<n;i++){tile(r.Inputs[i],r.InCounts[i],x,cy);x+=s+ig;}
+       if(r.MoreInputs>0){var mt="+"+r.MoreInputs;g.DrawString(mt,big,dim,x+s/2-W(mt,big)/2,cy+s/2-f1*0.6f,gt);x+=s+ig;}
+       float ax=x0+maxIn*(s+ig),am=cy+s/2;using(var ap=new Pen(a,Math.Max(2f,th/18f)){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
+        float l=ax+arrow*0.18f,rr=ax+arrow*0.78f,hh=arrow*0.24f;g.DrawLine(ap,l,am,rr,am);g.DrawLines(ap,new[]{new PointF(rr-hh,am-hh),new PointF(rr,am),new PointF(rr-hh,am+hh)});}
+       tile(r.Output,r.OutCount,ax+arrow,cy);
+       bool has=!string.IsNullOrEmpty(r.Sum);float ty=y+(rh-(f1*1.3f+f2*1.4f*(has?3:2)))/2,ly=ty+f1*1.3f+f2*1.4f;
+       g.DrawString(r.Name,big,ink,new RectangleF(tx0,ty,tw,f1*1.35f),ellipsis);
+       using(var vb=new SolidBrush(r.VerdictColor))using(var vf=BlueAshUi.UiFont.New(Language.FontName,f2*1.05f,FontStyle.Bold,GraphicsUnit.Pixel))g.DrawString(r.Verdict,vf,vb,new RectangleF(tx0,ty+f1*1.3f,tw,f2*1.5f),ellipsis);
+       if(has){using(var sb2=new SolidBrush(Color.FromArgb(205,214,230)))g.DrawString(r.Sum,small,sb2,new RectangleF(tx0,ly,tw,f2*1.45f),ellipsis);ly+=f2*1.4f;}
+       g.DrawString(r.Detail,small,dim,new RectangleF(tx0,ly,tw,f2*1.45f),ellipsis);
+       y+=rh+gapR;}
+      y-=gapR;
+      if(!string.IsNullOrEmpty(more)){y+=th*0.12f;g.DrawString(more,small,dim,x0,y,gt);y+=f2*1.4f;}
+      if(!string.IsNullOrEmpty(note)){y+=th*0.08f;g.DrawString(note,small,dim,x0,y,gt);}
+     }
+    }
+    return bmp;
+   }
+  }
+  // The loot grade as a mark: a hexagon in the grade colour with the letter (or "!" for items with no grade), and to its
+  // right what to do (bold) over the roubles per slot, outlined like the price tags so it reads over any item picture.
+  public static Bitmap GradeBadge(string mark,Color c,string word,string sub,int th){
+   float H=Math.Max(30,th*1.2f);
+   using(var wb=PriceTag.Render(word,c,(int)(th*0.5f)))using(var sb=PriceTag.Render(sub,Color.FromArgb(225,232,244),(int)(th*0.36f))){
+    int textH=wb.Height+sb.Height-4,w=(int)Math.Ceiling(H+th*0.25f)+Math.Max(wb.Width,sb.Width)+2,h=(int)Math.Ceiling(Math.Max(H+4,textH));
+    var bmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+    using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.Clear(Color.Transparent);
+     float cx=2+H/2,cy=h/2f,R=H/2-1;var pts=new PointF[6];for(int i=0;i<6;i++){double an=Math.PI/180*(60*i-90);pts[i]=new PointF(cx+(float)(R*Math.Cos(an)),cy+(float)(R*Math.Sin(an)));}
+     Func<Color,int,Color> mix=(col,d)=>Color.FromArgb(Math.Max(0,Math.Min(255,col.R+d)),Math.Max(0,Math.Min(255,col.G+d)),Math.Max(0,Math.Min(255,col.B+d)));
+     using(var hex=new System.Drawing.Drawing2D.GraphicsPath()){hex.AddPolygon(pts);
+      using(var shadow=new SolidBrush(Color.FromArgb(150,0,0,0))){var st=g.Save();g.TranslateTransform(0,H*0.05f);g.FillPath(shadow,hex);g.Restore(st);}
+      using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(cx-R,cy-R,2*R,2*R),mix(c,30),mix(c,-70),90f))g.FillPath(b,hex);
+      using(var pen=new Pen(Color.FromArgb(235,mix(c,90)),Math.Max(1.5f,H/16f)))g.DrawPath(pen,hex);
+      // Letter centred by its outline, not by the font box, with a dark rim.
+      using(var lp=new System.Drawing.Drawing2D.GraphicsPath())using(var fam=new FontFamily("Segoe UI")){lp.AddString(mark,fam,(int)FontStyle.Bold,H*0.62f,PointF.Empty,StringFormat.GenericTypographic);var bx=lp.GetBounds();
+       using(var m=new System.Drawing.Drawing2D.Matrix()){m.Translate(cx-bx.X-bx.Width/2,cy-bx.Y-bx.Height/2);lp.Transform(m);}
+       using(var rim=new Pen(Color.FromArgb(170,0,0,0),Math.Max(2f,H/14f)){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(rim,lp);using(var lb=new SolidBrush(Color.White))g.FillPath(lb,lp);}}
+     int tx=(int)Math.Ceiling(H+th*0.25f),ty=(h-textH)/2;g.DrawImageUnscaled(wb,tx,ty);g.DrawImageUnscaled(sb,tx,ty+wb.Height-4);}
+    return bmp;
+   }
   }
  }
  public static class Desktop {

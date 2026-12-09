@@ -73,14 +73,21 @@ inline std::wstring lower(std::wstring s){for(auto& c:s)c=(wchar_t)towlower(c);r
 inline bool gamePath(const std::wstring& path,const std::wstring& app){std::wstring p=lower(path),a=lower(app);
     return p.find(L"\\steamapps\\")!=std::wstring::npos||p.find(L"\\epic games\\")!=std::wstring::npos||p.find(L"\\xboxgames\\")!=std::wstring::npos||p.find(L"\\gog galaxy\\games\\")!=std::wstring::npos
         ||p.find(L"battlestate games")!=std::wstring::npos||a==L"tslgame.exe"||a==L"escapefromtarkov.exe";}
+// A game's helper process (launcher, its built-in web view, crash reporter, updater, anti-cheat service): its crash is not
+// the game crashing. Arena Breakout's launcher browser (Launcher\Service\tbs_browser.exe, qbcore.dll) and BSG's launcher
+// (libcef.dll) record a breakpoint crash every time they are closed.
+inline bool helperApp(const std::wstring& path,const std::wstring& app){std::wstring p=lower(path),a=lower(app);
+    for(const wchar_t* w:{L"\\launcher\\",L"\\crashreport",L"\\_commonredist\\",L"\\redist\\",L"\\easyanticheat\\",L"\\battleye\\"})if(p.find(w)!=std::wstring::npos)return true;
+    for(const wchar_t* w:{L"launcher",L"browser",L"webhelper",L"webview",L"cefsharp",L"crashreport",L"crashhandler",L"crashpad",L"bugsplat",L"updater",L"unins",L"anticheat",L"beservice",L"ace-",L"sguard"})if(a.find(w)!=std::wstring::npos)return true;
+    return false;}
 inline Kind kindOf(const Event& e){const std::wstring& p=e.provider;
     if(p==L"Microsoft-Windows-Kernel-Power"&&e.id==41)return Kind::PowerLoss;
     if(p==L"Microsoft-Windows-WER-SystemErrorReporting"&&e.id==1001)return Kind::BugCheck;
     if((p==L"Display"&&e.id==4101)||p==L"nvlddmkm"||p==L"amdkmdag"||p==L"amdwddmg"||p==L"igfx"||(isLive(e)&&gpuLive(liveCode(e))))return Kind::GpuTimeout;
     if(p==L"Microsoft-Windows-WHEA-Logger")return Kind::Hardware;
     if((p==L"disk"&&(e.id==7||e.id==11||e.id==51||e.id==153))||(p==L"Ntfs"&&e.id==55)||(p==L"stornvme"&&e.level<=2))return Kind::Disk;
-    if(p==L"Application Error"&&e.id==1000){if(lower(e.get(L"AppName"))==L"blueash.exe")return Kind::BlueAshCrash;return gamePath(e.get(L"AppPath"),e.get(L"AppName"))?Kind::GameCrash:Kind::None;}
-    if(p==L"Application Hang"&&e.id==1002)return gamePath(e.get(L"ExeFileName"),e.get(L"AppName"))?Kind::GameHang:Kind::None;
+    if(p==L"Application Error"&&e.id==1000){if(lower(e.get(L"AppName"))==L"blueash.exe")return Kind::BlueAshCrash;return gamePath(e.get(L"AppPath"),e.get(L"AppName"))&&!helperApp(e.get(L"AppPath"),e.get(L"AppName"))?Kind::GameCrash:Kind::None;}
+    if(p==L"Application Hang"&&e.id==1002)return gamePath(e.get(L"ExeFileName"),e.get(L"AppName"))&&!helperApp(e.get(L"ExeFileName"),e.get(L"AppName"))?Kind::GameHang:Kind::None;
     return Kind::None;}
 // Context records: kept with a restart they belong to (shown in the technical view), never an incident of their own.
 inline bool context(const Event& e){return (e.provider==L"EventLog"&&e.id==6008)||(e.provider==L"User32"&&e.id==1074);}
@@ -108,6 +115,24 @@ inline std::vector<Incident> group(std::vector<Event> all,long long utcOffsetMin
         for(auto& c:out){if(c.boot)continue;Kind ck=kindOf(c.events.front());if(ck==k&&ev[i].first>=c.time&&ev[i].first<=c.time+10*minute+(Time)c.events.size()*minute)into=&c;}
         if(!into){out.push_back({});into=&out.back();into->time=ev[i].first;}into->events.push_back(ev[i].second);used[i]=true;}
     std::sort(out.begin(),out.end(),[](const Incident& a,const Incident& b){return a.time>b.time;});return out;}
+
+// What a crash's exception code means, only for codes with one clear meaning (Microsoft's NTSTATUS list).
+inline const wchar_t* exceptionMeaning(unsigned long x){switch(x){
+    case 0xC0000005:return L"잘못된 메모리 주소에 접근했습니다 (접근 위반)";case 0xC0000409:return L"프로그램이 이상을 발견하고 스스로 강제 종료했습니다";
+    case 0x80000003:return L"프로그램이 내부 검사에 실패해 스스로 멈췄습니다";case 0xC0000374:return L"프로그램의 메모리(힙)가 손상됐습니다";
+    case 0xC00000FD:return L"프로그램의 스택이 넘쳤습니다";case 0xE06D7363:return L"게임 코드가 처리하지 못한 오류가 났습니다";
+    case 0xC0000006:return L"파일을 디스크에서 읽지 못했습니다";case 0xC000001D:return L"CPU가 실행할 수 없는 명령을 만났습니다 (CPU 불안정일 수 있음)";
+    case 0xC0000142:return L"프로그램 구성 요소(DLL)를 불러오지 못했습니다";default:return nullptr;}}
+// Which kind of file the crash happened in. inGame: the module sits in the game's own folder (a proxy dxgi.dll there is a mod).
+enum class ModKind {None,Gpu,Overlay,AntiCheat,System,Game,Other};
+inline ModKind moduleKind(const std::wstring& module,bool inGame){std::wstring m=lower(module);if(m.empty())return ModKind::None;
+    auto starts=[&](std::initializer_list<const wchar_t*> l){for(auto w:l)if(m.compare(0,wcslen(w),w)==0)return true;return false;};
+    if(starts({L"nvwgf2um",L"nvd3dum",L"nvoglv",L"nvldumd",L"nvgpucomp",L"nvcuda",L"nvapi",L"amdxx",L"atidxx",L"amdvlk",L"atio6axx",L"aticfx",L"amdihk",L"igd10",L"igd12",L"igdumd",L"igxel",L"igc64",L"igvk"}))return ModKind::Gpu;
+    if(starts({L"gameoverlayrenderer",L"discordhook",L"rtsshooks",L"reshade",L"eosovh",L"medal",L"nvspcap",L"graphics-hook",L"igo64",L"igo32",L"owclient",L"overlay",L"optiscaler"})
+        ||(inGame&&(m==L"dxgi.dll"||m==L"d3d11.dll"||m==L"d3d12.dll"||m==L"version.dll"||m==L"winmm.dll"||m==L"dinput8.dll")))return ModKind::Overlay;
+    if(starts({L"easyanticheat",L"beclient",L"ace-",L"sguard",L"vgk",L"eac_"}))return ModKind::AntiCheat;
+    if(m==L"ntdll.dll"||m==L"kernelbase.dll"||m==L"kernel32.dll"||m==L"ucrtbase.dll"||starts({L"msvcp1",L"vcruntime1"})||m==L"combase.dll"||m==L"d3d11.dll"||m==L"dxgi.dll"||m==L"d3d12core.dll"||m==L"user32.dll")return ModKind::System;
+    return inGame?ModKind::Game:ModKind::Other;}
 
 // ---- Analysis. The texts are Korean source keys of the app's catalog (i18n_native.json), shown through i18n::text.
 inline const Event* first(const Incident& c,Kind k){for(auto& e:c.events)if(kindOf(e)==k)return &e;return nullptr;}
@@ -167,15 +192,41 @@ inline void analyze(Incident& c,int powerLossCount){
     case Kind::GameCrash:case Kind::BlueAshCrash:{c.severity=1;bool ours=c.kind==Kind::BlueAshCrash;c.title=ours?L"BlueAsh가 오류로 종료됐습니다":L"게임 프로그램이 오류로 종료됐습니다";
         c.summary=ours?L"BlueAsh 프로그램에서 오류가 발견됐습니다. 문제·건의 보내기로 알려 주시면 고치겠습니다.":L"Windows 전체가 꺼진 기록은 없지만 게임 프로그램에서 오류가 발견됐습니다. 게임 파일이나 관련 드라이버·모드 충돌이 의심됩니다.";c.causeSure=Level::Low;
         std::wstring mp=lower(first(c,c.kind)->get(L"ModulePath")),ap=lower(first(c,c.kind)->get(L"AppPath"));size_t cut=ap.find_last_of(L'\\');bool inGame=cut!=std::wstring::npos&&mp.compare(0,cut,ap,0,cut)==0;
-        if(!c.module.empty())c.causes.push_back({L"오류가 난 모듈과 관련된 프로그램·모드",{L"오류가 발생한 모듈 이름이 기록돼 있습니다"},{L"오류가 난 모듈이 원인이라고 단정할 수는 없습니다"},{inGame?L"게임 파일 무결성 검사를 해 보세요":L"그 모듈을 넣은 모드·프로그램을 빼고 실행해 보기"}});
-        else c.causes.push_back({L"원인 미확인",{},{L"오류가 난 모듈이 기록되지 않았습니다"},{L"게임 파일 무결성 검사를 해 보세요"}});
-        c.steps=ours?std::vector<const wchar_t*>{L"BlueAsh를 최신 버전으로 업데이트하세요",L"문제·건의 보내기로 알려 주세요"}:std::vector<const wchar_t*>{L"게임 파일 무결성 검사를 해 보세요",L"최근 넣은 모드를 빼고 실행해 보세요",L"그래픽 드라이버 버전을 확인하세요"};break;}
+        const wchar_t* meaning=exceptionMeaning(wcstoul(first(c,c.kind)->get(L"ExceptionCode").c_str(),nullptr,16));
+        std::vector<std::wstring> ev;if(!c.module.empty())ev.push_back(L"오류가 발생한 모듈 이름이 기록돼 있습니다");if(meaning)ev.push_back(meaning);
+        ModKind mk=ours?ModKind::Other:moduleKind(c.module,inGame);
+        switch(mk){
+        case ModKind::Gpu:ev.insert(ev.begin(),L"오류가 그래픽 드라이버 파일에서 났습니다");c.causeSure=Level::Medium;
+            c.causes.push_back({L"그래픽 드라이버 문제",ev,{L"드라이버는 게임의 잘못된 요청 때문에 멈추기도 합니다"},{L"그래픽 드라이버를 깨끗하게 다시 설치해 보세요",L"그래픽카드 오버클럭을 끄고 확인하세요"}});
+            c.steps={L"그래픽 드라이버를 깨끗하게 다시 설치해 보세요",L"그래픽카드 오버클럭을 끄고 확인하세요",L"게임 파일 무결성 검사를 해 보세요"};break;
+        case ModKind::Overlay:ev.insert(ev.begin(),L"게임에 끼어드는 오버레이·모드 파일에서 오류가 났습니다");c.causeSure=Level::Medium;
+            c.causes.push_back({L"오버레이·화면 도구·모드 충돌",ev,{L"오류가 난 모듈이 원인이라고 단정할 수는 없습니다"},{L"Discord·Steam·녹화 프로그램의 오버레이를 끄고 실행해 보세요",L"게임 폴더에 넣은 모드 파일을 빼고 실행해 보세요"}});
+            c.steps={L"Discord·Steam·녹화 프로그램의 오버레이를 끄고 실행해 보세요",L"게임 폴더에 넣은 모드 파일을 빼고 실행해 보세요",L"게임 파일 무결성 검사를 해 보세요"};break;
+        case ModKind::AntiCheat:ev.insert(ev.begin(),L"안티치트 파일에서 오류가 났습니다");
+            c.causes.push_back({L"안티치트와 충돌",ev,{L"오류가 난 모듈이 원인이라고 단정할 수는 없습니다"},{L"게임의 안티치트를 복구하거나 게임을 다시 설치해 보세요"}});
+            c.steps={L"게임의 안티치트를 복구하거나 게임을 다시 설치해 보세요",L"게임 파일 무결성 검사를 해 보세요"};break;
+        case ModKind::System:ev.insert(ev.begin(),L"오류가 Windows 기본 구성 요소에서 기록됐습니다");
+            c.causes.push_back({L"게임 자체 오류 또는 게임 파일 손상",ev,{L"Windows 구성 요소는 보통 원인이 아니라 오류가 드러난 곳입니다"},{L"게임 파일 무결성 검사를 해 보세요"}});break;
+        case ModKind::Game:ev.insert(ev.begin(),L"오류가 게임 폴더 안의 파일에서 났습니다");
+            c.causes.push_back({L"게임 자체 오류 또는 게임 파일 손상",ev,{L"게임 업데이트 직후라면 게임 쪽 문제일 수 있습니다"},{L"게임 파일 무결성 검사를 해 보세요"}});break;
+        case ModKind::Other:c.causes.push_back({L"오류가 난 모듈과 관련된 프로그램·모드",ev,{L"오류가 난 모듈이 원인이라고 단정할 수는 없습니다"},{inGame?L"게임 파일 무결성 검사를 해 보세요":L"그 모듈을 넣은 모드·프로그램을 빼고 실행해 보기"}});break;
+        default:c.causes.push_back({L"원인 미확인",ev,{L"오류가 난 모듈이 기록되지 않았습니다"},{L"게임 파일 무결성 검사를 해 보세요"}});break;}
+        if(c.steps.empty()){c.steps=ours?std::vector<const wchar_t*>{L"BlueAsh를 최신 버전으로 업데이트하세요",L"문제·건의 보내기로 알려 주세요"}:std::vector<const wchar_t*>{L"게임 파일 무결성 검사를 해 보세요",L"최근 넣은 모드를 빼고 실행해 보세요",L"그래픽 드라이버 버전을 확인하세요"};}break;}
     case Kind::GameHang:c.severity=1;c.title=L"게임이 응답하지 않아 종료됐습니다";c.summary=L"게임이 멈춰서 Windows가 종료한 기록입니다.";c.causeSure=Level::Unknown;
         c.causes.push_back({L"원인 미확인",{},{L"응답 없음 기록에는 원인이 남지 않습니다"},{L"게임 파일 무결성 검사를 해 보세요"}});c.steps={L"게임 파일 무결성 검사를 해 보세요",L"같은 문제가 반복되는지 확인하세요"};break;
     default:break;}
     if(gpu&&c.kind!=Kind::GpuTimeout)for(auto& e:c.events)if(isLive(e)&&gpuLive(liveCode(e)))addSearch(c,L"LiveKernelEvent "+e.get(L"P1")+L" "+stopName(liveCode(e)));}
 inline int countPowerLoss(const std::vector<Event>& all){int n=0;for(auto& e:all)if(kindOf(e)==Kind::PowerLoss)n++;return n;}
-inline std::vector<Incident> build(const std::vector<Event>& all,long long utcOffsetMinutes){auto out=group(all,utcOffsetMinutes);int n=countPowerLoss(all);for(auto& c:out)analyze(c,n);return out;}
+inline std::vector<Incident> build(const std::vector<Event>& all,long long utcOffsetMinutes){auto out=group(all,utcOffsetMinutes);int n=countPowerLoss(all);for(auto& c:out)analyze(c,n);
+    // Evidence across incidents: the same crash again (same program, module and code), or the graphics card failing to
+    // respond up to 3 minutes before. Each raises the weight of a cause one step, never past medium.
+    for(auto& c:out){if(c.kind!=Kind::GameCrash||c.causes.empty())continue;const Event* e=first(c,Kind::GameCrash);int same=0;
+        for(auto& x:all)if(kindOf(x)==Kind::GameCrash&&lower(x.get(L"AppName"))==lower(e->get(L"AppName"))&&lower(x.get(L"ModuleName"))==lower(e->get(L"ModuleName"))&&x.get(L"ExceptionCode")==e->get(L"ExceptionCode"))same++;
+        if(same>=2){c.causes[0].evidence.push_back(L"최근 90일 동안 같은 오류가 여러 번 반복됐습니다");if(c.causeSure==Level::Low)c.causeSure=Level::Medium;}
+        for(auto& g:out)if(g.kind==Kind::GpuTimeout&&g.time<=c.time&&c.time-g.time<=3*minute){
+            c.causes.insert(c.causes.begin(),{L"그래픽카드 응답 실패",{L"게임이 꺼지기 직전에 그래픽카드가 응답하지 못한 기록이 있습니다"},{L"두 기록이 우연히 겹쳤을 수도 있습니다"},{L"그래픽 드라이버를 깨끗하게 다시 설치해 보세요",L"그래픽카드 오버클럭을 끄고 확인하세요"}});
+            if(c.causeSure==Level::Low){c.causeSure=Level::Medium;}break;}}
+    return out;}
 // ---- Privacy: what leaves the PC (copied text, exports) never carries the profile path or the account name.
 inline std::wstring scrub(std::wstring s,const std::wstring& profile,const std::wstring& user,const std::wstring& computer){
     auto rep=[&](const std::wstring& from,const std::wstring& to){if(from.size()<2)return;std::wstring ls=lower(s),lf=lower(from);size_t a=0;while((a=ls.find(lf,a))!=std::wstring::npos){s.replace(a,from.size(),to);ls.replace(a,from.size(),lower(to));a+=to.size();}};

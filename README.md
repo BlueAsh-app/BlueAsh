@@ -21,42 +21,49 @@
 
 | | Features |
 | --- | --- |
-| 🎮 **Game profiles** | Switch NVIDIA display settings and browser volume with a hotkey; set up profiles for individual games. |
-| 🗺️ **Escape from Tarkov** | Check maps, extracts, quests, bosses and key locations; look up item prices and get raid-start alerts. |
-| 🪂 **PUBG** | Get a boarding alert and see supported map markers. |
-| 🔔 **Phone alerts** | Connect your phone with a QR code to receive supported game and marketplace alerts. |
-| ✨ **Graphics tools** | Configure DLSS 5 for supported games and hardware, compare captures and restore changed files. Compatibility and visual results vary by game. |
-| 🧩 **More tools** | Translate supported mod text locally, adjust Windows settings and review PC stability events. |
+| 🎮 **Game & normal modes** | Switch NVIDIA display colour and browser volume with one hotkey; per-game profiles switch automatically when a game starts. |
+| 🗺️ **Escape from Tarkov** | In-game map with extracts, quests (with guides and photos), bosses, keys and your floor; draw routes together with friends; item prices with barter/craft value and loot grade; story chapter helper; raid-start and trader-restock alerts. |
+| 🪂 **PUBG** | Plane boarding alert, fixed vehicles and secret rooms on the map, Sound Boost for footsteps (with a distance test), and Aim Lab: recoil analysis, shooting habits, reaction tests and pro player settings. |
+| 🔔 **Phone alerts** | Connect your phone with a QR code for away-from-keyboard, raid, boarding, flea market sale, restock and server alerts. |
+| ✨ **Graphics settings** | Configure DLSS 5 for compatible games and hardware, preview presets, frame limits and performance analysis; changed files can be restored. |
+| 🛡️ **PC care** | Windows optimization with a change history you can undo, and Stability Guard, which explains sudden shutdowns, blue screens, graphics driver resets and game crashes in plain words. |
+| 🧩 **More** | Translate supported mod text locally on your own PC, 13 languages, light on resources. |
 
-Features, automatic detection and compatibility differ by game and configuration. Some tools use game logs, screen capture or OCR. For online games, check the game's current rules before using third-party tools. BlueAsh is not affiliated with or endorsed by game publishers or NVIDIA.
+Features, automatic detection and compatibility differ by game and configuration. Some tools use game logs, screen capture or OCR; BlueAsh never reads or changes game memory. For online games, check the game's current rules before using third-party tools. BlueAsh is not affiliated with or endorsed by game publishers or NVIDIA.
 
 ## See BlueAsh in action
 
-### Game tools
+### Escape from Tarkov
 
-Choose the tools you need for Escape from Tarkov or PUBG. For Tarkov, open the in-game map to check extracts and quest locations, look up item prices, and track hideout materials using the facility levels you enter.
+Open the in-game map to see extracts, quest locations and bosses, and draw routes with your squad. Inspecting an item shows its price, what it is worth per slot and whether trading or crafting beats selling.
 
-<img src="https://blueash.app/kofi/game-tools.png" alt="BlueAsh game tools showing Tarkov alerts, item prices, map and hideout settings" width="850">
+<img src="https://blueash.app/kofi/tarkov-share.png" alt="Tarkov map shared with friends, with drawn routes and squad members" width="850">
 
-### Graphics settings
+### PUBG Aim Lab
 
-Browse detected games and configure graphics options for compatible games and hardware. Availability and results depend on the game; a preview does not guarantee an in-game result.
+Press a key in PUBG's training mode, fire a few magazines and get a vertical sensitivity suggestion, a breakdown of your shooting habits and a comparison with pro players.
+
+<img src="https://blueash.app/kofi/aim-home.png" alt="BlueAsh Aim Lab with recoil analysis, reaction test and recent matches" width="850">
+<img src="https://blueash.app/kofi/aim-habits.png" alt="Aim Lab shooting habits: pull curve and habits to fix" width="850">
+
+### Sound Boost
+
+Make footsteps easier to hear without making gunshots louder than the game made them, and test the result at different distances.
+
+<img src="https://blueash.app/kofi/pubg-sound.png" alt="Sound Boost presets and frequency graph" width="850">
+
+### Graphics, optimization and stability
 
 <img src="https://blueash.app/kofi/graphics.png" alt="BlueAsh graphics settings showing the game selection screen" width="850">
+<img src="https://blueash.app/kofi/stability.png" alt="Stability Guard explaining a shutdown with suspected causes and first steps" width="850">
 
-### Mod translation
-
-Find supported mods and translate available text locally into your selected language. Supported games and mod formats vary.
-
-<img src="https://blueash.app/kofi/mods.png" alt="BlueAsh mod translation screen with detected games and mods" width="850">
-
-<sub>Screenshots from BlueAsh 2.28.0; screens and available features may change.</sub>
+<sub>Screenshots from BlueAsh 2.28–2.34; screens and available features may change.</sub>
 
 ## Get started
 
 1. Visit **[blueash.app](https://blueash.app/)** or [GitHub Releases](https://github.com/BlueAsh-app/BlueAsh/releases/latest).
 2. Download and run the Windows installer, **BlueAsh-Setup-<version>.exe**.
-3. Choose your language and explore **Dashboard**, **Game tools** and **Alerts**.
+3. Choose your language and explore **Dashboard**, **Game tools**, **Graphics settings** and **PC stability**.
 
 Available for Windows 10/11, 64-bit. NVIDIA display controls and graphics features require compatible hardware. See the [privacy policy](https://blueash.pages.dev/privacy.html) for information about updates, anonymous usage statistics and connected features.
 
@@ -65,7 +72,7 @@ Available for Windows 10/11, 64-bit. NVIDIA display controls and graphics featur
 <details>
 <summary>한국어 · Korean</summary>
 
-BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, 지원 게임의 DLSS 5 설정, 모드 번역, Windows 최적화와 PC 안정성 확인도 제공합니다. 게임과 환경에 따라 지원 기능이 다릅니다.
+BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, 지원 게임의 DLSS 5 설정, 모드 번역, Windows 최적화와 PC 안정성 확인도 제공합니다. 게임과 환경에 따라 지원 기능이 다릅니다. 새로 추가된 기능: 친구와 타르코프 지도에 동선 같이 그리기, 시세 카드의 물물교환·제작 이득과 루팅 등급, 배그 에임랩(반동 분석·사격 습관·반응 속도·프로 설정 비교)과 발소리를 키우는 사운드 부스트, 갑자기 꺼짐·블루스크린·게임 충돌 원인을 알려 주는 PC 안정성(스테이블 가드).
 
 [공식 사이트에서 다운로드](https://blueash.app/) · [문제 및 기능 제안](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -73,7 +80,7 @@ BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램�
 <details>
 <summary>简体中文 · Simplified Chinese</summary>
 
-BlueAsh 是免费的 Windows 游戏辅助工具，可通过快捷键切换屏幕设置和浏览器音量，并提供《逃离塔科夫》地图、物价与入场提醒，以及 PUBG 地图和登机提醒。还支持手机通知、兼容游戏的 DLSS 5 设置、本地模组翻译和电脑稳定性检查。功能支持取决于游戏和设备。
+BlueAsh 是免费的 Windows 游戏辅助工具，可通过快捷键切换屏幕设置和浏览器音量，并提供《逃离塔科夫》地图、物价与入场提醒，以及 PUBG 地图和登机提醒。还支持手机通知、兼容游戏的 DLSS 5 设置、本地模组翻译和电脑稳定性检查。功能支持取决于游戏和设备。 新功能：与好友在塔科夫地图上一起画路线，物价卡显示以物易物/制作收益与拾取等级，PUBG 瞄准实验室（后坐力分析、射击习惯、反应测试、职业选手设置对比）和增强脚步声的声音增强，以及解释突然关机、蓝屏和游戏崩溃原因的电脑稳定性检查。
 
 [官网下载](https://blueash.app/) · [问题与建议](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -81,7 +88,7 @@ BlueAsh 是免费的 Windows 游戏辅助工具，可通过快捷键切换屏幕
 <details>
 <summary>繁體中文 · Traditional Chinese</summary>
 
-BlueAsh 是免費的 Windows 遊戲輔助工具，可用快捷鍵切換畫面設定與瀏覽器音量，並提供《逃離塔科夫》地圖、物價和進場提醒，以及 PUBG 地圖與登機提醒。其他功能包括手機通知、相容遊戲的 DLSS 5 設定、本機模組翻譯與電腦穩定性檢查。支援情況因遊戲與設備而異。
+BlueAsh 是免費的 Windows 遊戲輔助工具，可用快捷鍵切換畫面設定與瀏覽器音量，並提供《逃離塔科夫》地圖、物價和進場提醒，以及 PUBG 地圖與登機提醒。其他功能包括手機通知、相容遊戲的 DLSS 5 設定、本機模組翻譯與電腦穩定性檢查。支援情況因遊戲與設備而異。 新功能：與好友在塔科夫地圖上一起畫路線，物價卡顯示以物易物/製作收益與拾取等級，PUBG 瞄準實驗室（後座力分析、射擊習慣、反應測試、職業選手設定比較）和強化腳步聲的聲音增強，以及解釋突然關機、藍畫面與遊戲當機原因的電腦穩定性檢查。
 
 [官方網站下載](https://blueash.app/) · [問題與建議](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -89,7 +96,7 @@ BlueAsh 是免費的 Windows 遊戲輔助工具，可用快捷鍵切換畫面設
 <details>
 <summary>日本語 · Japanese</summary>
 
-BlueAsh は、ゲームを快適にする無料の Windows アプリです。ホットキーで画面設定とブラウザー音量を切り替え、Escape from Tarkov のマップ・アイテム価格・レイド開始通知や、PUBG のマップ・搭乗通知を利用できます。スマートフォン通知、対応ゲーム向け DLSS 5 設定、ローカルでの MOD 翻訳、PC の安定性確認にも対応しています。機能はゲームや環境によって異なります。
+BlueAsh は、ゲームを快適にする無料の Windows アプリです。ホットキーで画面設定とブラウザー音量を切り替え、Escape from Tarkov のマップ・アイテム価格・レイド開始通知や、PUBG のマップ・搭乗通知を利用できます。スマートフォン通知、対応ゲーム向け DLSS 5 設定、ローカルでの MOD 翻訳、PC の安定性確認にも対応しています。機能はゲームや環境によって異なります。 新機能：フレンドとタルコフのマップにルートを一緒に描く機能、価格カードの物々交換・クラフト損益とルート等級、PUBG エイムラボ（反動分析・射撃の癖・反応速度・プロ設定比較）と足音を聞き取りやすくするサウンドブースト、突然のシャットダウン・ブルースクリーン・ゲームクラッシュの原因を説明する PC 安定性チェック。
 
 [公式サイトからダウンロード](https://blueash.app/) · [不具合・要望](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -97,7 +104,7 @@ BlueAsh は、ゲームを快適にする無料の Windows アプリです。ホ
 <details>
 <summary>Русский · Russian</summary>
 
-BlueAsh — бесплатное приложение для Windows, которое помогает во время игры. Переключайте настройки экрана и громкость браузера горячей клавишей, смотрите карту и цены предметов в Escape from Tarkov, получайте уведомления о начале рейда и посадке в PUBG. Также доступны уведомления на телефон, настройки DLSS 5 для совместимых игр, локальный перевод модов и проверка стабильности ПК. Поддержка зависит от игры и оборудования.
+BlueAsh — бесплатное приложение для Windows, которое помогает во время игры. Переключайте настройки экрана и громкость браузера горячей клавишей, смотрите карту и цены предметов в Escape from Tarkov, получайте уведомления о начале рейда и посадке в PUBG. Также доступны уведомления на телефон, настройки DLSS 5 для совместимых игр, локальный перевод модов и проверка стабильности ПК. Поддержка зависит от игры и оборудования. Новое: совместное рисование маршрутов на карте Tarkov с друзьями, выгода бартера и крафта и класс лута в карточке цены, Aim Lab для PUBG (анализ отдачи, привычки стрельбы, тест реакции, сравнение с профи), усиление звука шагов и проверка стабильности ПК, объясняющая внезапные выключения, синие экраны и вылеты игр.
 
 [Скачать с официального сайта](https://blueash.app/) · [Сообщить о проблеме](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -105,7 +112,7 @@ BlueAsh — бесплатное приложение для Windows, котор
 <details>
 <summary>Español · Spanish</summary>
 
-BlueAsh es una aplicación gratuita para Windows que facilita tus partidas. Cambia los ajustes de pantalla y el volumen del navegador con una tecla, consulta mapas y precios de Escape from Tarkov y recibe alertas de incursión y de embarque en PUBG. También ofrece avisos al móvil, ajustes de DLSS 5 para juegos compatibles, traducción local de mods y revisión de estabilidad del PC. Las funciones dependen del juego y del equipo.
+BlueAsh es una aplicación gratuita para Windows que facilita tus partidas. Cambia los ajustes de pantalla y el volumen del navegador con una tecla, consulta mapas y precios de Escape from Tarkov y recibe alertas de incursión y de embarque en PUBG. También ofrece avisos al móvil, ajustes de DLSS 5 para juegos compatibles, traducción local de mods y revisión de estabilidad del PC. Las funciones dependen del juego y del equipo. Novedades: dibujar rutas con amigos en el mapa de Tarkov, rentabilidad de trueques y fabricación y nivel de botín en la tarjeta de precio, Aim Lab para PUBG (análisis de retroceso, hábitos de disparo, pruebas de reacción y ajustes de profesionales), realce de pasos y una revisión de estabilidad que explica apagados repentinos, pantallas azules y cierres de juegos.
 
 [Descargar desde la web oficial](https://blueash.app/) · [Problemas y sugerencias](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -113,7 +120,7 @@ BlueAsh es una aplicación gratuita para Windows que facilita tus partidas. Camb
 <details>
 <summary>Português (Brasil) · Brazilian Portuguese</summary>
 
-BlueAsh é um aplicativo gratuito para Windows que facilita suas partidas. Altere as configurações da tela e o volume do navegador com uma tecla, consulte mapas e preços de Escape from Tarkov e receba alertas de início de incursão e de embarque no PUBG. Também oferece notificações no celular, ajustes de DLSS 5 em jogos compatíveis, tradução local de mods e verificação da estabilidade do PC. Os recursos variam conforme o jogo e o equipamento.
+BlueAsh é um aplicativo gratuito para Windows que facilita suas partidas. Altere as configurações da tela e o volume do navegador com uma tecla, consulte mapas e preços de Escape from Tarkov e receba alertas de início de incursão e de embarque no PUBG. Também oferece notificações no celular, ajustes de DLSS 5 em jogos compatíveis, tradução local de mods e verificação da estabilidade do PC. Os recursos variam conforme o jogo e o equipamento. Novidades: desenhar rotas com amigos no mapa de Tarkov, lucro de trocas e fabricação e nível de loot no cartão de preço, Aim Lab para PUBG (análise de recuo, hábitos de tiro, testes de reação e configurações de profissionais), reforço de passos e uma verificação de estabilidade que explica desligamentos repentinos, telas azuis e travamentos de jogos.
 
 [Baixar no site oficial](https://blueash.app/) · [Problemas e sugestões](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -121,7 +128,7 @@ BlueAsh é um aplicativo gratuito para Windows que facilita suas partidas. Alter
 <details>
 <summary>Deutsch · German</summary>
 
-BlueAsh ist eine kostenlose Windows-App für bequemeres Spielen. Schalte Anzeigeeinstellungen und Browserlautstärke per Tastenkürzel um, nutze Karten und Gegenstandspreise für Escape from Tarkov und erhalte Raid- und PUBG-Einstiegsalarme. Dazu kommen Handybenachrichtigungen, DLSS-5-Einstellungen für kompatible Spiele, lokale Mod-Übersetzungen und eine PC-Stabilitätsprüfung. Die Unterstützung hängt von Spiel und Hardware ab.
+BlueAsh ist eine kostenlose Windows-App für bequemeres Spielen. Schalte Anzeigeeinstellungen und Browserlautstärke per Tastenkürzel um, nutze Karten und Gegenstandspreise für Escape from Tarkov und erhalte Raid- und PUBG-Einstiegsalarme. Dazu kommen Handybenachrichtigungen, DLSS-5-Einstellungen für kompatible Spiele, lokale Mod-Übersetzungen und eine PC-Stabilitätsprüfung. Die Unterstützung hängt von Spiel und Hardware ab. Neu: Routen gemeinsam mit Freunden auf der Tarkov-Karte zeichnen, Tausch- und Herstellungsgewinn sowie Loot-Stufe in der Preiskarte, Aim Lab für PUBG (Rückstoßanalyse, Schießgewohnheiten, Reaktionstests, Profi-Einstellungen), hörbarere Schritte per Sound Boost und eine Stabilitätsprüfung, die plötzliche Abschaltungen, Bluescreens und Spielabstürze erklärt.
 
 [Auf der offiziellen Website herunterladen](https://blueash.app/) · [Probleme und Vorschläge](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -129,7 +136,7 @@ BlueAsh ist eine kostenlose Windows-App für bequemeres Spielen. Schalte Anzeige
 <details>
 <summary>Français · French</summary>
 
-BlueAsh est une application gratuite pour Windows qui facilite vos parties. Modifiez les réglages d'affichage et le volume du navigateur avec un raccourci, consultez les cartes et les prix d'Escape from Tarkov et recevez des alertes de raid ou d'embarquement sur PUBG. Elle propose aussi des notifications sur téléphone, des réglages DLSS 5 pour les jeux compatibles, la traduction locale de mods et un bilan de stabilité du PC. Les fonctions varient selon le jeu et le matériel.
+BlueAsh est une application gratuite pour Windows qui facilite vos parties. Modifiez les réglages d'affichage et le volume du navigateur avec un raccourci, consultez les cartes et les prix d'Escape from Tarkov et recevez des alertes de raid ou d'embarquement sur PUBG. Elle propose aussi des notifications sur téléphone, des réglages DLSS 5 pour les jeux compatibles, la traduction locale de mods et un bilan de stabilité du PC. Les fonctions varient selon le jeu et le matériel. Nouveautés : tracer des itinéraires avec des amis sur la carte de Tarkov, rentabilité des trocs et de l'artisanat et rang de butin dans la fiche de prix, Aim Lab pour PUBG (analyse du recul, habitudes de tir, tests de réaction, réglages des pros), renforcement des bruits de pas et un bilan de stabilité qui explique arrêts soudains, écrans bleus et plantages de jeux.
 
 [Télécharger sur le site officiel](https://blueash.app/) · [Problèmes et suggestions](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -137,7 +144,7 @@ BlueAsh est une application gratuite pour Windows qui facilite vos parties. Modi
 <details>
 <summary>Italiano · Italian</summary>
 
-BlueAsh è un'app gratuita per Windows che rende più comode le partite. Cambia le impostazioni dello schermo e il volume del browser con un tasto, consulta mappe e prezzi di Escape from Tarkov e ricevi avvisi per i raid e l'imbarco su PUBG. Include anche notifiche sul telefono, impostazioni DLSS 5 per giochi compatibili, traduzione locale delle mod e controllo della stabilità del PC. Le funzioni dipendono dal gioco e dall'hardware.
+BlueAsh è un'app gratuita per Windows che rende più comode le partite. Cambia le impostazioni dello schermo e il volume del browser con un tasto, consulta mappe e prezzi di Escape from Tarkov e ricevi avvisi per i raid e l'imbarco su PUBG. Include anche notifiche sul telefono, impostazioni DLSS 5 per giochi compatibili, traduzione locale delle mod e controllo della stabilità del PC. Le funzioni dipendono dal gioco e dall'hardware. Novità: disegnare percorsi con gli amici sulla mappa di Tarkov, convenienza di baratti e crafting e grado del bottino nella scheda prezzo, Aim Lab per PUBG (analisi del rinculo, abitudini di tiro, test di reazione, impostazioni dei pro), passi più udibili con Sound Boost e un controllo di stabilità che spiega spegnimenti improvvisi, schermate blu e crash dei giochi.
 
 [Scarica dal sito ufficiale](https://blueash.app/) · [Problemi e suggerimenti](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -145,7 +152,7 @@ BlueAsh è un'app gratuita per Windows che rende più comode le partite. Cambia 
 <details>
 <summary>Polski · Polish</summary>
 
-BlueAsh to darmowa aplikacja dla Windows, która ułatwia granie. Skrótem klawiszowym zmienisz ustawienia ekranu i głośność przeglądarki, sprawdzisz mapy oraz ceny przedmiotów w Escape from Tarkov i otrzymasz powiadomienia o rajdzie lub wejściu na pokład w PUBG. Dostępne są także alerty na telefon, ustawienia DLSS 5 dla zgodnych gier, lokalne tłumaczenie modów i kontrola stabilności komputera. Dostępność funkcji zależy od gry i sprzętu.
+BlueAsh to darmowa aplikacja dla Windows, która ułatwia granie. Skrótem klawiszowym zmienisz ustawienia ekranu i głośność przeglądarki, sprawdzisz mapy oraz ceny przedmiotów w Escape from Tarkov i otrzymasz powiadomienia o rajdzie lub wejściu na pokład w PUBG. Dostępne są także alerty na telefon, ustawienia DLSS 5 dla zgodnych gier, lokalne tłumaczenie modów i kontrola stabilności komputera. Dostępność funkcji zależy od gry i sprzętu. Nowości: wspólne rysowanie tras ze znajomymi na mapie Tarkova, opłacalność wymian i craftingu oraz klasa łupu w karcie ceny, Aim Lab dla PUBG (analiza odrzutu, nawyki strzelania, testy refleksu, ustawienia profesjonalistów), lepiej słyszalne kroki dzięki Sound Boost i kontrola stabilności wyjaśniająca nagłe wyłączenia, niebieskie ekrany i awarie gier.
 
 [Pobierz z oficjalnej strony](https://blueash.app/) · [Problemy i sugestie](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>
@@ -153,7 +160,7 @@ BlueAsh to darmowa aplikacja dla Windows, która ułatwia granie. Skrótem klawi
 <details>
 <summary>Türkçe · Turkish</summary>
 
-BlueAsh, oyun deneyimini kolaylaştıran ücretsiz bir Windows uygulamasıdır. Bir kısayolla ekran ayarlarını ve tarayıcı sesini değiştirin; Escape from Tarkov haritalarına ve eşya fiyatlarına bakın, baskın ve PUBG uçağa biniş uyarıları alın. Telefona bildirim, uyumlu oyunlarda DLSS 5 ayarları, yerel mod çevirisi ve bilgisayar kararlılığı kontrolü de sunar. Özellikler oyuna ve donanıma göre değişir.
+BlueAsh, oyun deneyimini kolaylaştıran ücretsiz bir Windows uygulamasıdır. Bir kısayolla ekran ayarlarını ve tarayıcı sesini değiştirin; Escape from Tarkov haritalarına ve eşya fiyatlarına bakın, baskın ve PUBG uçağa biniş uyarıları alın. Telefona bildirim, uyumlu oyunlarda DLSS 5 ayarları, yerel mod çevirisi ve bilgisayar kararlılığı kontrolü de sunar. Özellikler oyuna ve donanıma göre değişir. Yeni: Tarkov haritasında arkadaşlarla birlikte rota çizme, fiyat kartında takas ve üretim kârı ile ganimet seviyesi, PUBG için Aim Lab (geri tepme analizi, atış alışkanlıkları, tepki testleri, profesyonel ayarları), ayak seslerini öne çıkaran Sound Boost ve ani kapanmaları, mavi ekranları ve oyun çökmelerini açıklayan kararlılık kontrolü.
 
 [Resmî siteden indir](https://blueash.app/) · [Sorun ve öneriler](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>

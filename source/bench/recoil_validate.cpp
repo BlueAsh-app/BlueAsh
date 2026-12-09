@@ -21,7 +21,7 @@ static double sample(double x,double y){double fx=std::floor(x),fy=std::floor(y)
 static Gray render(int w,int h,double ox,double oy,double flash,std::mt19937& rng,double noise){Gray g;g.w=w;g.h=h;g.p.resize(size_t(w)*h);std::normal_distribution<double> nd(0,noise);
     for(int y=0;y<h;y++){for(int x=0;x<w;x++){double v=sample(x+ox+300,y+oy+300)*(1+flash)+nd(rng);if(std::abs(x-w/2)<2&&std::abs(y-h/2)<14)v=250;g.p[size_t(y)*w+x]=(uint8_t)std::clamp(v,0.0,255.0);}}return g;}
 // habit: 0 none, 1 the mouse pad runs out (the pull stops at the same count each magazine), 2 the mouse lifted once mid-spray,
-// 3 the pull fades to 55 % over the second half (tired, not the pad)
+// 3 the pull fades to 55 % over the second half (tired, not the pad), 4 the hand starts pulling 0.25 s before the trigger
 struct Trial {double truth=0,fps,k,share,react,shake,stallMs;int lag,mags,habit=0;bool flash;double estRatio=0,estK=0;bool ok=false;std::string why;std::vector<Burst> each;};
 static void run(Trial& T,std::mt19937& rng){
     const int W=256,H=160;double dt=1/T.fps,t=0,camX=0,camY=0;std::vector<Shift> s;std::vector<Mouse> m;std::vector<double> hx,hy;
@@ -41,12 +41,12 @@ static void run(Trial& T,std::mt19937& rng){
     double padCut=.55+.25*U(rng); // where the pad ends, as a share of the magazine's pull
     for(int mg=0;mg<T.mags;mg++){int len=(int)((1.8+1.2*U(rng))*T.fps),rest=(int)(.8*T.fps);double fireT0=t;walk=0;double handLp=0,pulled=0,padAt=1e18;int liftAt=(int)(len*(.4+.3*U(rng))),liftN=(int)((.08+.04*U(rng))*T.fps);
         if(T.habit==1){double ex=0;for(int i=0;i<(int)(1.8*T.fps);i++){double tt=(i+1)*dt;ex+=(tt>T.react?T.share*climb*std::min(1.0,.4+tt/.6):0)*dt/T.k;}padAt=ex*padCut;}
-        raw.push_back({t+dt*.5,0,0,1});
-        for(int i=0;i<len+rest;i++){t+=dt;bool f=i<len;double gunX=0,gunY=0,tt=t-fireT0;
-            if(f){double ramp=std::min(1.0,.4+tt/.6),kick=std::fmod(tt,fireDt)<dt?1.6:.85;kickSum+=kick;kickN++;gunY=-climb*ramp*kick*dt;walk+=N(rng)*60*dt;gunX=walk*dt;}
+        int preN=T.habit==4?(int)(.25*T.fps):0;raw.push_back({t+dt*.5+preN*dt,0,0,1});
+        for(int i=0;i<len+rest;i++){t+=dt;bool f=i>=preN&&i<len;double gunX=0,gunY=0,tt=t-fireT0-preN*dt;
+            if(f){double ramp=tt<2*fireDt?2.5:std::min(1.0,.4+tt/.6),kick=std::fmod(tt,fireDt)<dt?1.6:.85;kickSum+=kick;kickN++;gunY=-climb*ramp*kick*dt;walk+=N(rng)*60*dt;gunX=walk*dt;}
             else if(i<len+T.fps*.25){gunY=climb*.15*dt*(1-(i-len)/(T.fps*.25));} // the gun settles back a little
             // the hand: after the reaction, pulls share x the climb (low-passed), with shake; counters some sideways walk
-            double want=(f&&tt>T.react)?T.share*climb*std::min(1.0,.4+tt/.6):0;if(T.habit==3&&i>len/2)want*=1-.45*(i-len/2.0)/(len/2.0);handLp+=(want-handLp)*std::min(1.0,dt/.06);
+            double want=(f&&tt>T.react)?T.share*climb*(tt<2*fireDt?2.5:std::min(1.0,.4+tt/.6)):(i<preN?T.share*climb*.4:0);if(T.habit==3&&i>len/2)want*=1-.45*(i-len/2.0)/(len/2.0);handLp+=(want-handLp)*std::min(1.0,dt/.06);
             double py=handLp*dt/T.k+N(rng)*T.shake,px=-.5*walk*dt/T.k+N(rng)*T.shake;if(pulled>=padAt){py=N(rng)*T.shake*.3;}
             carryY+=py;carryX+=px;long my=(long)carryY,mx=(long)carryX;carryY-=my;carryX-=mx;pulled+=my;
             if(T.habit==2&&i>=liftAt&&i<liftAt+liftN){mx=my=0;carryX=carryY=0;}
@@ -60,7 +60,7 @@ static void run(Trial& T,std::mt19937& rng){
 int main(int argc,char** argv){int n=argc>1?atoi(argv[1]):200;unsigned seed=argc>2?(unsigned)atoi(argv[2]):1;std::mt19937 rng(seed);std::uniform_real_distribution<double> U(0,1);
     tex.resize(size_t(TS)*TS);for(int y=0;y<TS;y++)for(int x=0;x<TS;x++)tex[size_t(y)*TS+x]=(float)texv(x,y);
     const double fpss[]={60,100,144,165,240};std::vector<Trial> all;
-    for(int i=0;i<n;i++){Trial T;T.fps=fpss[i%5];T.k=.3+1.2*U(rng);T.share=.6+.7*U(rng);T.react=.08+.27*U(rng);T.shake=.3+1.5*U(rng);T.lag=(int)(U(rng)*4);T.mags=3+(int)(U(rng)*3);T.flash=!getenv("RV_NOFLASH")&&U(rng)<.7;T.habit=getenv("RV_HABITS")?i/5%4:0;
+    for(int i=0;i<n;i++){Trial T;T.fps=fpss[i%5];T.k=.3+1.2*U(rng);T.share=.6+.7*U(rng);T.react=.02+.33*U(rng);T.shake=.3+1.5*U(rng);T.lag=(int)(U(rng)*4);T.mags=3+(int)(U(rng)*3);T.flash=!getenv("RV_NOFLASH")&&U(rng)<.7;T.habit=getenv("RV_HABITS")?i/5%5:0;
         T.stallMs=argc>3?atof(argv[3]):0;all.push_back(T);}
     {std::atomic<int> next{0};std::vector<std::thread> th;unsigned hw=std::max(1u,std::thread::hardware_concurrency());for(unsigned w=0;w<hw;w++)th.emplace_back([&,w]{std::mt19937 r(seed*977+w);int i;while((i=next++)<n)run(all[i],r);});for(auto& x:th)x.join();}
     std::vector<double> er,ek;std::map<std::string,int> why;int ok=0;
@@ -72,12 +72,14 @@ int main(int argc,char** argv){int n=argc>1?atoi(argv[1]):200;unsigned seed=argc
     printf("pixels per count error:     median %.1f%%  p90 %.1f%%\n",100*q(ek,.5),100*q(ek,.9));
     for(double f:fpss){std::vector<double> v;for(auto& T:all)if(T.ok&&T.fps==f)v.push_back(std::fabs(T.estRatio/T.truth-1));printf("  %3.0f fps: median %.1f%%  p90 %.1f%% (n=%zu)\n",f,100*q(v,.5),100*q(v,.9),v.size());}
     {std::vector<double> lo,hi;for(auto& T:all)if(T.ok)(T.react>.2?hi:lo).push_back(std::fabs(T.estRatio/T.truth-1));printf("  reaction <0.2 s: median %.1f%%  >=0.2 s: median %.1f%%\n",100*q(lo,.5),100*q(hi,.5));}
-    if(getenv("RV_HABITS")){const char* nm[]={"none","pad","lift","fade"};
-        for(int h=0;h<4;h++){int n2=0,pad=0,stall=0,lift=0;std::vector<double> jt;for(auto& T:all){if(!T.ok||T.habit!=h)continue;n2++;int sc=0,st=0,lf=0;for(auto& b:T.each){if(b.stallCnt>0)sc++;if(b.stall>.5)st++;lf+=b.lifts;if(b.jitter>=0)jt.push_back(b.jitter);}
+    if(getenv("RV_HABITS")){const char* nm[]={"none","pad","lift","fade","pre"};
+        for(int h=0;h<5;h++){int n2=0,pad=0,stall=0,lift=0;std::vector<double> jt;for(auto& T:all){if(!T.ok||T.habit!=h)continue;n2++;int sc=0,st=0,lf=0;for(auto& b:T.each){if(b.stallCnt>0)sc++;if(b.stall>.5)st++;lf+=b.lifts;if(b.jitter>=0)jt.push_back(b.jitter);}
             if(sc*2>=(int)T.each.size())pad++;if(st*2>=(int)T.each.size())stall++;if(lf>0)lift++;}
          {std::vector<double> lo,mi,hi,er2;for(auto& T:all){if(!T.ok||T.habit!=h)continue;er2.push_back(std::fabs(T.estRatio/T.truth-1));for(auto& b:T.each)if(b.jitter>=0)(T.shake<.7?lo:T.shake<1.1?mi:hi).push_back(b.jitter);}
           printf("  ratio error median %.1f%%  p90 %.1f%%  jitter by shake <.7 %.0f%%  .7-1.1 %.0f%%  >1.1 %.0f%%\n",100*q(er2,.5),100*q(er2,.9),q(lo,.5),q(mi,.5),q(hi,.5));}
          {int c[HabitCount]={0};for(auto& T:all){if(!T.ok||T.habit!=h)continue;for(auto& hb:habits(T.each,-9))c[hb.code]++;}
-          printf("  habits(): PadEnd %d Stop %d Fade %d Lift %d Jitter %d PullSteady %d Smooth %d LateStart %d\n",c[PadEnd],c[Stop],c[Fade],c[Lift],c[Jitter],c[PullSteady],c[Smooth],c[LateStart]);}
+          printf("  habits(): PadEnd %d Stop %d Fade %d Lift %d Jitter %d PullSteady %d Smooth %d LateStart %d PrePull %d FirstClimb %d FirstCaught %d\n",c[PadEnd],c[Stop],c[Fade],c[Lift],c[Jitter],c[PullSteady],c[Smooth],c[LateStart],c[PrePull],c[FirstClimb],c[FirstCaught]);}
+         {std::vector<double> pp,fq,fs;for(auto& T:all){if(!T.ok||T.habit!=h)continue;for(auto& b:T.each){pp.push_back(b.prePull);(T.react<.12?fq:fs).push_back(b.firstCatch);}}
+          printf("  prePull median %.1f%% p90 %.1f%%  firstCatch react<.1 median %.1f%%  react>=.1 median %.1f%% p90 %.1f%%\n",q(pp,.5),q(pp,.9),q(fq,.5),q(fs,.5),q(fs,.1));}
          printf("habit %-4s n=%3d  pad-stop %3d  stalled %3d  lift %3d  jitter median %.0f%%\n",nm[h],n2,pad,stall,lift,q(jt,.5));}}
     return 0;}

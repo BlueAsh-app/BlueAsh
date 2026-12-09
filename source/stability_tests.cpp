@@ -59,6 +59,20 @@ int main(){
     // A non-game program's crash stays out; BlueAsh's own crash is its own kind.
     {assert(build({crash(L"2026-11-06T05:19:45Z",L"notepad.exe",L"C:\\Windows\\notepad.exe",L"x.dll",L"C:\\x.dll")},540).empty());
      auto b=build({crash(L"2026-11-06T05:19:45Z",L"BlueAsh.exe",L"C:\\Users\\a\\BlueAsh.exe",L"BlueAsh.exe",L"C:\\Users\\a\\BlueAsh.exe")},540);assert(b[0].kind==Kind::BlueAshCrash);}
+    // A game's launcher browser / launcher closing with a breakpoint is not a game crash (Arena Breakout, BSG launcher).
+    {assert(build({crash(L"2026-12-09T13:37:58Z",L"tbs_browser.exe",L"C:\\stean\\steamapps\\common\\ABInfinite\\Launcher\\Service\\tbs_browser.exe",L"qbcore.dll",L"C:\\stean\\steamapps\\common\\ABInfinite\\Launcher\\Service\\qbcore.dll")},540).empty());
+     assert(build({crash(L"2026-12-03T02:23:25Z",L"BsgLauncher.exe",L"C:\\Battlestate Games\\BsgLauncher\\BsgLauncher.exe",L"libcef.dll",L"C:\\Battlestate Games\\BsgLauncher\\libcef.dll")},540).empty());
+     assert(build({crash(L"2026-12-09T13:37:58Z",L"UAGame.exe",L"C:\\stean\\steamapps\\common\\ABInfinite\\UAGame\\Binaries\\Win64\\UAGame.exe",L"x.dll",L"C:\\x.dll")},540).size()==1);}
+    // Module kind: a graphics driver file is a medium-weight driver cause; a proxy dxgi.dll in the game folder is a mod.
+    {const wchar_t* exe=L"D:\\SteamLibrary\\steamapps\\common\\G\\G.exe";
+     auto v=build({crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"nvwgf2umx.dll",L"C:\\Windows\\System32\\DriverStore\\nvwgf2umx.dll")},540);assert(std::wstring(v[0].causes[0].title)==L"그래픽 드라이버 문제"&&v[0].causeSure==Level::Medium);
+     auto m=build({crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"dxgi.dll",L"D:\\SteamLibrary\\steamapps\\common\\G\\dxgi.dll")},540);assert(std::wstring(m[0].causes[0].title)==L"오버레이·화면 도구·모드 충돌");
+     auto s=build({crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"dxgi.dll",L"C:\\Windows\\System32\\dxgi.dll")},540);assert(std::wstring(s[0].causes[0].title)==L"게임 자체 오류 또는 게임 파일 손상");
+     bool meant=false;for(auto& x:s[0].causes[0].evidence)meant|=x==L"프로그램이 이상을 발견하고 스스로 강제 종료했습니다";assert(meant);
+     // The same crash twice (days apart) raises the weight; a GPU timeout 1 minute before puts the graphics card first.
+     auto r=build({crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll"),crash(L"2026-11-08T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll")},540);assert(r.size()==2&&r[0].causeSure==Level::Medium);
+     auto g=build({live(L"2026-11-06T05:18:45Z",L"141",L"a.dmp"),crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll")},540);
+     for(auto& c:g)if(c.kind==Kind::GameCrash)assert(std::wstring(c.causes[0].title)==L"그래픽카드 응답 실패"&&c.causeSure==Level::Medium);}
     // Power button held: the user turned it off.
     {auto v=build({kp41(L"2026-11-09T06:53:22Z",true)},540);assert(v[0].userPower);}
     // Two separate restarts stay two incidents; repeats are counted.

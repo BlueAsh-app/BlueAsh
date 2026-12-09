@@ -38,7 +38,7 @@ inline double calibrate(double cmPer360,int dpi,double conv){if(cmPer360<5||cmPe
 // DPI from a straight move of a known length: counts / inches.
 inline double dpiFrom(long counts,double cm){return cm>0?std::abs(counts)/(cm/2.54):0;}
 // The slider giving a multiplier of the current speed.
-inline double sliderFor(double slider,double mult){return slider+50.0*std::log10(mult);}
+inline double sliderFor(double slider,double mult){return std::clamp(slider+50.0*std::log10(mult),1.0,100.0);} // the game's sliders go 1-100: never suggest outside them
 enum Type {High=0,Mid=1,Low=2,Unknown=3};
 // BlueAsh's own split (not a PUBG standard): under 25 cm high, 25..45 middle, over 45 low.
 inline Type typeOf(double cm){return cm<=0?Unknown:cm<25?High:cm<=45?Mid:Low;}

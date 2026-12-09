@@ -44,6 +44,10 @@ namespace ModePulse {
   static string Env(string name,string or){var v=Environment.GetEnvironmentVariable(name);return string.IsNullOrEmpty(v)?or:v;}
   public MapShareClient(string path){file=path;idle.Tick+=delegate{idle.Stop();if(!visible)Disconnect();};Load();}
   public bool InRoom{get{return Room.Length>0;}}public bool Online{get{var s=ws;return s!=null&&s.State==WebSocketState.Open;}}
+  // Members whose drawings this PC does not show (the eye in the team list). Local only: nothing is sent, others still see them.
+  public readonly HashSet<string> Muted=new HashSet<string>();
+  public bool IsHidden(string member){return member!=Member&&Muted.Contains(member);}
+  public void ToggleHidden(string member){if(member==Member)return;if(!Muted.Remove(member))Muted.Add(member);Save();Fire();}
   void Fire(){var h=Changed;if(h!=null)h(this,EventArgs.Empty);}
   // ---- saved room ----
   static string S(IDictionary d,string k){return d!=null&&d.Contains(k)&&d[k]!=null?Convert.ToString(d[k]):"";}
@@ -52,8 +56,8 @@ namespace ModePulse {
   static string Protect(string s){if(string.IsNullOrEmpty(s))return "";var blob=System.Security.Cryptography.ProtectedData.Protect(Encoding.Unicode.GetBytes(s),null,System.Security.Cryptography.DataProtectionScope.CurrentUser);var b=new StringBuilder(blob.Length*2);foreach(var x in blob)b.Append(x.ToString("x2"));return b.ToString();}
   static string Unprotect(string s){if(string.IsNullOrEmpty(s))return "";try{var blob=new byte[s.Length/2];for(int i=0;i<blob.Length;i++)blob[i]=Convert.ToByte(s.Substring(i*2,2),16);return Encoding.Unicode.GetString(System.Security.Cryptography.ProtectedData.Unprotect(blob,null,System.Security.Cryptography.DataProtectionScope.CurrentUser));}catch{return "";}}
   void Load(){try{if(!File.Exists(file))return;var d=Js.Deserialize<Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));TipsDone=S(d,"tips")=="1";SharePos=S(d,"pos")=="1";Name=S(d,"name");Color=Math.Max(0,Math.Min(ShareColors.All.Length-1,I(d,"color")));
-    string room=S(d,"room"),member=S(d,"member"),secret=Unprotect(S(d,"secret"));if(room.Length==22&&member.Length==12&&secret.Length==32){Room=room;Member=member;Secret=secret;}}catch{}}
-  void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(file));var d=new Dictionary<string,object>{{"name",Name},{"color",Color},{"room",Room},{"member",Member},{"secret",Protect(Secret)},{"tips",TipsDone?"1":"0"},{"pos",SharePos?"1":"0"}};
+    string room=S(d,"room"),member=S(d,"member"),secret=Unprotect(S(d,"secret"));if(room.Length==22&&member.Length==12&&secret.Length==32){Room=room;Member=member;Secret=secret;foreach(var x in S(d,"hidden").Split(','))if(x.Length==12)Muted.Add(x);}}catch{}}
+  void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(file));var d=new Dictionary<string,object>{{"name",Name},{"color",Color},{"room",Room},{"member",Member},{"secret",Protect(Secret)},{"tips",TipsDone?"1":"0"},{"pos",SharePos?"1":"0"},{"hidden",string.Join(",",Muted)}};
     var tmp=file+".tmp";File.WriteAllText(tmp,Js.Serialize(d),new UTF8Encoding(false));if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);}catch{}}
   // ---- room actions (HTTP) ----
   class ShareError:Exception{public readonly string Code;public ShareError(string c):base(c){Code=c;}}
@@ -70,11 +74,11 @@ namespace ModePulse {
   public static string NormCode(string c){var s=new string((c??"").ToUpperInvariant().Where(ch=>(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')).ToArray());return s.Length>6?s.Substring(0,6):s;}
   public Task Join(string code){return Run(async()=>{var c=NormCode(code);if(c.Length!=6)throw new ShareError("code");
    var d=await Post("/map/join",new Dictionary<string,object>{{"code",c},{"name",Name},{"color",Color}});if(InRoom&&Online)await SendNow("{\"t\":\"leave\"}");Enter(d);});}
-  void Enter(Dictionary<string,object> d){Disconnect();Room=S(d,"room");Member=S(d,"member");Secret=S(d,"secret");Color=I(d,"color");Code="";Strokes.Clear();Members.Clear();outq.Clear();unsent.Clear();
+  void Enter(Dictionary<string,object> d){Disconnect();Room=S(d,"room");Member=S(d,"member");Secret=S(d,"secret");Color=I(d,"color");Code="";Muted.Clear();Strokes.Clear();Members.Clear();outq.Clear();unsent.Clear();
    ReadMembers(L(d,"members"));Save();if(visible)Open(map);}
   // Leaving tells the room (only while connected: the map is open whenever this is pressed); the drawings stay for the others.
   public Task Leave(){return Run(async()=>{if(Online)try{await SendNow("{\"t\":\"leave\"}");}catch{}Forget("");});}
-  void Forget(string why){Disconnect();Room=Member=Secret=Code="";Members.Clear();Strokes.Clear();outq.Clear();unsent.Clear();Error=why;Save();Fire();}
+  void Forget(string why){Disconnect();Room=Member=Secret=Code="";Muted.Clear();Members.Clear();Strokes.Clear();outq.Clear();unsent.Clear();Error=why;Save();Fire();}
   // ---- connection: open while the map window is shown, and a minute after ----
   public void Open(string mapId){visible=true;idle.Stop();SetMap(mapId);if(!InRoom||Server.Length==0)return;wanted=true;if(running!=gen)Loop();}
   public void Hidden(){visible=false;idle.Stop();idle.Start();}
@@ -175,7 +179,7 @@ namespace ModePulse {
   public void FinishTips(){if(TipsDone)return;TipsDone=true;Save();}
   public void SetName(string n){n=(n??"").Trim();if(n.Length>16)n=n.Substring(0,16);if(n==Name)return;Name=n;foreach(var m in Members)if(m.Id==Member&&n.Length>0)m.Name=n;Save();if(Online&&n.Length>0)SendProfile();else if(InRoom)profileDirty=true;Fire();}
   // The friend who drew last within the last 20 seconds (preferring one on another map), for the banner.
-  public ShareMember Drawer(string here){ShareMember who=null;var now=DateTime.UtcNow;foreach(var m in Members){if(m.Id==Member||m.DrawMap.Length==0||now-m.DrawAt>=DrawingFor)continue;
+  public ShareMember Drawer(string here){ShareMember who=null;var now=DateTime.UtcNow;foreach(var m in Members){if(m.Id==Member||Muted.Contains(m.Id)||m.DrawMap.Length==0||now-m.DrawAt>=DrawingFor)continue;
     bool away=m.DrawMap!=here;if(who==null||(away&&who.DrawMap==here)||(away==(who.DrawMap!=here)&&m.DrawAt>who.DrawAt))who=m;}return who;}
   public static string ErrorText(string code){switch(code){
    case "":return "";case "network":return I18n.Text("서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");case "code":return I18n.Text("코드가 틀렸거나 만료됐습니다. 친구에게 새 코드를 받아 주세요.");
@@ -195,7 +199,7 @@ namespace ModePulse {
   PointF[] ScreenOf(int[] p){var o=Origin;float s=Scale,w=MapImage.Width*s/10000f,h=MapImage.Height*s/10000f;var r=new PointF[p.Length/2];for(int i=0;i<r.Length;i++)r[i]=new PointF(o.X+p[2*i]*w,o.Y+p[2*i+1]*h);return r;}
   float InkWidth(int w){return (2.4f+1.2f*w)*SK;}
   void PaintSketch(Graphics g){if(Share==null||MapImage==null||ShareMapId.Length==0)return;
-   foreach(var s in Share.Strokes)if(s.Map==ShareMapId&&!erased.Contains(s.Id)){var c=Share.ColorOf(s);var pts=ScreenOf(s.P);if(s.Kind=="zone"||s.Kind=="star")DrawMark(g,pts,s.Kind,c,InkWidth(s.Width),s.Id==eraseHot);else DrawInk(g,pts,s.Kind,c,InkWidth(s.Width),s.Id==eraseHot);}
+   foreach(var s in Share.Strokes)if(s.Map==ShareMapId&&!erased.Contains(s.Id)&&!Share.IsHidden(s.By)){var c=Share.ColorOf(s);var pts=ScreenOf(s.P);if(s.Kind=="zone"||s.Kind=="star")DrawMark(g,pts,s.Kind,c,InkWidth(s.Width),s.Id==eraseHot);else DrawInk(g,pts,s.Kind,c,InkWidth(s.Width),s.Id==eraseHot);}
    if(ink!=null&&ink.Count>0){var o=Origin;float sc=Scale;var pts=ink.Select(q=>new PointF(o.X+q.X*MapImage.Width*sc,o.Y+q.Y*MapImage.Height*sc)).ToArray();DrawInk(g,pts,ActiveTool=="arrow"?"arrow":"pen",ShareColors.Of(Share.Color),InkWidth(2),false);}}
   Font markFont;
   // A zone or star: the loop as drawn, a light fill, and a hand-drawn-looking sign over it (a thick "!" for danger) with a short label.
@@ -273,9 +277,9 @@ namespace ModePulse {
     // keep clear of the team list when it sits above the map too
     if(!rosterRect.IsEmpty&&rosterRect.Bottom>y&&rosterRect.Top<y+s.Height&&x+s.Width>rosterRect.X-Gap)x=ClampX(rosterRect.X-Gap-s.Width,s.Width);return new Point(x,y);}
    int bottom=BarRect.IsEmpty||BarBelowMap?Height:BarRect.Top;return new Point(Math.Max(0,(Width-s.Width)/2),bottom-s.Height-(int)(20*SK));}
-  public bool RosterHidden;public event EventHandler RosterClicked;Rectangle rosterRect;Font rosterBold,rosterSmall;
+  public bool RosterHidden;public event EventHandler RosterClicked;Rectangle rosterRect;readonly List<KeyValuePair<Rectangle,string>> eyes=new List<KeyValuePair<Rectangle,string>>();string eyeHot="";Font rosterBold,rosterSmall;
   // Top right while in a room: one row per member (colour dot, nickname, where they are); a friend who just joined glows in their colour.
-  void DrawRoster(Graphics g){rosterRect=Rectangle.Empty;if(Share==null||!Share.InRoom||RosterHidden||Share.Members.Count==0)return;float k=SK;
+  void DrawRoster(Graphics g){rosterRect=Rectangle.Empty;eyes.Clear();if(Share==null||!Share.InRoom||RosterHidden||Share.Members.Count==0)return;float k=SK;
    if(rosterBold==null){rosterBold=BlueAshUi.UiFont.New(I18n.FontName,9.5f,FontStyle.Bold);rosterSmall=BlueAshUi.UiFont.New(I18n.FontName,8.5f);}
    var now=DateTime.UtcNow;var rows=Share.Members.OrderBy(m=>m.Id==Share.Member?0:m.Online?1:2).ToList();int online=rows.Count(m=>m.Online||m.Id==Share.Member);
    string head=I18n.Format("팀원 {0} / {1}",online,rows.Count);int pad=(int)(10*k),rowH=(int)(36*k),headH=(int)(32*k),w=(int)(252*k);
@@ -289,11 +293,23 @@ namespace ModePulse {
     string state;Color sc=Theme.Muted;if(fresh){state=I18n.Text("방금 참가");sc=c;}else if(me)state="";else if(!m.Online)state=I18n.Text("오프라인");
     else if(m.DrawMap.Length>0&&now-m.DrawAt<MapShareClient.DrawingFor){state=I18n.Text("그리는 중");sc=Theme.AccentText;}
     else if(m.Map==ShareMapId)state=I18n.Text("같은 지도");else state=ShareMapName!=null&&m.Map.Length>0?ShareMapName(m.Map):"";
-    int sw=TextRenderer.MeasureText(g,state,rosterSmall).Width;var sr=new Rectangle(row.Right-sw-(int)(8*k),row.Y,sw+(int)(4*k),row.Height);
+    bool off=!me&&Share.IsHidden(m.Id);int eyeW=me?0:(int)(26*k);if(off){state=I18n.Text("그림 숨김");sc=Theme.Muted;}
+    if(!me){var er=new Rectangle(row.Right-eyeW,row.Y+(row.Height-(int)(22*k))/2,(int)(22*k),(int)(22*k));DrawEye(g,er,!off,m.Id==eyeHot);eyes.Add(new KeyValuePair<Rectangle,string>(er,m.Id));}
+    int sw=TextRenderer.MeasureText(g,state,rosterSmall).Width;var sr=new Rectangle(row.Right-eyeW-sw-(int)(8*k),row.Y,sw+(int)(4*k),row.Height);
     TextRenderer.DrawText(g,state,rosterSmall,sr,sc,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
-    var name=MapShareClient.Shown(m,me);TextRenderer.DrawText(g,name,rosterBold,new Rectangle((int)(row.X+28*k),row.Y,Math.Max(10,sr.X-(int)(row.X+34*k)),row.Height),on?c:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+    var name=MapShareClient.Shown(m,me);TextRenderer.DrawText(g,name,rosterBold,new Rectangle((int)(row.X+28*k),row.Y,Math.Max(10,sr.X-(int)(row.X+34*k)),row.Height),on&&!off?c:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
     y+=rowH;}
    rosterRect=box;}
+  // Open eye = their drawings show; closed eye (lid and lashes) = hidden on this PC.
+  void DrawEye(Graphics g,Rectangle r,bool open,bool hot){float k=SK;var old=g.SmoothingMode;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+   if(hot)using(var b=new SolidBrush(Color.FromArgb(40,255,255,255)))g.FillEllipse(b,r);
+   var col=hot?Theme.Ink:open?Color.FromArgb(200,214,226,255):Color.FromArgb(150,Theme.Muted);float cx=r.X+r.Width/2f,cy=r.Y+r.Height/2f,w=r.Width*0.62f,h=r.Height*0.36f;
+   using(var p=new Pen(col,1.6f*k){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round}){
+    if(open){using(var path=new System.Drawing.Drawing2D.GraphicsPath()){path.AddBezier(cx-w/2,cy,cx-w/4,cy-h,cx+w/4,cy-h,cx+w/2,cy);path.AddBezier(cx+w/2,cy,cx+w/4,cy+h,cx-w/4,cy+h,cx-w/2,cy);g.DrawPath(p,path);}
+     float d=h*0.95f;using(var b=new SolidBrush(col))g.FillEllipse(b,cx-d/2,cy-d/2,d,d);}
+    else{float y0=cy-h*0.15f;g.DrawBezier(p,cx-w/2,y0,cx-w/4,y0+h*0.9f,cx+w/4,y0+h*0.9f,cx+w/2,y0);
+     for(int i=-1;i<=1;i++){float t=0.5f+i*0.28f,x=cx-w/2+w*t,yy=y0+h*0.68f*(1-(float)Math.Pow(2*t-1,2))+h*0.1f;g.DrawLine(p,x,yy,x+i*w*0.08f,yy+h*0.5f);}}}
+   g.SmoothingMode=old;}
   public bool RosterStale(){if(Share==null||!Share.InRoom)return false;var now=DateTime.UtcNow;return Share.Members.Any(m=>m.JoinedAt>DateTime.MinValue&&now-m.JoinedAt<MapShareClient.JustJoined+TimeSpan.FromSeconds(1.2));}
   void DrawShareBanner(Graphics g){CheckMapRect();DrawFriends(g);DrawRoster(g);DrawMidRing(g);bannerRect=bannerBtn=Rectangle.Empty;bannerMap="";if(Share==null||!Share.InRoom)return;var who=Share.Drawer(ShareMapId);if(who==null)return;
    float k=SK;bool here=who.DrawMap==ShareMapId;var mapName=ShareMapName!=null?ShareMapName(who.DrawMap):who.DrawMap;
@@ -329,6 +345,7 @@ namespace ModePulse {
   bool ShareDown(MouseEventArgs e){
    if(e.Button==MouseButtons.Left&&fsBox.Contains(e.Location)){if(fsBtn.Contains(e.Location)){FullscreenAuto=true;var h=FullscreenFix;if(h!=null)h(this,EventArgs.Empty);Invalidate();}return true;}
    if(e.Button==MouseButtons.Left&&bannerMap.Length>0&&bannerRect.Contains(e.Location)){var h=ShareBannerClicked;if(h!=null)h(this,new KeyLocationEventArgs("",bannerMap));return true;}
+   if(e.Button==MouseButtons.Left)foreach(var ey in eyes)if(ey.Key.Contains(e.Location)){Share.ToggleHidden(ey.Value);Invalidate();return true;}
    if(e.Button==MouseButtons.Left&&rosterRect.Contains(e.Location)){var h=RosterClicked;if(h!=null)h(this,EventArgs.Empty);return true;}
    if(Share==null||MapImage==null||EditMode||ShareMapId.Length==0)return false;
    if(e.Button==MouseButtons.Middle){CancelInk();MidDown(e.Location);return true;}
@@ -338,7 +355,8 @@ namespace ModePulse {
   bool ShareMove(MouseEventArgs e){
    if(!drag&&ink==null&&!erasing&&fsBox.Contains(e.Location)){Cursor=fsBtn.Contains(e.Location)?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&bannerRect.Contains(e.Location)){Cursor=bannerMap.Length>0?Cursors.Hand:Cursors.Default;return true;}
-   if(!drag&&ink==null&&!erasing&&rosterRect.Contains(e.Location)){Cursor=Cursors.Hand;return true;}
+   if(!drag&&ink==null&&!erasing&&rosterRect.Contains(e.Location)){Cursor=Cursors.Hand;var hot="";foreach(var ey in eyes)if(ey.Key.Contains(e.Location))hot=ey.Value;if(hot!=eyeHot){eyeHot=hot;Invalidate(rosterRect);}return true;}
+   if(eyeHot.Length>0){eyeHot="";Invalidate(rosterRect);}
    if(Share==null||MapImage==null)return false;
    if(erasing){EraseAt(e.Location);return true;}
    if(ink!=null){float dx=e.X-inkLast.X,dy=e.Y-inkLast.Y;if(dx*dx+dy*dy>=9*SK*SK&&ink.Count<800){var n=Norm(e.Location);ink.Add(new PointF(Math.Max(0,Math.Min(1,n.X)),Math.Max(0,Math.Min(1,n.Y))));inkLast=e.Location;Invalidate();}return true;}

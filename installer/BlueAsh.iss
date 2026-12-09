@@ -170,6 +170,8 @@ Name: "{autodesktop}\BlueAsh"; Filename: "{app}\BlueAsh.exe"; Tasks: desktopicon
 [Registry]
 ; First install: BlueAsh starts in the language picked for setup (an existing choice is kept).
 Root: HKCU; Subkey: "Software\ModeSwitch"; ValueType: string; ValueName: "Language"; ValueData: "{code:UiLanguage}"; Flags: createvalueifdoesntexist
+; Where the download came from (site link ?from= or the page it was reached from): BlueAsh reports it once, anonymously.
+Root: HKCU; Subkey: "Software\ModeSwitch"; ValueType: string; ValueName: "InstallSource"; ValueData: "{code:SiteSource}"; Flags: createvalueifdoesntexist; Check: HasSiteSource
 ; Same value name BlueAsh itself uses for 설정 > Windows 시작 시 자동 실행.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BlueAsh"; ValueData: """{app}\BlueAsh.exe"" --tray"; Tasks: autostart
 
@@ -208,6 +210,21 @@ begin
   else if (n = 'ko') or (n = 'en') or (n = 'ja') or (n = 'ru') or (n = 'es') or (n = 'de') or (n = 'fr') or (n = 'it') or (n = 'pl') or (n = 'tr') then Result := n;
 end;
 // BlueAsh language code: the download site's choice first, else the setup language (Inno names cannot contain "-").
+// "...-from_<tag>-<lang>.exe" (blueash.app download): the tag, letters and digits only, or empty.
+function SiteSource(Param: String): String;
+var n: String; i: Integer;
+begin
+  Result := '';
+  n := Lowercase(ExtractFileName(ExpandConstant('{srcexe}')));
+  i := Pos('-from_', n); if i = 0 then exit;
+  n := Copy(n, i + 6, Length(n));
+  i := 1; while (i <= Length(n)) and (((n[i] >= 'a') and (n[i] <= 'z')) or ((n[i] >= '0') and (n[i] <= '9'))) do i := i + 1;
+  if (i > 1) and (i <= 21) then Result := Copy(n, 1, i - 1);
+end;
+function HasSiteSource(): Boolean;
+begin
+  Result := SiteSource('') <> '';
+end;
 function UiLanguage(Param: String): String;
 begin
   Result := SiteLanguage();

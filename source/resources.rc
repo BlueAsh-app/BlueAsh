@@ -19,6 +19,7 @@
 466 RCDATA "assets/attachment-user-20261116/muzzle-brake.png"
 467 RCDATA "assets/attachment-user-20261116/muzzle-flash.png"
 470 RCDATA "pubg_weapons.tsv"
+471 RCDATA "pubg_scopes.tsv"
 1 RT_MANIFEST "app.manifest"
 1 VERSIONINFO
 FILEVERSION 2,34,1,0

@@ -11,7 +11,9 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 namespace ModeSwitchPrice {
  // PriceMax is set only on a merged entry (several items sharing one display name) whose prices differ.
- public class Item { public string Id{get;set;} public string Name{get;set;} public bool Banned{get;set;} public double? Price{get;set;} public double? PriceMax{get;set;} public double? Offers{get;set;} public string Updated{get;set;} public string Mode{get;set;} public string Category{get;set;} public string Ids{get;set;} public bool Grid{get;set;} public double? TraderPrice{get;set;} public string TraderId{get;set;} }
+ public class Item { public string Id{get;set;} public string Name{get;set;} public bool Banned{get;set;} public double? Price{get;set;} public double? PriceMax{get;set;} public double? Offers{get;set;} public string Updated{get;set;} public string Mode{get;set;} public string Category{get;set;} public string Ids{get;set;} public bool Grid{get;set;} public double? TraderPrice{get;set;} public string TraderId{get;set;}
+  // Flea base value (fee), grid size, stack size, rounds of ammo, and trader offers "trader|level|unlock quest;..." (empty quest = no quest).
+  public double Base{get;set;} public int Slots{get;set;} public int Stack{get;set;} public bool Ammo{get;set;} public string Buy{get;set;} }
  // Per-mode price table. Lookups never wait for the network: a disk cache is served
  // immediately and refreshed on a below-normal background thread.
  public class Catalog {
@@ -36,6 +38,12 @@ namespace ModeSwitchPrice {
   string TraderPath{get{return Path.Combine(Path.GetDirectoryName(cachePath),"trader-names."+Language.ApiLocale+".json");}}
   public string TraderName(string id){var n=traderNames;string name;if(n==null&&File.Exists(TraderPath))try{traderNames=n=new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(File.ReadAllText(TraderPath,Encoding.UTF8));}catch{}
    return n!=null&&id!=null&&n.TryGetValue(id,out name)?name:"";}
+  // Item by tarkov.dev id (merged entries answer for each of their ids); the index is rebuilt when the table is replaced.
+  volatile Dictionary<string,Item> byId;object byIdOf;
+  public Item ById(string id){var s=snap;if(s==null||string.IsNullOrEmpty(id))return null;var m=byId;
+   if(m==null||!ReferenceEquals(byIdOf,s)){m=new Dictionary<string,Item>();foreach(var r in s.Rows){m[r.Id]=r;if(!string.IsNullOrEmpty(r.Ids))foreach(var x in r.Ids.Split(','))m[x]=r;}byId=m;byIdOf=s;}
+   Item it;return m.TryGetValue(id,out it)?it:null;}
+  public string NameOf(string id){var names=displayNames;string n;if(names!=null&&id!=null&&names.TryGetValue(id,out n))return n;var it=ById(id);return it==null?"":it.Name;}
   public string DisplayName(Item item){if(item==null)return "";var names=displayNames;string name;return names!=null&&names.TryGetValue(item.Id,out name)?name:item.Name;}
   public void LoadDisplayNames(IList<Item> rows){var names=new Dictionary<string,string>();foreach(var r in rows)names[r.Id]=r.Name;displayNames=names;}
 
@@ -54,8 +62,9 @@ namespace ModeSwitchPrice {
     var key=v.Contains("name")?Convert.ToString(v["name"]):null;var name=key!=null&&names.Contains(key)?Convert.ToString(names[key]):null;
     if(string.IsNullOrEmpty(name)&&key!=null&&!hexName.IsMatch(key))name=key;if(string.IsNullOrEmpty(name))continue;
     var types=v.Contains("types")?v["types"] as IEnumerable:null;if(types==null)continue;
-    bool banned=false;foreach(var t in types)if("noFlea".Equals(t))banned=true;string tid;
-    result.Add(new Item{Id=id,Name=name,Banned=banned,Price=Number(v,"lastLowPrice"),Offers=Number(v,"lastOfferCount"),Updated=v.Contains("updated")?Convert.ToString(v["updated"]):"",Mode=mode,Category=Leaf(v,handbook),Grid=v.Contains("hasGrid")&&true.Equals(v["hasGrid"]),TraderPrice=BestTrader(v,out tid),TraderId=tid});
+    bool banned=false,ammo=false,grenade=false;foreach(var t in types){if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;}ammo&=!grenade;string tid;
+    result.Add(new Item{Id=id,Name=name,Banned=banned,Price=Number(v,"lastLowPrice"),Offers=Number(v,"lastOfferCount"),Updated=v.Contains("updated")?Convert.ToString(v["updated"]):"",Mode=mode,Category=Leaf(v,handbook),Grid=v.Contains("hasGrid")&&true.Equals(v["hasGrid"]),TraderPrice=BestTrader(v,out tid),TraderId=tid,
+     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v)});
    }
    if(result.Count<1)throw new Exception(Language.T("API에서 유효한 아이템을 읽지 못함"));
    return result;
@@ -63,6 +72,8 @@ namespace ModeSwitchPrice {
   // The trader paying the most for the item (tarkov.dev sellToTrader, in roubles): shown when the flea market has no number.
   static double? BestTrader(IDictionary v,out string id){id="";double? best=null;var list=v.Contains("sellToTrader")?v["sellToTrader"] as IEnumerable:null;if(list==null)return null;
    foreach(var o in list){var t=o as IDictionary;if(t==null||!t.Contains("priceRUB")||t["priceRUB"]==null)continue;double p=Convert.ToDouble(t["priceRUB"],System.Globalization.CultureInfo.InvariantCulture);if(p>0&&(best==null||p>best)){best=p;id=Convert.ToString(t["trader"]);}}return best;}
+  static string Offers(IDictionary v){var list=v.Contains("buyFromTrader")?v["buyFromTrader"] as IEnumerable:null;if(list==null)return "";var sb=new StringBuilder();
+   foreach(var o in list){var t=o as IDictionary;if(t==null)continue;if(sb.Length>0)sb.Append(";");sb.Append(Convert.ToString(t["trader"])).Append("|").Append(Convert.ToString(t["minTraderLevel"])).Append("|").Append(t["taskUnlock"]==null?"":Convert.ToString(t["taskUnlock"]));}return sb.ToString();}
   static string Leaf(IDictionary v,IDictionary handbook){
    var list=v.Contains("handbookCategories")?v["handbookCategories"] as IList:null;if(list==null||list.Count==0||handbook==null)return "";
    var c=handbook[Convert.ToString(list[0])] as IDictionary;return c==null?"":CategoryKey(Convert.ToString(c["normalizedName"]));
@@ -84,7 +95,7 @@ namespace ModeSwitchPrice {
     if(live){if(min==null||r.Price<min)min=r.Price;if(max==null||r.Price>max)max=r.Price;}
    }
    return new Item{Id=same[0].Id,Name=same[0].Name,Banned=banned,Price=min,PriceMax=max.HasValue&&min.HasValue&&max.Value>min.Value*1.15?max:null,
-    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId};
+    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy};
   }
   static Snapshot Build(IList<Item> rows,DateTime time){
    var groups=new Dictionary<string,List<Item>>();
@@ -158,18 +169,19 @@ namespace ModeSwitchPrice {
    try{
     if(OwnDisplay&&File.Exists(displayPath))try{displayNames=new JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Deserialize<Dictionary<string,string>>(File.ReadAllText(displayPath,Encoding.UTF8));}catch{}
     if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);
-    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4")||head[1]!=Mode)return false;
+    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5")||head[1]!=Mode)return false;
     var rows=new List<Item>();
-    for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');if(f.Length<7)continue;rows.Add(new Item{Id=f[0],Name=f[1],Banned=f[2]=="1",Price=Opt(f[3]),Offers=Opt(f[4]),Updated=f[5],Mode=Mode,Category=f[6],Grid=f.Length>7&&f[7]=="1",TraderPrice=f.Length>8?Opt(f[8]):null,TraderId=f.Length>9?f[9]:""});}
-    if(rows.Count<1)return false;Load(rows,head[0]!="v4"?DateTime.MinValue:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
+    for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');if(f.Length<7)continue;rows.Add(new Item{Id=f[0],Name=f[1],Banned=f[2]=="1",Price=Opt(f[3]),Offers=Opt(f[4]),Updated=f[5],Mode=Mode,Category=f[6],Grid=f.Length>7&&f[7]=="1",TraderPrice=f.Length>8?Opt(f[8]):null,TraderId=f.Length>9?f[9]:"",
+     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:""});}
+    if(rows.Count<1)return false;Load(rows,head[0]!="v5"?DateTime.MinValue:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
    }catch{return false;}
   }
   static double? Opt(string s){double d;return double.TryParse(s,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out d)?d:(double?)null;}
   static string Cell(string s){return (s??"").Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');}
   static string Num(double? d){return d.HasValue?d.Value.ToString("R",System.Globalization.CultureInfo.InvariantCulture):"";}
   void SaveCache(IList<Item> rows,DateTime time){
-   var sb=new StringBuilder();sb.Append("v4\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
-   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\n');
+   var sb=new StringBuilder();sb.Append("v5\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\n');
    var temp=cachePath+".tmp";File.WriteAllText(temp,sb.ToString(),new UTF8Encoding(false));if(File.Exists(cachePath))File.Replace(temp,cachePath,null);else File.Move(temp,cachePath);
   }
 
@@ -197,7 +209,12 @@ namespace ModeSwitchPrice {
  // quest needs), with Korean quest and trader names. "Any of 50 medical items" objectives are skipped: they
  // would tag half the stash. Cached per mode, refreshed in the background every 6 h like prices.
  public class TaskIndex {
-  public readonly string Mode;readonly string cachePath;volatile Dictionary<string,List<string>> byItem;Task refresh;DateTime loaded=DateTime.MinValue,retryAt=DateTime.MinValue;
+  public readonly string Mode;readonly string cachePath;volatile Dictionary<string,List<string>> byItem;volatile Dictionary<string,string> names=new Dictionary<string,string>();
+  // Quest name in the UI language (the ammo line names the quest that unlocks a trader offer).
+  public string Name(string id){string n;return id!=null&&names.TryGetValue(id,out n)?n:"";}
+  public static Dictionary<string,string> Names(string tasksJson,string tasksKoJson){var json=new JavaScriptSerializer();json.MaxJsonLength=int.MaxValue;json.RecursionLimit=100;var r=new Dictionary<string,string>();
+   var data=(json.DeserializeObject(tasksJson) as IDictionary)["data"] as IDictionary;var tasks=data==null?null:data["tasks"] as IDictionary;var ko=(json.DeserializeObject(tasksKoJson) as IDictionary)["data"] as IDictionary;if(tasks==null||ko==null)return r;
+   foreach(DictionaryEntry e in tasks){var t=e.Value as IDictionary;if(t==null)continue;string key=Str(t["name"]);if(ko.Contains(key))r[Str(t["id"])]=Str(ko[key]);}return r;}Task refresh;DateTime loaded=DateTime.MinValue,retryAt=DateTime.MinValue;
   public string Error{get;private set;}
   public TaskIndex(string mode,string cacheDir){Mode=mode;cachePath=Path.Combine(cacheDir,"tasks-"+mode+(Language.Code=="ko"?"":"."+Language.ApiLocale)+".tsv");}
   public bool Ready{get{return byItem!=null;}}
@@ -330,19 +347,21 @@ namespace ModeSwitchPrice {
   }
   public bool LoadCache(){
    // t4 rows: q \t item \t quest id \x1f quest line | h \t item \t station \t name \t level \t count \t fir | s \t station \t name \t max level
-   try{if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);if(lines.Length<1)return false;var head=lines[0].Split('\t');if(head.Length!=3||head[0]!="t4"||head[1]!=Mode)return false;
-    var q=new Dictionary<string,List<string>>();var h=new HideoutData();
+   try{if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);if(lines.Length<1)return false;var head=lines[0].Split('\t');if(head.Length!=3||head[0]!="t5"||head[1]!=Mode)return false;
+    var q=new Dictionary<string,List<string>>();var h=new HideoutData();var nm=new Dictionary<string,string>();
     for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');
      if(f[0]=="q"&&f.Length==3){List<string> l;if(!q.TryGetValue(f[1],out l))q[f[1]]=l=new List<string>();l.Add(f[2]);}
      else if(f[0]=="h"&&f.Length==7){List<HideNeed> l;if(!h.Needs.TryGetValue(f[1],out l))h.Needs[f[1]]=l=new List<HideNeed>();l.Add(new HideNeed{Station=f[2],Name=f[3],Level=int.Parse(f[4]),Count=int.Parse(f[5]),Fir=f[6]=="1"});}
-     else if(f[0]=="s"&&f.Length==4)h.Stations.Add(new Station{Id=f[1],Name=f[2],MaxLevel=int.Parse(f[3])});}
-    byItem=q;hideout=h;loaded=new DateTime(long.Parse(head[2]),DateTimeKind.Utc);return true;}catch{return false;}
+     else if(f[0]=="s"&&f.Length==4)h.Stations.Add(new Station{Id=f[1],Name=f[2],MaxLevel=int.Parse(f[3])});
+     else if(f[0]=="n"&&f.Length==3)nm[f[1]]=f[2];}
+    byItem=q;hideout=h;names=nm;loaded=new DateTime(long.Parse(head[2]),DateTimeKind.Utc);return true;}catch{return false;}
   }
-  void SaveCache(Dictionary<string,List<string>> quests,HideoutData hide,DateTime time){
+  void SaveCache(Dictionary<string,List<string>> quests,HideoutData hide,Dictionary<string,string> questNames,DateTime time){
    Func<string,string> c=s=>(s??"").Replace('\t',' ').Replace('\n',' ');
-   var sb=new StringBuilder();sb.Append("t4\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   var sb=new StringBuilder();sb.Append("t5\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
    foreach(var p in quests)foreach(var s in p.Value)sb.Append("q\t").Append(p.Key).Append('\t').Append(c(s)).Append('\n');
    foreach(var p in hide.Needs)foreach(var n in p.Value)sb.Append("h\t").Append(p.Key).Append('\t').Append(n.Station).Append('\t').Append(c(n.Name)).Append('\t').Append(n.Level).Append('\t').Append(n.Count).Append('\t').Append(n.Fir?"1":"0").Append('\n');
+   foreach(var p in questNames)sb.Append("n\t").Append(p.Key).Append('\t').Append(c(p.Value)).Append('\n');
    foreach(var s in hide.Stations)sb.Append("s\t").Append(s.Id).Append('\t').Append(c(s.Name)).Append('\t').Append(s.MaxLevel).Append('\n');
    var temp=cachePath+".tmp";File.WriteAllText(temp,sb.ToString(),new UTF8Encoding(false));if(File.Exists(cachePath))File.Replace(temp,cachePath,null);else File.Move(temp,cachePath);
   }
@@ -352,10 +371,49 @@ namespace ModeSwitchPrice {
     var thread=Thread.CurrentThread;var priority=thread.Priority;thread.Priority=ThreadPriority.BelowNormal;
     try{
      var root="https://json.tarkov.dev/"+Mode+"/";var http=Catalog.Http;
-     var m=Build(http.GetStringAsync(root+"tasks").Result,http.GetStringAsync(root+"tasks_"+Language.ApiLocale).Result,http.GetStringAsync(root+"traders").Result,http.GetStringAsync(root+"traders_"+Language.ApiLocale).Result);
+     var tj=http.GetStringAsync(root+"tasks").Result;var tl=http.GetStringAsync(root+"tasks_"+Language.ApiLocale).Result;var nm=Names(tj,tl);
+     var m=Build(tj,tl,http.GetStringAsync(root+"traders").Result,http.GetStringAsync(root+"traders_"+Language.ApiLocale).Result);
      var hide=BuildHideout(http.GetStringAsync(root+"hideout").Result,http.GetStringAsync(root+"hideout_"+Language.ApiLocale).Result);
-     var time=DateTime.UtcNow;byItem=m;hideout=hide;loaded=time;Error=null;try{SaveCache(m,hide,time);}catch{}
+     var time=DateTime.UtcNow;byItem=m;hideout=hide;names=nm;loaded=time;Error=null;try{SaveCache(m,hide,nm,time);}catch{}
     }catch(Exception e){var inner=e is AggregateException&&e.InnerException!=null?e.InnerException:e;Error=Language.T("퀘스트 데이터 갱신 실패 · {0}",Language.Error(inner));retryAt=DateTime.UtcNow.AddMinutes(5);}
+    finally{thread.Priority=priority;}
+   });
+  }
+ }
+ // Trader barters and hideout crafts that take an item (tarkov.dev barters / crafts), so the inspect window can say
+ // whether trading or crafting with it beats selling it. Raw JSON is cached per mode and refreshed every 6 h in the background.
+ public class Recipes {
+  public sealed class Part{public string Id;public int Count;}
+  public sealed class Recipe{public bool Craft;public string Where,Quest;public int Level,Seconds;public List<Part> Inputs=new List<Part>();public Part Output;}
+  public readonly string Mode;readonly string barterPath,craftPath;volatile Dictionary<string,List<Recipe>> byInput;DateTime loaded=DateTime.MinValue,retryAt=DateTime.MinValue;Task refresh;
+  public Recipes(string mode,string cacheDir){Mode=mode;barterPath=Path.Combine(cacheDir,"barters-"+mode+".json");craftPath=Path.Combine(cacheDir,"crafts-"+mode+".json");}
+  static string Str(object o){return o==null?"":Convert.ToString(o,System.Globalization.CultureInfo.InvariantCulture);}
+  static Part PartOf(object o){var d=o as IDictionary;if(d==null)return null;int n;int.TryParse(Str(d["count"]),out n);return new Part{Id=Str(d["item"]),Count=Math.Max(1,n)};}
+  static bool Tool(object o){var d=o as IDictionary;var a=d==null?null:d["attributes"] as IDictionary;return a!=null&&true.Equals(a["tool"]);}
+  // Tools come back after a craft: they are not spent, so they are neither a cost nor indexed.
+  public static Dictionary<string,List<Recipe>> Build(string bartersJson,string craftsJson){
+   var js=new JavaScriptSerializer{MaxJsonLength=int.MaxValue,RecursionLimit=64};var r=new Dictionary<string,List<Recipe>>();
+   foreach(var pair in new[]{new KeyValuePair<string,bool>(bartersJson,false),new KeyValuePair<string,bool>(craftsJson,true)}){
+    var root=string.IsNullOrEmpty(pair.Key)?null:js.DeserializeObject(pair.Key) as IDictionary;var list=root==null?null:root["data"] as IEnumerable;if(list==null)continue;
+    foreach(var o in list){var d=o as IDictionary;if(d==null)continue;var out1=PartOf(pair.Value?d["productItem"]:d["offeredItem"]);if(out1==null||out1.Id.Length==0)continue;
+     int lv,sec;int.TryParse(Str(pair.Value?d["level"]:d["minTraderLevel"]),out lv);int.TryParse(Str(d["duration"]),out sec);
+     var rec=new Recipe{Craft=pair.Value,Where=Str(pair.Value?d["station"]:d["trader"]),Quest=Str(d["taskUnlock"]),Level=lv,Seconds=sec,Output=out1};
+     var req=d["requiredItems"] as IEnumerable;if(req==null)continue;foreach(var p in req){if(Tool(p))continue;var part=PartOf(p);if(part!=null&&part.Id.Length>0)rec.Inputs.Add(part);}
+     foreach(var p in rec.Inputs){List<Recipe> l;if(!r.TryGetValue(p.Id,out l))r[p.Id]=l=new List<Recipe>();if(!l.Contains(rec))l.Add(rec);}}
+   }
+   return r;
+  }
+  public void Load(Dictionary<string,List<Recipe>> index){byInput=index;}
+  public bool LoadCache(){try{if(!File.Exists(barterPath)||!File.Exists(craftPath))return false;byInput=Build(File.ReadAllText(barterPath,Encoding.UTF8),File.ReadAllText(craftPath,Encoding.UTF8));loaded=File.GetLastWriteTimeUtc(barterPath);return true;}catch{return false;}}
+  // Barters and crafts taking any of these ids (a merged entry passes several).
+  public List<Recipe> For(string ids){var m=byInput;var r=new List<Recipe>();if(m==null||string.IsNullOrEmpty(ids))return r;foreach(var id in ids.Split(',')){List<Recipe> l;if(m.TryGetValue(id,out l))foreach(var x in l)if(!r.Contains(x))r.Add(x);}return r;}
+  public void RefreshIfStale(TimeSpan maxAge){
+   var now=DateTime.UtcNow;if((refresh!=null&&!refresh.IsCompleted)||now<retryAt)return;if(byInput==null)LoadCache();if(byInput!=null&&now-loaded<maxAge)return;
+   refresh=Task.Run(()=>{
+    var thread=Thread.CurrentThread;var priority=thread.Priority;thread.Priority=ThreadPriority.BelowNormal;
+    try{var root="https://json.tarkov.dev/"+Mode+"/";var b=Catalog.Http.GetStringAsync(root+"barters").Result;var c=Catalog.Http.GetStringAsync(root+"crafts").Result;
+     byInput=Build(b,c);loaded=DateTime.UtcNow;File.WriteAllText(barterPath,b,new UTF8Encoding(false));File.WriteAllText(craftPath,c,new UTF8Encoding(false));}
+    catch{retryAt=DateTime.UtcNow.AddMinutes(5);}
     finally{thread.Priority=priority;}
    });
   }

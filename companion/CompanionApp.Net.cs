@@ -114,6 +114,68 @@ namespace ModePulse {
    f.FormClosed+=delegate{timer.Stop();timer.Dispose();if(pic.Image!=null)pic.Image.Dispose();};
    timer.Start();f.ShowDialog();f.Dispose();
   }
+  // Trader restocks (while Tarkov runs): the next reset time of the main traders comes from tarkov.dev (json.tarkov.dev/<mode>/traders
+  // resetTime, refreshed every 5 min). When one passes, it shows over the game for 6 s, or goes to the phone when the PC has had no
+  // input for the "자리 비움 기준" (falls back to the PC when no phone is paired). Fence, Lightkeeper, Ref, BTR are left out.
+  static readonly HashSet<string> MainTraders=new HashSet<string>{"54cb50c76803fa8b248b4571","54cb57776803fa99248b456e","58330581ace78e27b8b10cee","5935c25fb3acc3127c3d8cd9","5a7c2eca46aef81a7ca2145d","5ac3b934156ae10c4430e83c","5c0647fdd443bc2504c2d371"};
+  System.Threading.Tasks.Task<Dictionary<string,KeyValuePair<string,DateTime>>> restockTask;DateTime restockNext=DateTime.MinValue,restockUntil=DateTime.MinValue;string restockMode="";
+  readonly Dictionary<string,DateTime> restockAt=new Dictionary<string,DateTime>(),restockDone=new Dictionary<string,DateTime>();readonly Dictionary<string,string> restockNames=new Dictionary<string,string>();ModeSwitchPrice.PriceTag restockTag;
+  static Dictionary<string,KeyValuePair<string,DateTime>> FetchTraders(string mode,string locale){
+   var js=new System.Web.Script.Serialization.JavaScriptSerializer{MaxJsonLength=int.MaxValue};var root="https://json.tarkov.dev/"+mode+"/";
+   var tr=(js.DeserializeObject(ModeSwitchPrice.Catalog.Http.GetStringAsync(root+"traders").Result) as System.Collections.IDictionary)["data"] as System.Collections.IDictionary;
+   System.Collections.IDictionary loc=null;try{loc=(js.DeserializeObject(ModeSwitchPrice.Catalog.Http.GetStringAsync(root+"traders_"+locale).Result) as System.Collections.IDictionary)["data"] as System.Collections.IDictionary;}catch{}
+   var r=new Dictionary<string,KeyValuePair<string,DateTime>>();if(tr==null)return r;
+   foreach(System.Collections.DictionaryEntry e in tr){var t=e.Value as System.Collections.IDictionary;if(t==null)continue;var id=Convert.ToString(t.Contains("id")?t["id"]:e.Key);if(!MainTraders.Contains(id))continue;
+    DateTime at;if(!DateTime.TryParse(Convert.ToString(t["resetTime"]),CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out at))continue;
+    var key=Convert.ToString(t["name"]);r[id]=new KeyValuePair<string,DateTime>(loc!=null&&loc.Contains(key)?Convert.ToString(loc[key]):key,at);}
+   return r;}
+  void PollRestock(IntPtr game,DateTime now){
+   if(restockTag!=null&&restockTag.Visible&&(now>=restockUntil||game==IntPtr.Zero))restockTag.Hide();
+   if(!config.restock||game==IntPtr.Zero)return;
+   var m=Quests.CurrentMode(questLogs);if(string.IsNullOrEmpty(m))m="regular";
+   if(m!=restockMode){restockMode=m;restockAt.Clear();restockNext=now;}
+   if(restockTask==null&&now>=restockNext){restockNext=now.AddMinutes(5);var loc=ModeSwitchPrice.Language.ApiLocale;restockTask=System.Threading.Tasks.Task.Run(()=>FetchTraders(m,loc));}
+   if(restockTask!=null&&restockTask.IsCompleted){
+    if(restockTask.Status==System.Threading.Tasks.TaskStatus.RanToCompletion)foreach(var p in restockTask.Result){restockNames[p.Key]=p.Value.Key;DateTime done;
+     // Only a reset still ahead is watched (a time already past, or the one just announced, waits for the next fetch).
+     if(p.Value.Value>now&&!(restockDone.TryGetValue(p.Key,out done)&&done==p.Value.Value))restockAt[p.Key]=p.Value.Value;}
+    restockTask=null;}
+   var due=restockAt.Where(p=>now>=p.Value).ToList();if(due.Count==0)return;
+   foreach(var p in due){restockDone[p.Key]=p.Value;restockAt.Remove(p.Key);}
+   restockNext=now.AddMinutes(1); /* the next reset time is published shortly after */
+   var names=string.Join(", ",due.Select(p=>{string n;return restockNames.TryGetValue(p.Key,out n)?n:"?";}));
+   if(Input.Idle()>=(uint)(config.idle*1000)&&PhoneSend("tarkov.restock",new[]{names}))return;
+   ShowRestock(game,names);restockUntil=now.AddSeconds(raidPhase=="started"?5:7);}
+  // In a raid: a quiet line of text top-right. In the menus (flea market, traders, hideout): a card top-right, "피스키퍼 재입고".
+  void ShowRestock(IntPtr game,string names){
+   var b=ModeSwitchPrice.Desktop.Bounds(game);if(b.Width<=0)return;if(restockTag==null)restockTag=new ModeSwitchPrice.PriceTag();
+   float k=Math.Max(1f,b.Height/1080f);int margin=(int)(24*k);
+   if(raidPhase=="started"){restockTag.ShowStack(new[]{I18n.Format("상인 재입고 · {0}",names)},new[]{Color.FromArgb(150,220,160)},new[]{(int)(17*k)},b.Right-margin,b.Y+(int)(56*k));return;}
+   using(var card=RestockCard(I18n.Format("{0} 재입고",names),I18n.Text("상점에 새 물건이 들어왔습니다"),k))restockTag.ShowBitmap(card,b.Right-margin-card.Width,b.Y+margin);}
+  // The card: BlueAsh navy panel, cobalt edge on the left, a shop-bag mark, name in bold and one muted line. Premultiplied ARGB.
+  static Bitmap RestockCard(string title,string note,float k){
+   using(var tf=BlueAshUi.UiFont.New(I18n.FontName,15f*k,FontStyle.Bold,GraphicsUnit.Pixel))using(var nf=BlueAshUi.UiFont.New(I18n.FontName,12.5f*k,FontStyle.Regular,GraphicsUnit.Pixel)){
+    SizeF ts,ns;using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe)){ts=pg.MeasureString(title,tf);ns=pg.MeasureString(note,nf);}int pad=(int)(16*k),icon=(int)(34*k);
+    int w=pad+icon+(int)(12*k)+(int)Math.Ceiling(Math.Max(ts.Width,ns.Width))+pad,h=(int)Math.Ceiling(Math.Max(icon,ts.Height+ns.Height))+pad*2;int sh=(int)(10*k);
+    var bmp=new Bitmap(w+sh*2,h+sh*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+    using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.Clear(Color.Transparent);
+     Func<RectangleF,float,System.Drawing.Drawing2D.GraphicsPath> round=(r,rad)=>{var p=new System.Drawing.Drawing2D.GraphicsPath();float d=rad*2;p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;};
+     // soft shadow
+     for(int i=sh;i>0;i-=2)using(var p=round(new RectangleF(sh-i,sh-i+2*k,w+2*i,h+2*i),12*k+i))using(var br=new SolidBrush(Color.FromArgb(10,0,0,0)))g.FillPath(br,p);
+     var box=new RectangleF(sh,sh,w,h);
+     using(var p=round(box,12*k)){using(var br=new System.Drawing.Drawing2D.LinearGradientBrush(box,Color.FromArgb(246,20,32,62),Color.FromArgb(246,12,20,42),90f))g.FillPath(br,p);
+      using(var pen=new Pen(Color.FromArgb(150,72,104,190),1f*k))g.DrawPath(pen,p);
+      g.SetClip(p);using(var br=new SolidBrush(Color.FromArgb(255,52,92,255)))g.FillRectangle(br,box.X,box.Y,4*k,box.Height);g.ResetClip();}
+     // shop bag: cobalt tile, white bag outline with handle
+     var tile=new RectangleF(box.X+pad,box.Y+(h-icon)/2f,icon,icon);
+     using(var p=round(tile,9*k))using(var br=new SolidBrush(Color.FromArgb(255,40,70,190)))g.FillPath(br,p);
+     using(var pen=new Pen(Color.White,1.8f*k){LineJoin=System.Drawing.Drawing2D.LineJoin.Round,StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round}){
+      float cx=tile.X+icon/2f,cy=tile.Y+icon/2f,bw=icon*0.46f,bh=icon*0.38f;var bag=new RectangleF(cx-bw/2,cy-bh/2+icon*0.08f,bw,bh);
+      using(var bp=round(bag,2.5f*k))g.DrawPath(pen,bp);g.DrawArc(pen,cx-bw*0.27f,bag.Y-bh*0.42f,bw*0.54f,bh*0.8f,180,180);}
+     float tx=tile.Right+12*k,ty=box.Y+(h-(ts.Height+ns.Height))/2f;
+     using(var br=new SolidBrush(Color.White))g.DrawString(title,tf,br,tx,ty);
+     using(var br=new SolidBrush(Color.FromArgb(170,184,210)))g.DrawString(note,nf,br,tx,ty+ts.Height);}
+    return bmp;}}
   bool PhoneSend(string kind,string[] values){
    if(relay.Length==0||phoneCode.Length==0||!phonePaired||phoneSendTask!=null)return false;
    var body=new Dictionary<string,object>{{"c",phoneCode},{"kind",kind},{"language",Language}};if(values!=null&&values.Length>0)body["values"]=values;

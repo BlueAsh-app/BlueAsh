@@ -118,41 +118,60 @@ void storeResult(const aimprac::Result& res){KV r;r["at"]=std::to_string((long l
     if(n){r["flick.hit"]=fixed(hit/n*100,0);r["flick.over"]=fixed(over/n,1);r["flick.reach"]=fixed(reach/n,3);}save(L"result.txt",r);}
 // ---- 배그 반동 분석 records (recoil_capture.h writes them; the page names the gun and the scope) -----------------------
 struct Rec {long long at=0;std::string weapon,icon,scope;double vm=1,ratio=1,recoil=0,pull=0,drift=0,fire=0,kv=0;int bursts=0;};
-std::vector<Rec> recs(){std::vector<Rec> v;std::istringstream in(readAll(dir()+L"\\recoil.tsv"));std::string l;
+// shots: also the scope pictures (Home; bursts -1, no spray) - only the result list and its scope buttons want them
+std::vector<Rec> recs(bool shots=false){std::vector<Rec> v;std::istringstream in(readAll(dir()+L"\\recoil.tsv"));std::string l;
     while(std::getline(in,l)){std::vector<std::string> c;std::stringstream ss(l);std::string x;while(std::getline(ss,x,'\t'))c.push_back(x);if(c.size()<12)continue;
-        Rec r;r.at=atoll(c[0].c_str());r.weapon=c[1];r.icon=c[2];r.scope=c[3];r.vm=atof(c[4].c_str());r.ratio=atof(c[5].c_str());r.recoil=atof(c[6].c_str());r.pull=atof(c[7].c_str());r.drift=atof(c[8].c_str());r.fire=atof(c[9].c_str());r.kv=atof(c[10].c_str());r.bursts=atoi(c[11].c_str());v.insert(v.begin(),r);}return v;} // newest first
+        Rec r;r.at=atoll(c[0].c_str());r.weapon=c[1];r.icon=c[2];r.scope=c[3];r.vm=atof(c[4].c_str());r.ratio=atof(c[5].c_str());r.recoil=atof(c[6].c_str());r.pull=atof(c[7].c_str());r.drift=atof(c[8].c_str());r.fire=atof(c[9].c_str());r.kv=atof(c[10].c_str());r.bursts=atoi(c[11].c_str());if(r.bursts<0&&!shots)continue;v.insert(v.begin(),r);}return v;} // newest first
 void saveRecs(const std::vector<Rec>& v){std::string body;char b[512];for(auto it=v.rbegin();it!=v.rend();++it){snprintf(b,512,"%lld\t%s\t%s\t%s\t%.3f\t%.4f\t%.1f\t%.1f\t%.1f\t%.2f\t%.4f\t%d\n",it->at,it->weapon.c_str(),it->icon.c_str(),it->scope.c_str(),it->vm,it->ratio,it->recoil,it->pull,it->drift,it->fire,it->kv,it->bursts);body+=b;}
     std::wstring path=dir()+L"\\recoil.tsv",tmp=path+L".tmp";FILE* f=_wfopen(tmp.c_str(),L"wb");if(!f)return;bool ok=fwrite(body.data(),1,body.size(),f)==body.size();ok=fclose(f)==0&&ok;if(ok)MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);}
 // the scopes the player picks from (PUBG's sensitivity names: Targeting = aiming, Scoping = 1x, ScopeNX)
 // The scopes a rifle or SMG can carry (6x at most; 8x and up are DMR/SR scopes, single shots, not spray analysis).
-const int scopeCount=6;const char* scopeCodes[]={"t","1","2","3","4","6"};const wchar_t* scopeNames[]={L"조준",L"1배",L"2배",L"3배",L"4배",L"6배"};
+// The 1-4x hybrid is not a scope of its own: it switches between 1x and 4x, and each uses that slider, so the picture names it 1 or 4.
+// Buttons 580+i on the result page (540.. were taken by the gun list and 부착물 보기).
+const int scopeCount=7;const char* scopeCodes[]={"t","1","2","3","4","6","8"};const wchar_t* scopeNames[]={L"조준",L"1배",L"2배",L"3배",L"4배",L"6배",L"8배"};
+// Pictures for scope recognition (recoil/<at>-scope.pgm) per scope the player named: three each is enough to start from.
+const int scopeSamplesEnough=3;
+std::vector<int> scopeSamples(const std::vector<Rec>& all){std::vector<int> n(scopeCount,0);for(auto& r:all)for(int i=0;i<scopeCount;i++)if(r.scope==scopeCodes[i]&&GetFileAttributesW((dir()+L"\\recoil\\"+std::to_wstring(r.at)+L"-scope.pgm").c_str())!=INVALID_FILE_ATTRIBUTES)n[i]++;return n;}
 int scopeIndex(const std::string& c){for(int i=0;i<scopeCount;i++)if(c==scopeCodes[i])return i;return -1;}
 // the steady suggestion for a spray: the sprays with the same gun and scope up to it (an unknown gun stands alone)
-recoil::Steady steadyFor(const std::vector<Rec>& all,const Rec& q){std::vector<double> t;for(auto& r:all){if(r.at>q.at)continue;if(r.at!=q.at&&(q.weapon.empty()||r.weapon!=q.weapon||r.scope!=q.scope))continue;for(int k=0;k<std::clamp(r.bursts,1,5);k++)t.push_back(r.vm*r.ratio);}recoil::Steady s=recoil::steady(t);s.target=s.value;s.value=recoil::nextStep(q.vm,s.target);return s;}
+// Vertical: one baseline for every scope (it should not move each time the scope changes), from the 조준 and 1배 captures of
+// any gun; the 2-6x scopes get their own slider on top of it. With no 조준/1배 capture yet, every capture counts until there is one.
+bool baseScope(const std::string& s){return s=="t"||s=="1";}
+bool autoFire(const std::string& c);
+// A single-shot capture: a gun with no full auto (DMRs, SRs, shotguns), or the scope set to 단발 when the gun is unknown.
+bool singleRec(const Rec& r){if(!r.weapon.empty())return recoil::fireInterval(r.weapon)==0;return !r.scope.empty()&&!autoFire(r.scope);}
+recoil::Steady steadyFor(const std::vector<Rec>& all,const Rec& q){bool anyBase=false,anySpray=false;for(auto& r:all)if(r.at<=q.at&&!singleRec(r)){anySpray=true;if(baseScope(r.scope))anyBase=true;}
+    /* the vertical comes from sprays; DMR series only when there is no spray yet */
+    std::vector<double> t;for(auto& r:all){if(r.at>q.at||(anySpray&&singleRec(r))||(anyBase&&!baseScope(r.scope)))continue;for(int k=0;k<std::clamp(r.bursts,1,5);k++)t.push_back(r.vm*r.ratio);}recoil::Steady s=recoil::steady(t);s.target=recoil::vClamp(s.value);s.value=recoil::nextStep(q.vm,s.target);return s;}
+// A scope's slider on top of the new vertical vNew: the multiplier it still needs (its own captures, any gun; 15 % a round; 0 = none).
+// Sprays: 2-6x only (조준/1배 set the vertical). DMR series: every scope, from DMR series alone (the DMR's own best for that scope).
+double scopeMult(const std::vector<Rec>& all,const Rec& q,double vNew){bool single=singleRec(q);if(q.scope.empty()||(!single&&baseScope(q.scope))||vNew<=0)return 0;std::vector<double> t;
+    for(auto& r:all){if(r.at>q.at||r.scope!=q.scope||singleRec(r)!=single)continue;for(int k=0;k<std::clamp(r.bursts,1,5);k++)t.push_back(r.vm*r.ratio);}recoil::Steady s=recoil::steady(t);return s.value>0?std::clamp(s.value/vNew,.85,1.15):0;}
 double scopeSlider(const aim::Sens& s,const std::string& c);
 void recoilBadge(long long at,const std::string& weapon,double vm,double ratio,std::wstring& title,std::wstring& line){
     // the scope this gun was last fired with (the player picks it on the results once; the badge reuses it)
     auto all=recs();Rec me;me.at=at;me.weapon=weapon;me.vm=vm;me.ratio=ratio;
     for(auto& q:all)if(q.at==at&&!q.scope.empty())me.scope=q.scope; /* found by its picture */
     if(me.scope.empty()&&!weapon.empty())for(auto& q:all)if(q.at!=at&&q.weapon==weapon&&!q.scope.empty()){me.scope=q.scope;break;}
-    recoil::Steady sd=steadyFor(all,me);if(sd.n==0){sd.target=vm*ratio;sd.value=recoil::nextStep(vm,sd.target);sd.n=1;}
+    recoil::Steady sd=steadyFor(all,me);if(sd.n==0){sd.target=recoil::vClamp(vm*ratio);sd.value=recoil::nextStep(vm,sd.target);sd.n=1;}
     wchar_t a[16],b2[16];swprintf(a,16,L"%.2f",vm);swprintf(b2,16,L"%.2f",sd.value);std::wstring w16name;for(char c:weapon)w16name+=(wchar_t)(unsigned char)c;
     std::wstring gun=weapon.empty()?std::wstring(i18n::text(L"총을 알아보지 못했습니다")):fmt(L"%ls 인식",w16name.c_str());
     std::wstring l2=sd.n>=3?fmt(L"최근 %d탄창 중간값 · 차이 ±%d%%",sd.n,(int)std::lround(sd.spread*100))+(sd.n<5?fmt(L"%d/5탄창 측정",sd.n).insert(0,L" · "):std::wstring()):fmt(L"%d/5탄창 측정 · 같은 총·부착물로 5탄창을 쏘면 추천이 정확해집니다",sd.n);
     int si=scopeIndex(me.scope);double cur=si>=0?scopeSlider(recoilcap::pubgSens(),me.scope):0;
-    if(cur>0){wchar_t c1[16],c2[16];swprintf(c1,16,L"%.0f",cur);swprintf(c2,16,L"%.0f",aim::sliderFor(cur,sd.value/std::max(.01,vm)));l2+=L"  ·  "+fmt(L"또는 %ls 감도 %ls → %ls",i18n::text(scopeNames[si]),c1,c2);}
+    double sm=scopeMult(all,me,sd.value);if(cur>0&&sm>0){wchar_t c1[16],c2[16];swprintf(c1,16,L"%.0f",cur);swprintf(c2,16,L"%.0f",aim::sliderFor(cur,sm));l2+=L"  ·  "+fmt(L"%ls 감도 %ls → %ls",i18n::text(scopeNames[si]),c1,c2);}
     else if(weapon.empty())l2+=L"  ·  "+std::wstring(i18n::text(L"에임랩에서 총을 한 번 고르면 다음부터 알아봅니다"));
     title=gun+L"  ·  "+fmt(L"수직 감도 %ls → %ls 추천",a,b2);line=l2;
     // the card: 수직 감도 and the scope's sensitivity side by side (the scope found by its picture, or the gun's last one)
     {auto& c=recoilcap::card;c=recoilcap::Card();c.on=true;c.gun=weapon.empty()?std::wstring(i18n::text(L"총을 알아보지 못했습니다")):w16name;c.count=fmt(L"%d/5탄창 측정",std::min(sd.n,5));
      c.vFrom=a;c.vTo=b2;int dv=(int)std::lround((sd.value/std::max(.01,vm)-1)*100);c.vDelta=dv?fmt(dv>0?L"+%d%%":L"%d%%",dv):std::wstring(i18n::text(L"그대로"));
-     if(cur>0){c.sLabel=fmt(L"%ls 감도",i18n::text(scopeNames[si]));wchar_t c1[16],c2[16];swprintf(c1,16,L"%.0f",cur);double to=aim::sliderFor(cur,sd.value/std::max(.01,vm));swprintf(c2,16,L"%.0f",to);c.sFrom=c1;c.sTo=c2;int ds=(int)std::lround(to-cur);c.sDelta=ds?fmt(ds>0?L"+%d":L"%d",ds):std::wstring(i18n::text(L"그대로"));}
+     if(cur>0&&sm>0){c.sLabel=fmt(L"%ls 감도",i18n::text(scopeNames[si]));wchar_t c1[16],c2[16];swprintf(c1,16,L"%.0f",cur);double to=aim::sliderFor(cur,sm);swprintf(c2,16,L"%.0f",to);c.sFrom=c1;c.sTo=c2;int ds=(int)std::lround(to-cur);c.sDelta=ds?fmt(ds>0?L"+%d":L"%d",ds):std::wstring(i18n::text(L"그대로"));}
+     else if(si>=0&&baseScope(me.scope)){c.sLabel=fmt(L"%ls 감도",i18n::text(scopeNames[si]));c.sFrom=i18n::text(L"기준 배율 · 수직 감도로 맞춤");}
      else{c.sLabel=i18n::text(L"스코프 감도");c.sFrom=i18n::text(L"스코프를 고르면 표시");}
      // the hint, the most useful first: too few or disagreeing magazines, then a capped step, then the usual advice
      wchar_t tg[16];swprintf(tg,16,L"%.2f",sd.target);
      if(!recoil::sure(sd))c.hint=fmt(L"신뢰도 낮음 · 같은 총으로 %d탄창 더 쏘면 정확해집니다",sd.n<3?3-sd.n:2);
      else if(std::fabs(sd.value-sd.target)>.005)c.hint=fmt(L"목표 %ls · 한 번에 15%%까지만 바꾸고, 익숙해지면 다시 측정하세요",tg);
-     else c.hint=i18n::text(L"둘 중 하나만 바꾸세요 · 스코프 감도는 가로도 함께 바뀝니다");}
+     else c.hint=i18n::text(L"수직 감도는 모든 배율 공통 · 2배 이상은 그 배율 감도로 맞춥니다");}
 }
 const bool recoilBadgeHook=(recoilcap::describe=recoilBadge,true);
 double scopeSlider(const aim::Sens& s,const std::string& c){if(c=="t")return s.targeting;if(c=="1")return s.scoping;std::string want="Scope"+c+"X";for(auto& sc:s.scopes)if(sc.first==want)return sc.second;return 0;}
@@ -162,7 +181,7 @@ const char* weaponNames[]={"Beryl M762","AKM","M416","SCAR-L","AUG","ACE32","G36
 struct Trace {std::vector<recoil::Pt> aim,hand,gun,laser;std::vector<recoil::Burst> each;double hComp=-9;};
 Trace trace(long long at){Trace t;std::istringstream in(readAll(dir()+L"\\recoil\\"+std::to_wstring(at)+L".txt"));std::string l;
     while(std::getline(in,l)){auto e=l.find('=');if(e==std::string::npos)continue;std::string k=l.substr(0,e);if(k=="hcomp"){t.hComp=atof(l.c_str()+e+1);continue;}if(k=="bc"&&!t.each.empty()){std::stringstream bs(l.substr(e+1));std::string x;while(std::getline(bs,x,','))t.each.back().curve.push_back((float)atof(x.c_str()));continue;}
-        if(k=="b"){recoil::Burst b;double f[14]={0,0,0,0,0,0,0,0,0,-1,0,0,0,-1};int i=0;std::stringstream bs(l.substr(e+1));std::string x;while(i<14&&std::getline(bs,x,','))f[i++]=atof(x.c_str());if(i>=8){b.shots=(int)f[8];b.breakAt=(int)f[9];b.stall=f[10];b.stallCnt=(long)f[11];b.lifts=(int)f[12];b.jitter=f[13];b.ratio=f[0];b.vErr=f[1];b.hErr=f[2];b.wrong=f[3];b.react=f[4];for(int q=0;q<3;q++)b.phase[q]=f[5+q];t.each.push_back(b);}continue;}
+        if(k=="b"){recoil::Burst b;double f[16]={0,0,0,0,0,0,0,0,0,-1,0,0,0,-1,0,-999};int i=0;std::stringstream bs(l.substr(e+1));std::string x;while(i<16&&std::getline(bs,x,','))f[i++]=atof(x.c_str());if(i>=8){b.shots=(int)f[8];b.breakAt=(int)f[9];b.stall=f[10];b.stallCnt=(long)f[11];b.lifts=(int)f[12];b.jitter=f[13];b.prePull=f[14];b.firstCatch=f[15];b.ratio=f[0];b.vErr=f[1];b.hErr=f[2];b.wrong=f[3];b.react=f[4];for(int q=0;q<3;q++)b.phase[q]=f[5+q];t.each.push_back(b);}continue;}
         std::vector<recoil::Pt>* v=k=="aim"?&t.aim:k=="hand"?&t.hand:k=="gun"?&t.gun:k=="laser"?&t.laser:k=="ba"&&!t.each.empty()?&t.each.back().aim:k=="bs"&&!t.each.empty()?&t.each.back().shot:nullptr;if(!v)continue;
         std::stringstream ss(l.substr(e+1));std::string pt;while(std::getline(ss,pt,';')){auto c=pt.find(',');if(c!=std::string::npos)v->push_back({(float)atof(pt.c_str()),(float)atof(pt.c_str()+c+1)});}}return t;}
 long long pickedAt=0;int homeTab=0; // the record shown on 반동 분석 결과; the home card's tab (0 PUBG recoil, 1 practice screen)
@@ -183,8 +202,8 @@ void layout(){for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
     label((501),i18n::text(measuring?L"분석 종료":L"감도 분석 시작"));SetWindowLongPtrW(GetDlgItem(page,501),GWLP_USERDATA,advice&&!measuring?0:1);InvalidateRect(GetDlgItem(page,501),nullptr,FALSE);
     for(int id:{501,505,506}){show(id,view==0);}show(502,view==0&&advice&&!measuring);
     for(int id:{511,512,513,514}){show(id,view==1);}show(518,view==1&&!linked());for(int id:{521,522,523,524,525,526}){show(id,view==2);}for(int id:{516,517}){show(id,view==6);}
-    for(int id:{532,533,534,535,571}){show(id,view==0);}show(572,view==11);show(573,view==10);label(572,i18n::text(livecap::enabled()?L"자동 기록 끄기":L"자동 기록 켜기"));show(549,view==7&&!recs().empty());show(570,view==7&&!recs().empty());show(501,false);show(502,false); /* the old sensitivity run is no longer offered */
-    {bool any=!recs().empty();for(int id=540;id<=548;id++)show(id,view==7&&any);}for(int id=550;id<=555;id++){show(id,view==8);}for(int id=560;id<560+scopeCount;id++){show(id,view==8);}
+    for(int id:{532,533,534,535,571}){show(id,view==0);}show(572,view==11||(view==13&&!livecap::enabled()));show(573,view==10);label(572,i18n::text(livecap::enabled()?L"자동 기록 끄기":L"자동 기록 켜기"));bool shot=false,anyRec=!recs(true).empty();for(auto& r:recs(true))if(r.at==pickedAt)shot=r.bursts<0;show(549,view==7&&anyRec&&!shot);show(570,view==7&&anyRec&&!shot);show(501,false);show(502,false); /* the old sensitivity run is no longer offered */
+    {for(int id=547;id<=548;id++)show(id,view==7&&anyRec&&!shot);for(int i=0;i<scopeCount;i++)show(580+i,view==7&&anyRec&&betaChannel());}for(int id=550;id<=555;id++){show(id,view==8);}for(int id=560;id<560+scopeCount;id++){show(id,view==8);}
     Profile p=profile();for(int id:{527,528})show(id,view==2&&!p.fromIni);
     label(526,i18n::text(onboarding?L"다음":L"저장"));label(505,i18n::text(linked()?L"계정 변경":L"계정 연결"));
     // the bottom row: 프로게이머 설정 / 자세히 보기 at home, ‹ 뒤로 elsewhere; nothing during the first steps but a way back to step 1
@@ -192,7 +211,7 @@ void layout(){for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
     label((503),i18n::text(view==0?L"자세히 보기":view==7?L"설정":L"전적 새로고침"));show(503,view==0||(view==3&&linked())||view==7);InvalidateRect(GetDlgItem(page,503),nullptr,FALSE);InvalidateRect(page,nullptr,FALSE);}
 void setView(int v){view=v;note.clear();if(v==1){KV a=account();SetWindowTextW(GetDlgItem(page,513),w16(str(a,"name")).c_str());pickShard=str(a,"shard").empty()?"steam":str(a,"shard");SetFocus(GetDlgItem(page,513));}
     if(v==2){Profile p=profile();SetWindowTextW(GetDlgItem(page,521),p.dpi?std::to_wstring(p.dpi).c_str():L"");label((527),p.normal>0?wfixed(p.normal,2).c_str():L"");label((528),wfixed(p.vertical,2).c_str());SetFocus(GetDlgItem(page,521));}
-    if(v==7){auto all=recs();const Rec* q=nullptr;for(auto& r:all)if(r.at==pickedAt)q=&r;if(!q&&!all.empty()){pickedAt=all[0].at;q=&all[0];}
+    if(v==7){auto all=recs(true);const Rec* q=nullptr;for(auto& r:all)if(r.at==pickedAt)q=&r;if(!q&&!all.empty()){pickedAt=all[0].at;q=&all[0];}
         if(q){int wi=0;for(int i=0;i<(int)(sizeof(weaponNames)/sizeof(*weaponNames));i++)if(q->weapon==weaponNames[i])wi=i+1;SendMessageW(GetDlgItem(page,547),CB_SETCURSEL,wi,0);}}
     if(v==8){for(int i=0;i<scopeCount;i++)checkBox(page,560+i,autoFire(scopeCodes[i]));}
     layout();}
@@ -238,7 +257,7 @@ void paintHome(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS
     textAt(dc,i18n::text(L"배그 반동 분석"),{x0,166,552,198},sectionFont,ink,one);
     bool measured=!recs().empty();if(!measured)textAt(dc,fmt(L"배그 훈련장 벽 앞에서 %ls를 누르고 화면 안내를 따르세요 · 보정 3초 후 5탄창",keyName(recoilcap::key()).c_str()),{x0,204,x1,232},smallFont,muted,one);
     {auto all=recs();homeSpray.clear();if(!all.empty()){const Rec& q=all[0];int si=scopeIndex(q.scope);std::wstring nm=q.weapon.empty()?std::wstring(i18n::text(L"모르는 총")):w16(q.weapon);homeSpray=trace(q.at).gun;
-        recoil::Steady sd=steadyFor(all,q);double to=sd.n?sd.value:q.vm*q.ratio;
+        recoil::Steady sd=steadyFor(all,q);double to=sd.n?sd.value:recoil::vClamp(q.vm*q.ratio);
         textAt(dc,nm+(si>=0?L" · "+std::wstring(i18n::text(scopeNames[si])):L"")+L" · "+i18n::text(L"수직 감도 추천"),{x0,214,544,236},captionFont,muted,one);
         std::wstring a=wfixed(q.vm,2),b=wfixed(to,2);SIZE za={},zr={};HGDIOBJ of=SelectObject(dc,sectionFont);GetTextExtentPoint32W(dc,a.c_str(),(int)a.size(),&za);GetTextExtentPoint32W(dc,L"\x2192",1,&zr);SelectObject(dc,of);
         textAt(dc,a,{x0,240,x0+4+za.cx,280},sectionFont,RGB(200,210,232),one);textAt(dc,L"\x2192",{x0+10+za.cx,240,x0+14+za.cx+zr.cx,280},sectionFont,RGB(100,120,165),one);textAt(dc,b,{x0+20+za.cx+zr.cx,240,544,280},sectionFont,RGB(130,175,255),one);}
@@ -384,7 +403,7 @@ void attachment(Gdiplus::Graphics& g,int kind,float x,float y,float k,BYTE alpha
     else{Gdiplus::GraphicsPath b;b.AddLine(P(8,10),P(38,10));b.AddLine(P(38,10),P(46,16));b.AddLine(P(46,16),P(72,16));b.AddBezier(P(72,16),P(74,16),P(75,17),P(75,19));b.AddLine(P(75,19),P(75,28));b.AddBezier(P(75,28),P(75,31),P(73,33),P(70,33));b.AddLine(P(70,33),P(52,33));b.AddLine(P(52,33),P(44,27));b.AddLine(P(44,27),P(8,27));b.CloseFigure();shape(b);
         Gdiplus::GraphicsPath hole;hole.AddRectangle(Gdiplus::RectF(P(52,20).X,P(0,20).Y,16*k,7*k));g.DrawPath(&thin,&hole);g.DrawLine(&thin,P(12,14),P(36,14));g.DrawLine(&thin,P(12,23),P(40,23));}}
 void paintGrips(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS,mid=DT_CENTER|DT_VCENTER|DT_SINGLELINE;auto all=recs();const Rec* q=nullptr;for(auto& r:all)if(r.at==pickedAt)q=&r;if(!q){return;}
-    Trace t=trace(q->at);int si=scopeIndex(q->scope);Grip gp=gripFor(t,si>=0&&!autoFire(q->scope));
+    Trace t=trace(q->at);int si=scopeIndex(q->scope);Grip gp=gripFor(t,singleRec(*q));
     double v=std::min(1.0,gp.drift/.3),hz=std::min(1.0,gp.side/.3);gp.fit[3]=v*(10/15.0)*(1-.6*hz);double mf[3];int mb=-1;muzzleFit(v,hz,mf,mb);
     double fit[7]={gp.fit[0],gp.fit[1],gp.fit[2],gp.fit[3],mf[0],mf[1],mf[2]};auto recd=[&](int i){return i<4?i==gp.tile:mb>=0&&i==4+mb;};
     int pick=attPick>=0?attPick:gp.tile>=0?gp.tile:mb>=0?4+mb:0;
@@ -429,7 +448,8 @@ struct HabitText {const wchar_t* title;const wchar_t* fix;};
 const HabitText habitTexts[recoil::HabitCount]={{L"마우스 패드 끝에 닿음",L"패드 위쪽에서 시작하거나 감도를 조금 올리세요"},{L"후반에 손이 멈춤",L"손목 대신 팔로 길게 당겨 보세요"},{L"후반 힘 빠짐",L"끝까지 같은 힘으로 당기세요"},
     {L"쏘는 중 마우스를 듦",L"쏘기 전에 마우스를 패드 위쪽에 두세요"},{L"당기는 손이 떨림",L"그립을 조금 느슨하게, 팔 전체로 당기세요"},{L"첫 당김 늦음",L"쏘자마자 당기기"},{L"초반에 너무 세게 당김",L"첫 발은 살짝만 당기세요"},
     {L"좌우 반응 실수",L"튀는 반대쪽으로 잡기"},{L"좌우 과잉 보정",L"좌우로 덜 움직이기"},{L"탄창마다 다르게 당김",L"같은 자세, 같은 힘으로 반복하세요"},
-    {L"끝까지 일정하게 당김",nullptr},{L"첫 당김이 빠름",nullptr},{L"좌우 보정 정확",nullptr},{L"매번 같은 패턴",nullptr},{L"부드럽게 당김",nullptr}};
+    {L"끝까지 일정하게 당김",nullptr},{L"첫 당김이 빠름",nullptr},{L"좌우 보정 정확",nullptr},{L"매번 같은 패턴",nullptr},{L"부드럽게 당김",nullptr},
+    {L"쏘기 전부터 마우스를 내림",L"방아쇠를 당기는 순간에 같이 내리세요"},{L"초탄 반동을 잘못 잡음",L"처음 한두 발이 가장 크게 튑니다 · 쏘는 순간 바로 내리세요"},{L"초탄 반동을 잘 잡음",nullptr}};
 std::wstring habitValue(const HabitStat& h,int dpi){using namespace recoil;long v=std::lround(h.value);switch(h.code){
     case PadEnd:return dpi>0?fmt(L"약 %ls cm에서 멈춤",wfixed(h.value/dpi*2.54,1).c_str()):fmt(L"%d카운트에서 멈춤",(int)v);
     case Stop:case Fade:case PullSteady:return fmt(L"끝부분 %d%% 당김",(int)v);
@@ -437,23 +457,38 @@ std::wstring habitValue(const HabitStat& h,int dpi){using namespace recoil;long 
     case Jitter:case Smooth:return fmt(L"흔들림 %d%%",(int)v);
     case LateStart:case QuickStart:return fmt(L"%ls초",wfixed(h.value,2).c_str());
     case EarlyOver:return fmt(L"처음 %d%% 당김",(int)v);
+    case PrePull:return fmt(L"미리 %d%% 내림",(int)v);
+    case FirstClimb:case FirstCaught:return fmt(L"처음 2발 반동 %d%% 잡음",(int)std::max(0L,v));
     case SideWrong:return fmt(L"%d%%",(int)v);
     case SideOver:return fmt(L"+%d%%",(int)std::lround((h.value-1)*100));
     case SideGood:return fmt(L"%d%% 상쇄",(int)std::lround(h.value*100));
     default:return fmt(L"±%ls%%",wfixed(h.value,1).c_str());}}
 int habitsFrom=0;bool homeHabitShown=false;RECT resultHabitRect(){return {332,350,796,388};}
-void paintRecoil(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;auto all=recs();textAt(dc,i18n::text(L"반동 분석 결과"),{36,20,600,52},sectionFont,ink,one);if(!note.empty())textAt(dc,note,{360,24,816,52},smallFont,noteColor?noteColor:muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+void paintRecoil(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;auto all=recs(true);textAt(dc,i18n::text(L"반동 분석 결과"),{36,20,600,52},sectionFont,ink,one);if(!note.empty())textAt(dc,note,{360,24,816,52},smallFont,noteColor?noteColor:muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     card(dc,{36,64,300,540});textAt(dc,i18n::text(L"측정 기록"),{52,72,284,96},smallFont,muted,one);
     if(all.empty()){textAt(dc,fmt(L"아직 측정이 없습니다. 배그 훈련장에서 %ls를 눌러 시작하세요.",keyName(recoilcap::key()).c_str()),{52,110,284,200},smallFont,muted,DT_LEFT|DT_WORDBREAK);card(dc,{312,64,816,540});return;}
     if(!pickedAt){pickedAt=all[0].at;}const Rec* q=&all[0];
     for(int i=0;i<(int)all.size()&&i<8;i++){const Rec& r=all[i];RECT rr=listRow(i);bool on=r.at==pickedAt;if(on){q=&all[i];roundBox(dc,rr,RGB(26,42,82),RGB(52,92,255),12);}
-        int si=scopeIndex(r.scope);textAt(dc,r.weapon.empty()?std::wstring(i18n::text(L"모르는 총")):w16(r.weapon),{rr.left+14,rr.top+4,rr.right-80,rr.top+26},boldFont,ink,one);
+        int si=scopeIndex(r.scope);textAt(dc,r.bursts<0?std::wstring(i18n::text(L"스코프 사진")):r.weapon.empty()?std::wstring(i18n::text(L"모르는 총")):w16(r.weapon),{rr.left+14,rr.top+4,rr.right-80,rr.top+26},boldFont,ink,one);
         textAt(dc,(si>=0?std::wstring(i18n::text(scopeNames[si]))+L" · ":L"")+dateOf((double)r.at),{rr.left+14,rr.top+26,rr.right-80,rr.bottom-4},smallFont,muted,one);
-        textAt(dc,wfixed(r.vm*r.ratio,2),{rr.right-78,rr.top,rr.right-12,rr.bottom},boldFont,r.ratio>1.03?RGB(140,176,255):r.ratio<.97?RGB(240,170,120):RGB(96,210,150),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
-    card(dc,{312,64,816,540});textAt(dc,i18n::text(L"스코프"),{332,72,600,94},smallFont,muted,one);textAt(dc,i18n::text(L"총"),{332,142,520,162},smallFont,muted,one);
+        if(r.bursts<0){continue;}textAt(dc,wfixed(recoil::vClamp(r.vm*r.ratio),2),{rr.right-78,rr.top,rr.right-12,rr.bottom},boldFont,r.ratio>1.03?RGB(140,176,255):r.ratio<.97?RGB(240,170,120):RGB(96,210,150),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
+    card(dc,{312,64,816,540});textAt(dc,i18n::text(L"스코프"),{332,72,420,94},smallFont,muted,one);if(q->bursts>=0)textAt(dc,i18n::text(L"총"),{332,142,520,162},smallFont,muted,one);
+    // under each scope button: how many recognition pictures it has (three segments; green = enough)
+    // Players see the scope BlueAsh told by itself; only the developer PC (beta channel) names scopes to teach it.
+    if(!betaChannel()){int si=scopeIndex(q->scope);RECT chip={332,98,796,134};roundBox(dc,chip,RGB(14,22,46),RGB(30,46,86),12);
+        textAt(dc,si>=0?std::wstring(i18n::text(scopeNames[si])):std::wstring(i18n::text(L"알아보지 못함")),{348,98,560,134},boldFont,si>=0?ink:muted,one);
+        textAt(dc,i18n::text(L"화면을 보고 자동으로 인식"),{560,98,780,134},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    else{auto sn=scopeSamples(all);static HBRUSH emptyB=CreateSolidBrush(RGB(30,46,84)),partB=CreateSolidBrush(RGB(52,92,255)),fullB=CreateSolidBrush(RGB(96,210,150));
+     for(int i=0;i<scopeCount;i++){int x=332+i*67,k=std::min(sn[i],scopeSamplesEnough);for(int g=0;g<scopeSamplesEnough;g++){RECT b={x+g*21,138,x+g*21+20,141};FillRect(dc,&b,g<k?(k>=scopeSamplesEnough?fullB:partB):emptyB);}}
+     textAt(dc,i18n::text(L"버튼 아래 막대 = 배율 인식 자료 · 3칸이면 충분"),{420,72,796,94},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
     // the graph: where the crosshair went, the hand, the gun alone, and the gun at the suggested sensitivity (the laser)
     // two plots: left the gun against the hand turned over (they overlap when the pull matches), right where the crosshair
     // went and where it would have gone at the suggested sensitivity (the laser), each scaled to fit its own lines
+    if(q->bursts<0){int w=0,h=0;auto px=recoilcap::readPgm(dir()+L"\\recoil\\"+std::to_wstring(q->at)+L"-scope.pgm",w,h);RECT box={332,152,796,534};roundBox(dc,box,well,line,12);
+        textAt(dc,i18n::text(q->scope.empty()?L"이 사진의 배율을 위에서 골라 주세요":L"이 배율로 기억합니다 · 틀리면 다른 배율을 누르세요"),{348,160,780,186},smallFont,muted,one);
+        if(!px.empty()){std::vector<uint32_t> rgb(px.size());for(size_t i=0;i<px.size();i++)rgb[i]=0xFF000000u|(uint32_t)px[i]<<16|(uint32_t)px[i]<<8|px[i];BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
+            int s=330;SetStretchBltMode(dc,HALFTONE);StretchDIBits(dc,(332+796-s)/2,194,s,s,0,0,w,h,rgb.data(),&bi,DIB_RGB_COLORS,SRCCOPY);}
+        return;}
     Trace t=trace(q->at);RECT left={332,206,560,342},right={568,206,796,342};roundBox(dc,left,well,line,12);roundBox(dc,right,well,line,12);
     textAt(dc,i18n::text(L"겹칠수록 잘 잡은 것"),{left.left+10,left.top+6,left.right-8,left.top+26},smallFont,muted,one);textAt(dc,i18n::text(L"추천 감도면 이렇게 모입니다"),{right.left+10,right.top+6,right.right-8,right.top+26},smallFont,muted,one);
     if(!t.aim.empty()&&painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);std::vector<recoil::Pt> flip;for(auto& pt:t.hand)flip.push_back({pt.x,-pt.y});
@@ -474,8 +509,13 @@ void paintRecoil(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPS
      textAt(dc,lab,{hs.left+14,hs.top,hs.left+14+wd(captionFont,lab)+4,hs.bottom},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);int gx=hs.right-14-wd(smallBold,go);textAt(dc,go,{gx,hs.top,hs.right-14,hs.bottom},smallBold,RGB(140,176,255),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
      int x=hs.left+26+wd(captionFont,lab),lim=gx-16;
      if(!any)textAt(dc,i18n::text(L"이 측정에는 습관 정보가 없습니다 · 다시 측정하면 보입니다"),{x,hs.top,lim,hs.bottom},captionFont,muted,one);
-     else{auto hb=recoil::habits(t.each,t.hComp);int bads=0;for(auto& h:hb)bads+=!h.good;
-        for(auto& h:hb){if(bads&&h.good)continue;HabitStat hst{h.code,h.good,1,h.value};std::wstring nm=i18n::text(habitTexts[h.code].title),v=h.good?L"":habitValue(hst,pf.dpi);int need=14+wd(smallBold,nm)+(v.empty()?0:8+wd(captionFont,v))+18;if(x+need>lim)break;
+     else{auto hb=recoil::habits(t.each,t.hComp);int bads=0;for(auto& h:hb)bads+=!h.good&&!recoil::firstShotHabit(h.code);
+        /* the first shots first, whatever else: PUBG kicks hardest on them, so this is the verdict the player looks for */
+        {std::vector<double> fc;for(auto& b:t.each)if(b.ratio>0&&b.firstCatch>-900)fc.push_back(b.firstCatch);if(!fc.empty()){double m=recoil::median(fc);
+            const wchar_t* nm0=m>=recoil::CatchGood?L"초탄 반동을 잘 잡음":m<recoil::CatchBad?L"초탄 반동을 잘못 잡음":L"초탄 반동 보통";COLORREF c=m>=recoil::CatchGood?RGB(96,210,150):m<recoil::CatchBad?RGB(255,186,82):RGB(140,176,255);
+            std::wstring nm=i18n::text(nm0),v=fmt(L"처음 2발 반동 %d%% 잡음",(int)std::max(0.0,m));painting::circle(dc,{x,(hs.top+hs.bottom)/2-4,x+8,(hs.top+hs.bottom)/2+4},c,CLR_NONE);x+=14;
+            textAt(dc,nm,{x,hs.top,x+wd(smallBold,nm)+4,hs.bottom},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);x+=wd(smallBold,nm)+8;textAt(dc,v,{x,hs.top,x+wd(captionFont,v)+4,hs.bottom},captionFont,c,DT_LEFT|DT_VCENTER|DT_SINGLELINE);x+=wd(captionFont,v)+18;}}
+        for(auto& h:hb){if(recoil::firstShotHabit(h.code)||(bads&&h.good))continue;HabitStat hst{h.code,h.good,1,h.value};std::wstring nm=i18n::text(habitTexts[h.code].title),v=h.good?L"":habitValue(hst,pf.dpi);int need=14+wd(smallBold,nm)+(v.empty()?0:8+wd(captionFont,v))+18;if(x+need>lim)break;
             COLORREF c=h.good?RGB(96,210,150):RGB(255,186,82);painting::circle(dc,{x,(hs.top+hs.bottom)/2-4,x+8,(hs.top+hs.bottom)/2+4},c,CLR_NONE);x+=14;textAt(dc,nm,{x,hs.top,x+wd(smallBold,nm)+4,hs.bottom},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);x+=wd(smallBold,nm)+8;
             if(!v.empty()){textAt(dc,v,{x,hs.top,x+wd(captionFont,v)+4,hs.bottom},captionFont,c,DT_LEFT|DT_VCENTER|DT_SINGLELINE);x+=wd(captionFont,v);}x+=18;}
         if(hb.empty())textAt(dc,i18n::text(L"눈에 띄는 습관이 없습니다"),{x,hs.top,lim,hs.bottom},captionFont,muted,one);}}
@@ -492,11 +532,12 @@ void paintRecoil(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPS
     int dv=(int)std::lround((mult-1)*100);
     tile({332,396,560,474},true,i18n::text(L"수직 감도"),wfixed(q->vm,2),wfixed(sd.value,2),dv?fmt(dv>0?L"+%d%%":L"%d%%",dv):std::wstring(i18n::text(L"그대로")),
         sd.n>=3?fmt(L"최근 %d탄창 중간값 · 차이 ±%d%%",sd.n,(int)std::lround(sd.spread*100)):fmt(L"%d/5탄창 측정",sd.n));
-    if(cur>0){double to=aim::sliderFor(cur,mult);int ds=(int)std::lround(to-cur);tile({568,396,796,474},false,fmt(L"%ls 감도",i18n::text(scopeNames[si])),wfixed(cur,0),wfixed(to,0),ds?fmt(ds>0?L"+%d":L"%d",ds):std::wstring(i18n::text(L"그대로")),
-        std::wstring(i18n::text(L"둘 중 하나만 바꾸세요"))+L" · "+i18n::text(autoFire(q->scope)?L"연사":L"단발"));}
+    double sm=scopeMult(all,*q,sd.value);if(cur>0&&sm>0){double to=aim::sliderFor(cur,sm);int ds=(int)std::lround(to-cur);tile({568,396,796,474},false,fmt(L"%ls 감도",i18n::text(scopeNames[si])),wfixed(cur,0),wfixed(to,0),ds?fmt(ds>0?L"+%d":L"%d",ds):std::wstring(i18n::text(L"그대로")),
+        std::wstring(i18n::text(L"이 배율 기록으로 계산"))+L" · "+i18n::text(singleRec(*q)?L"단발":L"연사"));}
+    else if(cur>0&&baseScope(q->scope))tile({568,396,796,474},false,fmt(L"%ls 감도",i18n::text(scopeNames[si])),i18n::text(L"기준 배율 · 수직 감도로 맞춤"),L"",L"",L"");
     else tile({568,396,796,474},false,i18n::text(L"스코프 감도"),i18n::text(L"위에서 스코프를 고르면 표시"),L"",L"",L"");
     // the grip that fits this spray (values from PUBG's own patch notes)
-    Grip gp=gripFor(t,si>=0&&!autoFire(q->scope));roundBox(dc,{332,482,796,534},rowFill,line,14);
+    Grip gp=gripFor(t,singleRec(*q));roundBox(dc,{332,482,796,534},rowFill,line,14);
     {RECT ib={344,488,392,528};roundBox(dc,ib,RGB(14,22,46),RGB(30,46,86),10);int kind=gp.tile>=0?gp.tile:0;if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);attachment(g,kind,(ib.left+ib.right)/2.f-24.f,(ib.top+ib.bottom)/2.f-13.f,.6f,255,gp.tile>=0);}}
     textAt(dc,i18n::text(L"추천 손잡이")+std::wstring(L" · ")+i18n::text(gp.name),{406,486,652,508},boldFont,ink,one);
     textAt(dc,i18n::text(gp.why),{406,508,652,530},smallFont,muted,one);}
@@ -512,7 +553,7 @@ void paintAnalysis(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLI
     const COLORREF pal[]={RGB(96,140,255),RGB(96,210,150),RGB(255,186,82),RGB(255,104,134),RGB(172,138,255)};
     // the settings PUBG saved (GameUserSettings.ini, read only)
     aim::Sens sens=recoilcap::pubgSens();Profile pf=profile();card(dc,{36,64,300,540});textAt(dc,i18n::text(L"내 배그 설정"),{52,72,284,96},boldFont,ink,one);textAt(dc,i18n::text(L"배그 설정 파일에서 불러옴"),{52,96,284,116},smallFont,muted,one);
-    recoil::Steady sd=steadyFor(all,*q);if(sd.n==0){sd.target=q->vm*q->ratio;sd.value=recoil::nextStep(q->vm,sd.target);}double mult=sd.value/std::max(.01,q->vm),dv=(mult-1)*100;bool vAct=std::fabs(dv)>=3;
+    recoil::Steady sd=steadyFor(all,*q);if(sd.n==0){sd.target=recoil::vClamp(q->vm*q->ratio);sd.value=recoil::nextStep(q->vm,sd.target);}double mult=sd.value/std::max(.01,q->vm),dv=(mult-1)*100;bool vAct=std::fabs(dv)>=3;
     if(!sens.found){textAt(dc,i18n::text(L"배그 설정 파일을 찾지 못했습니다 · 배그를 한 번 켠 뒤 다시 열어 주세요"),{52,128,284,200},smallFont,muted,DT_LEFT|DT_WORDBREAK);}
     else{struct Row{std::wstring k,v;bool hot;};std::vector<Row> rows;double cm=aim::cm360c(sens.normalConv,pf.dpi,pf.yaw);
         rows.push_back({L"DPI",pf.dpi?std::to_wstring(pf.dpi):L"—",false});rows.push_back({i18n::text(L"일반"),wfixed(sens.normal,0),false});rows.push_back({L"cm/360",cm>0?wfixed(cm,1)+L" cm":L"—",false});
@@ -637,7 +678,7 @@ std::vector<LiveMatch> liveMatches(){std::vector<LiveRow> rows;std::istringstrea
     while(std::getline(in,l)){if(!l.empty()&&l.back()=='\r')l.pop_back();std::vector<std::string> c;std::stringstream ss(l);std::string x;while(std::getline(ss,x,'\t'))c.push_back(x);if(c.size()<13)continue;
         LiveRow r;r.at=atoll(c[0].c_str());r.match=atoll(c[1].c_str());r.weapon=c[2];r.scope=c[3];r.shots=atoi(c[4].c_str());r.hold=atof(c[5].c_str());r.ok=c[6]=="1";r.ratio=atof(c[7].c_str());r.vErr=atof(c[8].c_str());r.hErr=atof(c[9].c_str());r.wrong=atof(c[10].c_str());r.react=atof(c[11].c_str());r.breakAt=atoi(c[12].c_str());
         // the habit columns (rows from before they were recorded have none): one spray = one "magazine" for recoil::habits
-        if(r.ok&&c.size()>=20){recoil::Burst& b=r.habit;b.ratio=r.ratio;b.vErr=r.vErr;b.hErr=r.hErr;b.wrong=r.wrong;b.react=r.react;b.breakAt=r.breakAt;b.shots=r.shots;b.stall=atof(c[14].c_str());b.stallCnt=atol(c[15].c_str());b.lifts=atoi(c[16].c_str());b.jitter=atof(c[17].c_str());r.hComp=atof(c[18].c_str());
+        if(r.ok&&c.size()>=20){recoil::Burst& b=r.habit;b.ratio=r.ratio;b.vErr=r.vErr;b.hErr=r.hErr;b.wrong=r.wrong;b.react=r.react;b.breakAt=r.breakAt;b.shots=r.shots;b.stall=atof(c[14].c_str());b.stallCnt=atol(c[15].c_str());b.lifts=atoi(c[16].c_str());b.jitter=atof(c[17].c_str());r.hComp=atof(c[18].c_str());if(c.size()>=22){b.prePull=atof(c[20].c_str());b.firstCatch=atof(c[21].c_str());}
             std::stringstream cs(c[19]);std::string v;while(std::getline(cs,v,','))b.curve.push_back((float)atof(v.c_str()));r.hasHabit=b.curve.size()>=12;}
         if(r.at>0)rows.push_back(r);}
     std::vector<LiveMatch> v;for(auto& r:rows){long long key=r.match>0?r.match:-(r.at-(r.at%86400));LiveMatch* m=nullptr;for(auto& x:v)if(x.key==key)m=&x;if(!m){v.push_back({});m=&v.back();m->key=key;m->match=r.match>0;m->first=r.at;}m->last=std::max(m->last,r.at);m->first=std::min(m->first,r.at);m->rows.push_back(r);}
@@ -665,10 +706,12 @@ void paintLive(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS
 // 교전 습관: the same habit check on the long sprays of real matches (실전 기록), beside the practice captures. What shows only
 // in fights is usually tension or a moving target; the card on top says the one thing to fix first.
 int combatFrom=11;
-std::vector<HabitStat> liveHabitStats(int& sprays){sprays=0;std::vector<recoil::Burst> v;double hc=0;int hn=0;
-    for(auto& m:liveMatches()){for(auto it=m.rows.rbegin();it!=m.rows.rend()&&v.size()<40;++it)if(it->hasHabit){v.push_back(it->habit);if(it->hComp>-9){hc+=it->hComp;hn++;}}if(v.size()>=40)break;}
-    sprays=(int)v.size();std::vector<HabitStat> out;if(sprays<3)return out;
-    for(auto& h:recoil::habits(v,hn>=3?hc/hn:-9)){out.push_back({h.code,h.good,1,h.value});}std::stable_sort(out.begin(),out.end(),[](const HabitStat& a,const HabitStat& b){return !a.good&&b.good;});return out;}
+// Fights: presses of 0.7 s+ for every habit; every analysed press (0.4 s+, short bursts too) for the first-shot ones.
+std::vector<HabitStat> liveHabitStats(int& sprays){sprays=0;std::vector<recoil::Burst> v,f;double hc=0;int hn=0;
+    for(auto& m:liveMatches()){for(auto it=m.rows.rbegin();it!=m.rows.rend()&&f.size()<60;++it)if(it->hasHabit){f.push_back(it->habit);if(it->hold>=.7&&v.size()<40){v.push_back(it->habit);if(it->hComp>-9){hc+=it->hComp;hn++;}}}if(f.size()>=60)break;}
+    sprays=(int)f.size();std::vector<HabitStat> out;if(sprays<3)return out;
+    if(v.size()>=3)for(auto& h:recoil::habits(v,hn>=3?hc/hn:-9)){if(!recoil::firstShotHabit(h.code))out.push_back({h.code,h.good,1,h.value});}
+    for(auto& h:recoil::firstHabits(f)){out.push_back({h.code,h.good,1,h.value});}std::stable_sort(out.begin(),out.end(),[](const HabitStat& a,const HabitStat& b){return !a.good&&b.good;});return out;}
 void paintCombat(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;int of=0,sprays=0;auto pr=habitStats(of);auto fi=liveHabitStats(sprays);Profile p=profile();COLORREF warn=RGB(255,186,82),ok=RGB(96,210,150),bg=RGB(12,20,42);
     textAt(dc,i18n::text(L"교전 습관"),{36,20,360,52},sectionFont,ink,one);
     textAt(dc,fmt(L"실전 연사 %d번 · 연습 측정 %d번",sprays,of),{360,24,816,52},smallFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
@@ -702,7 +745,7 @@ void paintCombat(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPS
             std::wstring val=habitValue(h,p.dpi);SIZE z={};HGDIOBJ o=SelectObject(dc,captionFont);GetTextExtentPoint32W(dc,val.c_str(),(int)val.size(),&z);SelectObject(dc,o);int vx=r.right-12-z.cx;
             textAt(dc,i18n::text(habitTexts[h.code].title),{r.left+32,r.top,vx-8,r.bottom},smallBold,ink,one);textAt(dc,val,{r.right-12-z.cx,r.top,r.right-12,r.bottom},captionFont,c,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);y+=44;}};
     column({36,186,420,540},L"연습할 때",pr,fi,false,of>0,i18n::text(L"훈련장에서 반동을 측정하면 표시됩니다"));
-    column({432,186,816,540},L"교전할 때",fi,pr,true,sprays>=3,fmt(L"실전 연사가 %d번 더 필요합니다 (0.7초 이상 누른 연사)",std::max(0,3-sprays)));
+    column({432,186,816,540},L"교전할 때",fi,pr,true,sprays>=3,livecap::enabled()?fmt(L"실전 연사가 %d번 더 필요합니다 (0.4초 이상 누른 연사)",std::max(0,3-sprays)):std::wstring(i18n::text(L"실전 자동 기록이 꺼져 있어 교전 기록이 없습니다. 아래 자동 기록 켜기를 누르면 배그에서 쏠 때마다 기록합니다 (Insert는 누르지 않아도 됩니다)")));
     textAt(dc,i18n::text(L"교전은 적을 따라가며 쏜 움직임이 섞여 참고용입니다"),{452,506,796,532},captionFont,muted,one);}
 void paintRecoilSettings(HDC dc){textAt(dc,i18n::text(L"반동 분석 설정"),{36,20,816,52},sectionFont,ink);
     card(dc,{36,64,816,236});textAt(dc,i18n::text(L"측정 키 · 배그가 앞에 있을 때만 씁니다"),{56,78,796,100},smallFont,muted);
@@ -785,7 +828,7 @@ const int proCx[]={56,316,374,432,490,548,612};
 std::vector<int> proOrder(int m,double mine){std::vector<int> o;for(int i=0;i<proCount;i++)o.push_back(i);if(proSort<0)return o;
     auto key=[&](int i)->double{const Pro& r=pros[i];switch(proSort){case 1:return r.dpi;case 2:return r.normal;case 3:return r.vertical;case 4:return r.aim;case 5:return r.ads;case 6:return mine>0?std::fabs(proVal(r,m)-mine):proVal(r,m);default:return 0;}};
     std::stable_sort(o.begin(),o.end(),[&](int a,int b){if(proSort==0){int c=_wcsicmp(pros[a].name,pros[b].name);return proDesc?c>0:c<0;}double ka=key(a),kb=key(b);return proDesc?ka>kb:ka<kb;});return o;}
-double proY=0,proGoal=0;int proHover=-1;bool proDrag=false,proBarHot=false,proHelpHot=false;int proGrab=0;
+double proY=0,proGoal=0;int proHover=-1;bool proDrag=false,proBarHot=false,proHelpHot=false,proClosestHot=false;int proGrab=0;
 RECT proHelp(){SIZE z{};HDC d=GetDC(nullptr);auto o=SelectObject(d,smallFont);std::wstring t=i18n::text(proHead());if(proSort==6)t+=L" ▾";GetTextExtentPoint32W(d,t.c_str(),(int)t.size(),&z);SelectObject(d,o);ReleaseDC(nullptr,d);int x=std::min(612+(int)z.cx+6,770);return {x,146,x+24,170};} // the "?" after the cm/360 header
 int proMax(){return std::max(0,proCount*proRow-(proBottom-proTop));}
 RECT proBar(){int track=proBottom-proTop,th=std::max(36,track*track/std::max(1,proCount*proRow)),ty=proTop+(int)((track-th)*(proMax()?proY/proMax():0));return {800,ty,808,ty+th};}
@@ -815,19 +858,22 @@ void cmValue(HDC dc,double c,int right,int top,int bottom,COLORREF col,bool cm=t
 void cmGauge(HDC dc,int x,int w,int cy,double c,double mine,bool hot,double lo=0,double hi=80){auto at=[&](double v){return std::clamp((v-lo)/(hi-lo)*w,0.0,(double)w);};roundBox(dc,{x,cy-3,x+w,cy+3},RGB(22,34,66),RGB(22,34,66),6);int fw=(int)std::max(6.0,at(c));
     roundBox(dc,{x,cy-3,x+fw,cy+3},hot?RGB(120,160,255):RGB(52,92,255),hot?RGB(120,160,255):RGB(52,92,255),6);
     if(mine>0){int mx=x+(int)at(mine);painting::circle(dc,{mx-5,cy-5,mx+5,cy+5},RGB(240,244,255),RGB(13,22,44),2.f);}}
+// mine on the pros' scale (the default turn rate, even after a calibration)
+double proMine(const Profile& p,int m){return m==0?aim::cm360c(p.conv,p.dpi):m==1?p.vertical:m==2?(p.targeting>0?aim::cm360(p.targeting,p.dpi):0):(p.ini.scoping>0?aim::cm360(p.ini.scoping,p.dpi):0);}
+int proClosest(double mine,int m){int c=-1;double gap=1e9;if(mine>0)for(int i=0;i<proCount;i++){double v=proVal(pros[i],m);if(std::fabs(v-mine)<gap){gap=std::fabs(v-mine);c=i;}}return c;}
+const RECT proClosestBox={598,68,808,126}; // the "most similar player" card: pressing it scrolls the table to that row
 void paintPro(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS,mid=DT_CENTER|DT_VCENTER|DT_SINGLELINE;Profile p=profile();const int m=proMode;
-    // mine on the pros' scale (the default turn rate, even after a calibration)
-    double mine=m==0?aim::cm360c(p.conv,p.dpi):m==1?p.vertical:m==2?(p.targeting>0?aim::cm360(p.targeting,p.dpi):0):(p.ini.scoping>0?aim::cm360(p.ini.scoping,p.dpi):0);
+    double mine=proMine(p,m);
     const bool cm=m!=1;const double lo=m==1?.5:0,hi=proRange(m,mine);
     textAt(dc,i18n::text(L"프로게이머 설정"),{36,20,400,52},sectionFont,ink,one);
     // which setting is compared: a segmented switch
     roundBox(dc,{proSeg(0).left-3,17,proSeg(3).right+3,55},RGB(14,24,48),line,19);
     for(int k=0;k<4;k++){RECT q=proSeg(k);bool on=k==m;if(on)roundBox(dc,q,RGB(52,92,255),RGB(52,92,255),16);textAt(dc,i18n::text(proModes[k]),q,on?boldFont:smallFont,on?RGB(255,255,255):muted,mid);}
-    int closest=-1;double gap=1e9;if(mine>0)for(int i=0;i<proCount;i++){double c=proVal(pros[i],m);if(std::fabs(c-mine)<gap){gap=std::fabs(c-mine);closest=i;}}
+    int closest=proClosest(mine,m);
     card(dc,{36,62,816,128});textAt(dc,i18n::text(L"내 감도"),{56,72,300,92},smallFont,muted,one);
     textAt(dc,fmt(L"DPI %d · 일반 %ls · 수직 %ls · 조준 %ls · 조준경 %ls",p.dpi,wfixed(p.normal,0).c_str(),wfixed(p.vertical,2).c_str(),p.targeting>0?wfixed(p.targeting,0).c_str():L"–",p.ini.scoping>0?wfixed(p.ini.scoping,0).c_str():L"–"),{56,94,440,118},boldFont,ink,one);
     if(mine>0){roundBox(dc,{440,84,590,118},RGB(20,32,64),RGB(52,92,255),17);textAt(dc,cm?std::wstring(L"cm/360"):std::wstring(i18n::text(L"수직")),{454,84,520,118},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);cmValue(dc,mine,578,84,118,RGB(240,244,255),cm);}
-    if(closest>=0){const Pro& r=pros[closest];proAvatar(dc,606,76,40,r,true);textAt(dc,i18n::text(L"가장 비슷한 선수"),{654,72,796,92},smallFont,muted,one);
+    if(closest>=0){const Pro& r=pros[closest];if(proClosestHot)roundBox(dc,proClosestBox,RGB(26,42,82),RGB(52,92,255),14);proAvatar(dc,606,76,40,r,true);textAt(dc,i18n::text(L"가장 비슷한 선수"),{654,72,796,92},smallFont,muted,one);
         textAt(dc,r.name,{654,94,746,118},boldFont,RGB(170,196,255),one);cmValue(dc,proVal(r,m),796,94,118,RGB(170,196,255),cm);}
     // the table: the compared setting's column in cobalt
     card(dc,{36,136,816,540});const int* cx=proCx;const wchar_t* head[]={L"선수",L"DPI",L"일반",L"수직",L"조준",L"조준경",proHead()};const int pick=2+m;auto ord=proOrder(m,mine);
@@ -873,10 +919,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         
         {HWND rb=addSetting(h,L"BUTTON",i18n::text(L"결과 보기"),BS_OWNERDRAW|WS_TABSTOP,280,312,240,56,532);SetWindowLongPtrW(rb,GWLP_USERDATA,1);}pageButton(h,i18n::text(L"실전 기록"),536,320,140,571);pageButton(h,L"",596,556,220,572);pageButton(h,i18n::text(L"설정"),688,320,108,533);pageButton(h,i18n::text(L"이 감도 적용"),236,556,180,549,true);pageButton(h,i18n::text(L"자세한 분석"),436,556,180,570);pageButton(h,i18n::text(L"총 쏘는 습관 보기"),636,556,180,573,true);pageButton(h,i18n::text(L"교전 습관 보기"),376,556,200,574,true);
         pageButton(h,i18n::text(L"반응 속도"),170,482,116,534,true);pageButton(h,i18n::text(L"표적 반응"),294,482,116,535);
-        for(int i=0;i<scopeCount;i++)pageButton(h,i18n::text(scopeNames[i]),332+i*77,96,69,540+i);
+        for(int i=0;i<scopeCount;i++)pageButton(h,i18n::text(scopeNames[i]),332+i*67,96,62,580+i);
         pageButton(h,i18n::text(L"부착물 보기"),664,488,120,548);{HWND cb=addSetting(h,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,332,164,240,320,547);SendMessageW(cb,CB_ADDSTRING,0,(LPARAM)i18n::text(L"모르는 총"));for(auto n:weaponNames)SendMessageW(cb,CB_ADDSTRING,0,(LPARAM)w16(n).c_str());}
         for(int i=0;i<6;i++)pageButton(h,keyName(recoilKeys[i]).c_str(),56+i*124,108,116,550+i);
-        for(int i=0;i<scopeCount;i++){pageSwitch(h,i18n::text(scopeNames[i]),i<3?56:436,296+(i%3)*56,340,44,560+i);}pageButton(h,i18n::text(L"다른 계정으로 로그인"),226,406,400,517);
+        for(int i=0;i<scopeCount;i++){pageSwitch(h,i18n::text(scopeNames[i]),i<4?56:436,296+(i%4)*56,340,44,560+i);}pageButton(h,i18n::text(L"다른 계정으로 로그인"),226,406,400,517);
         if(!linked()&&num(load(L"profile.txt"),"noaccount")!=1){onboarding=true;setView(1);}else if(!linked()){afterAccount();}else{afterAccount();} /* a saved account is used until 계정 변경 */
 #ifdef BLUEASH_TT
         recoilcap::demo(win);
@@ -903,12 +949,12 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         case 530:case 531:homeTab=id-530;for(int i:{530,531})InvalidateRect(GetDlgItem(h,i),nullptr,FALSE);layout();break;
         case 532:setView(7);break;
         case 549:{auto all=recs();for(auto& r:all)if(r.at==pickedAt){KV ap;ap["at"]=std::to_string((long long)time(nullptr));ap["from.vertical"]=fixed(r.vm,2);double sv=steadyFor(all,r).value;ap["vertical"]=fixed(sv,2);Profile pf=profile();ap["from.normal"]=fixed(pf.normal,0);save(L"applied.txt",ap);Profile q2=pf;q2.vertical=sv;remember(q2,"apply");
-            setNote(fmt(L"감도 적용 완료 · %ls",dateOf((double)time(nullptr)).c_str()),RGB(96,210,150));InvalidateRect(h,nullptr,FALSE);}break;} /* the moment the change starts: matches before and after are compared */case 548:attPick=-1;setView(9);break;case 570:setView(10);break;case 573:habitsFrom=10;setView(12);break;case 574:combatFrom=view;setView(13);break;case 571:setView(11);break;case 572:{KV kv=load(L"profile.txt");kv["live"]=livecap::enabled()?"0":"1";save(L"profile.txt",kv);setView(11);break;}case 533:settingsFrom=view;setView(8);break;
+            setNote(fmt(L"감도 적용 완료 · %ls",dateOf((double)time(nullptr)).c_str()),RGB(96,210,150));InvalidateRect(h,nullptr,FALSE);}break;} /* the moment the change starts: matches before and after are compared */case 548:attPick=-1;setView(9);break;case 570:setView(10);break;case 573:habitsFrom=10;setView(12);break;case 574:combatFrom=view;setView(13);break;case 571:setView(11);break;case 572:{KV kv=load(L"profile.txt");kv["live"]=livecap::enabled()?"0":"1";save(L"profile.txt",kv);setView(view==13?13:11);break;}case 533:settingsFrom=view;setView(8);break;
         case 534:case 535:{Profile p=profile();aimprac::Options o;o.conv=p.conv;o.vertical=p.vertical;o.yaw=p.yaw;o.radius=radiusFor(id==535?12:p.distance);o.key=p.key;o.test=id==534?1:2;o.speed=num(load(L"profile.txt"),"rspeed",1);aimprac::onSpeed=[](double v){KV kv=load(L"profile.txt");kv["rspeed"]=fixed(v,2);save(L"profile.txt",kv);}; /* a bigger target on the still screen */
             aimprac::onReact=[](int test,double avg,double best,int n,int misses){KV kv=load(L"reaction.txt");std::string k=std::to_string(test);double was=num(kv,("best"+k).c_str());if(!was||avg<was)kv["best"+k]=fixed(avg,1);kv["last"+k]=fixed(avg,1);save(L"reaction.txt",kv);
                 appendLine(L"reaction.tsv",std::to_string((long long)time(nullptr))+"\t"+k+"\t"+fixed(avg,1)+"\t"+fixed(best,1)+"\t"+std::to_string(n)+"\t"+std::to_string(misses));if(page)InvalidateRect(page,nullptr,FALSE);};
             if(!aimprac::open(page,o)){setNote(i18n::text(L"연습 화면을 열지 못했습니다."),danger);}break;}
-        case 540:case 541:case 542:case 543:case 544:case 545:case 546:{auto all=recs();for(auto& r:all)if(r.at==pickedAt)r.scope=r.scope==scopeCodes[id-540]?"":scopeCodes[id-540];saveRecs(all);for(auto& r:all)if(r.at==pickedAt)recoilcap::learnScope(r.at,r.scope);for(int i=540;i<=546;i++)InvalidateRect(GetDlgItem(h,i),nullptr,FALSE);InvalidateRect(h,nullptr,FALSE);break;}
+        case 580:case 581:case 582:case 583:case 584:case 585:case 586:case 587:{auto all=recs(true);for(auto& r:all)if(r.at==pickedAt)r.scope=r.scope==scopeCodes[id-580]?"":scopeCodes[id-580];saveRecs(all);for(auto& r:all)if(r.at==pickedAt)recoilcap::learnScope(r.at,r.scope);for(int i=0;i<scopeCount;i++)InvalidateRect(GetDlgItem(h,580+i),nullptr,FALSE);InvalidateRect(h,nullptr,FALSE);break;}
         case 550:case 551:case 552:case 553:case 554:case 555:{KV kv=load(L"profile.txt");kv["rkey"]=std::to_string(recoilKeys[id-550]);save(L"profile.txt",kv);recoilcap::rekey(win);for(int i=550;i<=555;i++)InvalidateRect(GetDlgItem(h,i),nullptr,FALSE);InvalidateRect(h,nullptr,FALSE);break;}
         case 560:case 561:case 562:case 563:case 564:case 565:case 566:{bool on=!checked(h,id);checkBox(h,id,on);KV kv=load(L"profile.txt");kv[std::string("auto.")+scopeCodes[id-560]]=on?"1":"0";save(L"profile.txt",kv);break;}
         case 518:{KV kv=load(L"profile.txt");kv["noaccount"]="1";save(L"profile.txt",kv);afterAccount();break;} /* the analysis needs no account; 계정 연결 stays on the home card */
@@ -927,7 +973,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_DRAWITEM:{auto* ds=(DRAWITEMSTRUCT*)lp;int id=(int)ds->CtlID;
         // the platform and type choices: the picked one drawn as the primary (cobalt) button
         if(id==530||id==531){SetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA,homeTab==id-530?1:0);}
-        if(id>=540&&id<=546){std::string sc;for(auto& r:recs())if(r.at==pickedAt)sc=r.scope;SetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA,sc==scopeCodes[id-540]?1:0);}
+        if(id>=580&&id<580+scopeCount){std::string sc;for(auto& r:recs(true))if(r.at==pickedAt)sc=r.scope;SetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA,sc==scopeCodes[id-580]?1:0);}
         if(id>=550&&id<=555){SetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA,recoilcap::key()==recoilKeys[id-550]?1:0);}
         if(id==511||id==512||(id>=522&&id<=525)){wchar_t b[16]={};GetWindowTextW(GetDlgItem(h,521),b,16);bool on=id==511?pickShard=="steam":id==512?pickShard=="kakao":_wtoi(b)==dpiPresets[id-522];SetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA,on?1:0);}
         drawButton(ds);return TRUE;}
@@ -936,8 +982,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_MOUSEWHEEL:if(view==4){proScrollTo(h,proGoal-GET_WHEEL_DELTA_WPARAM(wp)/120.0*proRow*2,false);return 0;}break;
     case WM_MOUSEMOVE:if(view==4){POINT pt={(short)LOWORD(lp),(short)HIWORD(lp)};TRACKMOUSEEVENT te{sizeof te,TME_LEAVE,h,0};TrackMouseEvent(&te);
         if(proDrag){int track=proBottom-proTop;RECT t=proBar();int th=t.bottom-t.top;if(track>th)proScrollTo(h,(double)(pt.y-proGrab-proTop)/(track-th)*proMax(),true);return 0;}
-        RECT t=proBar(),q=proHelp();bool hot=pt.x>=796&&pt.x<=812&&pt.y>=t.top&&pt.y<=t.bottom,hq=PtInRect(&q,pt);RECT sw={proSeg(0).left,proSeg(0).top,proSeg(3).right,proSeg(3).bottom};if(PtInRect(&sw,pt)||(pt.y>=142&&pt.y<=174&&pt.x>=proCx[0]&&pt.x<proHelp().left-2))SetCursor(LoadCursorW(nullptr,IDC_HAND));int hv=proRowAt(pt);if(hot!=proBarHot||hv!=proHover||hq!=proHelpHot){proBarHot=hot;proHover=hv;proHelpHot=hq;SetCursor(LoadCursorW(nullptr,hq?IDC_HAND:IDC_ARROW));InvalidateRect(h,nullptr,FALSE);}return 0;}break;
-    case WM_MOUSELEAVE:if(view==4&&(proHover>=0||proBarHot||proHelpHot)){proHover=-1;proBarHot=false;proHelpHot=false;InvalidateRect(h,nullptr,FALSE);}return 0;
+        RECT t=proBar(),q=proHelp();bool hot=pt.x>=796&&pt.x<=812&&pt.y>=t.top&&pt.y<=t.bottom,hq=PtInRect(&q,pt);RECT sw={proSeg(0).left,proSeg(0).top,proSeg(3).right,proSeg(3).bottom};if(PtInRect(&sw,pt)||(pt.y>=142&&pt.y<=174&&pt.x>=proCx[0]&&pt.x<proHelp().left-2))SetCursor(LoadCursorW(nullptr,IDC_HAND));bool hc=PtInRect(&proClosestBox,pt)&&proClosest(proMine(profile(),proMode),proMode)>=0;if(hc)SetCursor(LoadCursorW(nullptr,IDC_HAND));if(hc!=proClosestHot){proClosestHot=hc;RECT b=proClosestBox;InvalidateRect(h,&b,FALSE);}int hv=proRowAt(pt);if(hot!=proBarHot||hv!=proHover||hq!=proHelpHot){proBarHot=hot;proHover=hv;proHelpHot=hq;SetCursor(LoadCursorW(nullptr,hq?IDC_HAND:IDC_ARROW));InvalidateRect(h,nullptr,FALSE);}return 0;}break;
+    case WM_MOUSELEAVE:if(view==4&&(proHover>=0||proBarHot||proHelpHot||proClosestHot)){proHover=-1;proBarHot=false;proHelpHot=false;proClosestHot=false;InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_LBUTTONUP:if(proDrag){proDrag=false;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_CAPTURECHANGED:if(proDrag&&(HWND)lp!=h){proDrag=false;InvalidateRect(h,nullptr,FALSE);}break;
     case WM_SETCURSOR:if(view==7&&!recs().empty()){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);RECT r=resultHabitRect();if(PtInRect(&r,c)){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}if(view==0&&homeHabitShown){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);RECT r=homeHabitRect();if(PtInRect(&r,c)){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}if(view==0){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);RECT r=homeCombatRect();if(PtInRect(&r,c)){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}if(view==9){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);for(int i=0;i<7;i++){RECT r=attRect(i);if(PtInRect(&r,c)){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}}break;
@@ -945,6 +991,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(view==9){for(int i=0;i<7;i++){RECT r=attRect(i);if(PtInRect(&r,pt)){attPick=i;InvalidateRect(h,nullptr,FALSE);return 0;}}}
         if(view==4){for(int k=0;k<4;k++){RECT sg=proSeg(k);if(PtInRect(&sg,pt)){if(proMode!=k){proMode=k;InvalidateRect(h,nullptr,FALSE);}return 0;}}}
         if(view==4&&pt.y>=142&&pt.y<=174){RECT q=proHelp();for(int k=0;k<7;k++){int x1=k<6?proCx[k+1]-4:q.left-2;if(pt.x>=proCx[k]&&pt.x<x1){if(proSort==k)proDesc=!proDesc;else{proSort=k;proDesc=k>=1&&k<=5;}proY=proGoal=0;InvalidateRect(h,nullptr,FALSE);return 0;}}}
+        if(view==4&&PtInRect(&proClosestBox,pt)){double mine=proMine(profile(),proMode);int c=proClosest(mine,proMode);if(c>=0){auto ord=proOrder(proMode,mine);for(size_t k=0;k<ord.size();k++)if(ord[k]==c){proScrollTo(h,(double)k*proRow-(proBottom-proTop-proRow)/2.0,false);break;}}return 0;}
         if(view==4){RECT q=proHelp();if(PtInRect(&q,pt)){POINT a={q.left,q.top},z={q.right,q.bottom};ClientToScreen(h,&a);ClientToScreen(h,&z);showHelpAt(77,{a.x,a.y,z.x,z.y});InvalidateRect(h,nullptr,FALSE);return 0;}}
         if(view==4&&proMax()>0&&pt.x>=796&&pt.x<=812&&pt.y>=proTop&&pt.y<proBottom){RECT t=proBar();int th=t.bottom-t.top;
             if(pt.y<t.top||pt.y>t.bottom){int track=proBottom-proTop;proScrollTo(h,(double)(pt.y-th/2-proTop)/std::max(1,track-th)*proMax(),true);t=proBar();}
@@ -953,7 +1000,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(view==0){RECT r=homeCombatRect();if(PtInRect(&r,pt)){combatFrom=0;setView(13);return 0;}}
         if(view==7&&!recs().empty()){RECT r=resultHabitRect();if(PtInRect(&r,pt)){habitsFrom=7;setView(12);return 0;}}
         if(view==11){auto lm=liveMatches();for(int i=0;i<(int)lm.size()&&i<8;i++){RECT rr=listRow(i);if(PtInRect(&rr,pt)){livePick=lm[i].key;InvalidateRect(h,nullptr,FALSE);return 0;}}}
-        if(view==7){auto all=recs();for(int i=0;i<(int)all.size()&&i<8;i++){RECT rr=listRow(i);if(PtInRect(&rr,pt)){pickedAt=all[i].at;setView(7);return 0;}}}for(int id:{513,521}){RECT b=fieldBox(id);if(IsWindowVisible(GetDlgItem(h,id))&&PtInRect(&b,pt))SetFocus(GetDlgItem(h,id));}return 0;}
+        if(view==7){auto all=recs(true);for(int i=0;i<(int)all.size()&&i<8;i++){RECT rr=listRow(i);if(PtInRect(&rr,pt)){pickedAt=all[i].at;setView(7);return 0;}}}for(int id:{513,521}){RECT b=fieldBox(id);if(IsWindowVisible(GetDlgItem(h,id))&&PtInRect(&b,pt))SetFocus(GetDlgItem(h,id));}return 0;}
     case WM_TIMER:if(wp==8){double d=proGoal-proY;if(std::fabs(d)<.6){proY=proGoal;KillTimer(h,8);}else proY+=d*.28;InvalidateRect(h,nullptr,FALSE);return 0;}
         if(wp==7&&IsWindowVisible(h)&&stillOk&&stillView==view){RECT a=motionRect();int w=a.right-a.left,hh=a.bottom-a.top;if(w>0){ /* a frame of motion: the still picture under motionRect plus the moving parts, straight to the screen (no WM_PAINT of the whole page) */
         HDC dc=dpi::getDC(h);HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,w,hh);auto o=SelectObject(mem,bmp);SetViewportOrgEx(mem,-a.left,-a.top,nullptr);BitBlt(mem,a.left,a.top,w,hh,stillDC,a.left,a.top,SRCCOPY);paintMotion(mem);SetViewportOrgEx(mem,0,0,nullptr);BitBlt(dc,a.left,a.top,w,hh,mem,0,0,SRCCOPY);SelectObject(mem,o);DeleteObject(bmp);DeleteDC(mem);ReleaseDC(h,dc);}}return 0;
