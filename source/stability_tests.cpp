@@ -73,6 +73,17 @@ int main(){
      auto r=build({crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll"),crash(L"2026-11-08T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll")},540);assert(r.size()==2&&r[0].causeSure==Level::Medium);
      auto g=build({live(L"2026-11-06T05:18:45Z",L"141",L"a.dmp"),crash(L"2026-11-06T05:19:45Z",L"G.exe",exe,L"x.dll",L"C:\\x.dll")},540);
      for(auto& c:g)if(c.kind==Kind::GameCrash)assert(std::wstring(c.causes[0].title)==L"그래픽카드 응답 실패"&&c.causeSure==Level::Medium);}
+    // Power: RTX 5080 (NVML limit 360 W) + Ryzen 7 -> 850 W recommended; an overclocked 450 W limit raises it; unknown card = no verdict.
+    {Power p{L"NVIDIA GeForce RTX 5080",L"AMD Ryzen 7 5800X 8-Core Processor",360,0,0};p.cpuW=cpuWatts(p.cpu);assert(p.cpuW==142&&recommendedPsu(p)==850&&powerFit(p)==PowerFit::NotPicked);
+     Power oc=p;oc.gpuW=450;assert(recommendedPsu(oc)==1000);Power amd{L"AMD Radeon RX 7900 XTX",L"",0,0,0};assert(recommendedPsu(amd)==850);
+     assert(recommendedPsu(Power{L"Microsoft Basic Display Adapter",L"",0,0,650})==0&&powerFit(Power{L"Microsoft Basic Display Adapter",L"",0,0,650})==PowerFit::Unknown);
+     // A 650 W PSU with that card: a power cut after a GPU failure says "power shortage" first; 1000 W keeps capacity out.
+     p.psu=650;auto v=build({live(L"2026-11-09T06:52:30Z",L"141",L"a-20261109-1552.dmp"),kp41(L"2026-11-09T06:53:22Z")},540,p);
+     assert(v[0].fit==(int)PowerFit::Short&&v[0].need==850&&std::wstring(v[0].causes[0].title)==L"파워 용량 부족"&&v[0].causeSure==Level::Medium&&std::wstring(v[0].title)==L"전력 부족으로 컴퓨터가 꺼진 것으로 보입니다");
+     for(auto& k:v[0].causes)assert(std::wstring(k.title)!=L"그래픽카드 전원 공급 부족 (파워 용량·케이블)");
+     p.psu=1000;auto e=build({live(L"2026-11-09T06:52:30Z",L"141",L"a-20261109-1552.dmp"),kp41(L"2026-11-09T06:53:22Z")},540,p);
+     assert(e[0].fit==(int)PowerFit::Enough&&std::wstring(e[0].causes[0].title)==L"파워 노후 또는 그래픽카드 전원 케이블"&&e[0].causeSure==Level::Low);
+     auto u=build({kp41(L"2026-11-09T06:53:22Z",true)},540,p);assert(u[0].fit==0);} // the player held the power button: no power verdict
     // Power button held: the user turned it off.
     {auto v=build({kp41(L"2026-11-09T06:53:22Z",true)},540);assert(v[0].userPower);}
     // Two separate restarts stay two incidents; repeats are counted.

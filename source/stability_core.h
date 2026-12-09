@@ -26,7 +26,7 @@ struct Code {std::wstring label,value;};
 struct Cause {const wchar_t* title;std::vector<std::wstring> evidence,against,checks;};
 struct Incident {Kind kind=Kind::None;Time time=0,boot=0;std::vector<Event> events;bool userPower=false,recovered=false;int repeats=0;
     const wchar_t* title=L"";const wchar_t* summary=L"";Level kindSure=Level::Unknown,causeSure=Level::Unknown;std::vector<Cause> causes;std::vector<const wchar_t*> steps;
-    std::vector<Code> codes;std::vector<std::wstring> searches;std::wstring stopName,module,process;int severity=0;}; // severity: 0 info, 1 amber, 2 red
+    std::vector<Code> codes;std::vector<std::wstring> searches;std::wstring stopName,module,process;int severity=0;int need=0;int fit=0;}; // need: recommended PSU W; fit: PowerFit (power cuts only) // severity: 0 info, 1 amber, 2 red
 
 // ---- XML (EvtRender output): the few fields we read, without a parser library.
 inline std::wstring unescape(std::wstring s){const std::pair<const wchar_t*,const wchar_t*> m[]={{L"&lt;",L"<"},{L"&gt;",L">"},{L"&quot;",L"\""},{L"&apos;",L"'"},{L"&amp;",L"&"}};
@@ -134,12 +134,38 @@ inline ModKind moduleKind(const std::wstring& module,bool inGame){std::wstring m
     if(m==L"ntdll.dll"||m==L"kernelbase.dll"||m==L"kernel32.dll"||m==L"ucrtbase.dll"||starts({L"msvcp1",L"vcruntime1"})||m==L"combase.dll"||m==L"d3d11.dll"||m==L"dxgi.dll"||m==L"d3d12core.dll"||m==L"user32.dll")return ModKind::System;
     return inGame?ModKind::Game:ModKind::Other;}
 
+// ---- Power. Windows cannot read a power supply's wattage, so the player picks it once (psu, 0 = not picked); BlueAsh
+// compares it with what this PC needs: the graphics card's own power limit (NVML) or, without NVML, its board power by
+// name; the CPU's power by its class; and the makers' recommended PSU for that card. A shortfall is the strongest
+// suspicion for a sudden power cut, never a proof (an old PSU or a loose cable cuts power too).
+struct Power {std::wstring gpu,cpu;int gpuW=0,cpuW=0,psu=0;};
+enum class PowerFit {Unknown,NotPicked,Short,Enough};
+inline bool has(const std::wstring& s,const wchar_t* w){return lower(s).find(w)!=std::wstring::npos;}
+// Typical CPU package power under load (AMD PPT / Intel PL2, rounded); unknown CPUs 125 W.
+inline int cpuWatts(const std::wstring& n){bool k=has(n,L"k ")||has(n,L"kf")||has(n,L"ks")||(lower(n).size()&&lower(n).back()==L'k');
+    struct C{const wchar_t* w;int high,low;};static const C t[]={{L"ultra 9",253,253},{L"ultra 7",253,253},{L"ultra 5",181,181},{L"i9-",253,219},{L"i7-",253,219},{L"i5-",181,148},{L"i3-",89,89},{L"ryzen 9",200,200},{L"ryzen 7",142,142},{L"ryzen 5",105,88},{L"ryzen 3",65,65}};
+    for(auto& c:t){if(!has(n,c.w)){continue;}if(has(n,L"ryzen 9")&&has(n,L"x3d")){return 162;}if(has(n,L"ryzen 5")){return has(n,L"x")?c.high:c.low;}return k?c.high:c.low;}return 125;}
+// Board power by name, longest names first (for cards NVML does not report: AMD, Intel, older drivers); 0 = unknown.
+struct GpuSpec {const wchar_t* name;int watts,psu;}; // psu: the maker's recommended system power supply
+inline const GpuSpec* gpuSpec(const std::wstring& n){static const GpuSpec t[]={
+    {L"rtx 5090",575,1000},{L"rtx 5080",360,850},{L"rtx 5070 ti",300,750},{L"rtx 5070",250,650},{L"rtx 5060 ti",180,600},{L"rtx 5060",145,550},
+    {L"rtx 4090",450,850},{L"rtx 4080",320,750},{L"rtx 4070 ti",285,700},{L"rtx 4070",200,650},{L"rtx 4060 ti",165,550},{L"rtx 4060",115,550},
+    {L"rtx 3090 ti",450,850},{L"rtx 3090",350,750},{L"rtx 3080 ti",350,750},{L"rtx 3080",320,750},{L"rtx 3070 ti",290,750},{L"rtx 3070",220,650},{L"rtx 3060 ti",200,600},{L"rtx 3060",170,550},
+    {L"rx 9070 xt",304,750},{L"rx 9070",220,650},{L"rx 7900 xtx",355,800},{L"rx 7900 xt",315,750},{L"rx 7900 gre",260,700},{L"rx 7800 xt",263,700},{L"rx 7700 xt",245,700},{L"rx 7600",165,550},
+    {L"rx 6950 xt",335,850},{L"rx 6900 xt",300,850},{L"rx 6800 xt",300,750},{L"rx 6800",250,650},{L"rx 6700 xt",230,650}};
+    std::wstring l=lower(n);for(auto& s:t)if(l.find(s.name)!=std::wstring::npos)return &s;return nullptr;}
+// Recommended PSU: the maker's figure, or (card + CPU + 100 W rest) x 1.4 for short power spikes, whichever is higher,
+// rounded up to 50 W (an overclocked card's higher limit raises it). 0 = the card is unknown.
+inline int recommendedPsu(const Power& p){const GpuSpec* s=gpuSpec(p.gpu);int g=p.gpuW>0?p.gpuW:(s?s->watts:0);if(g<=0)return 0;
+    int f=((g+(p.cpuW>0?p.cpuW:125)+100)*14/10+49)/50*50;return std::max(f,s?s->psu:0);}
+inline PowerFit powerFit(const Power& p){int need=recommendedPsu(p);if(!need)return PowerFit::Unknown;if(p.psu<=0)return PowerFit::NotPicked;return p.psu<need?PowerFit::Short:PowerFit::Enough;}
+
 // ---- Analysis. The texts are Korean source keys of the app's catalog (i18n_native.json), shown through i18n::text.
 inline const Event* first(const Incident& c,Kind k){for(auto& e:c.events)if(kindOf(e)==k)return &e;return nullptr;}
 inline void addCode(Incident& c,const std::wstring& label,const std::wstring& value){if(value.empty())return;for(auto& x:c.codes)if(x.label==label&&x.value==value)return;c.codes.push_back({label,value});}
 inline void addSearch(Incident& c,const std::wstring& q){if(q.empty())return;for(auto& s:c.searches)if(s==q)return;c.searches.push_back(q);}
 // powerLossCount: Kernel-Power 41 records in the whole window (repeats raise the weight of a hardware cause, never prove it).
-inline void analyze(Incident& c,int powerLossCount){
+inline void analyze(Incident& c,int powerLossCount,const Power& pw){
     Kind top=Kind::None;for(auto& e:c.events)if(rank(kindOf(e))>rank(top))top=kindOf(e);c.kind=top;c.repeats=powerLossCount;
     const Event* gpu=first(c,Kind::GpuTimeout);const Event* hw=first(c,Kind::Hardware);
     // Identifiers that are really in the records: event IDs with their providers, codes, modules.
@@ -169,7 +195,16 @@ inline void analyze(Incident& c,int powerLossCount){
         else{c.title=L"컴퓨터가 정상적으로 종료되지 않았습니다";c.summary=L"전원이 갑자기 끊겼거나 시스템이 멈춘 뒤 다시 시작된 것으로 보입니다. 현재 기록만으로는 원인을 알기 어렵습니다.";c.causeSure=Level::Unknown;
             c.causes.push_back({L"전원 공급 문제 또는 시스템 멈춤",{L"Windows가 비정상 종료를 기록했습니다"},{L"종료 직전 다른 오류 기록이 없습니다",L"정전·멀티탭 문제일 수도 있습니다"},{L"같은 문제가 어떤 게임·상황에서 반복되는지 적어 두세요"}});}
         if(powerLossCount>=3)for(auto& k:c.causes)k.evidence.push_back(L"최근 90일 동안 같은 종료가 여러 번 반복됐습니다");
-        c.steps={L"최근 바꾼 설정을 되돌려 보세요",L"전원 케이블과 그래픽카드 연결 상태를 확인하세요",L"같은 문제가 어떤 게임·상황에서 반복되는지 적어 두세요"};break;
+        c.steps={L"최근 바꾼 설정을 되돌려 보세요",L"전원 케이블과 그래픽카드 연결 상태를 확인하세요",L"같은 문제가 어떤 게임·상황에서 반복되는지 적어 두세요"};
+        if(!c.userPower){PowerFit f=powerFit(pw);c.fit=(int)f;c.need=recommendedPsu(pw);
+            if(f==PowerFit::Short){c.title=L"전력 부족으로 컴퓨터가 꺼진 것으로 보입니다";c.summary=L"사용 중인 그래픽카드에 비해 파워 용량이 낮습니다. 게임처럼 그래픽카드가 전력을 많이 쓸 때 파워가 버티지 못하고 꺼지는 경우가 많아, 전력 부족이 가장 의심됩니다.";c.causeSure=Level::Medium;
+                std::vector<std::wstring> ev={L"파워 용량이 이 그래픽카드의 권장 파워보다 낮습니다",L"블루스크린 없이 전원이 끊긴 형태"};if(gpu)ev.push_back(L"꺼지기 직전 그래픽카드 응답 실패 기록");
+                if(!c.causes.empty()&&std::wstring(c.causes[0].title)==L"그래픽카드 전원 공급 부족 (파워 용량·케이블)")c.causes.erase(c.causes.begin());
+                c.causes.insert(c.causes.begin(),{L"파워 용량 부족",ev,{L"파워의 노후 상태는 확인할 수 없습니다"},{L"권장 용량 이상의 파워로 바꾸기",L"교체 전까지 그래픽카드 전력 제한을 70~80%로 낮추기"}});
+                c.steps={L"권장 용량 이상의 파워로 바꾸는 것을 고려하세요",L"교체 전까지 그래픽카드 전력 제한을 70~80%로 낮춰 보세요",L"전원 케이블과 그래픽카드 연결 상태를 확인하세요"};}
+            else if(f==PowerFit::Enough){for(auto& k:c.causes)if(std::wstring(k.title)==L"그래픽카드 전원 공급 부족 (파워 용량·케이블)"){k.title=L"파워 노후 또는 그래픽카드 전원 케이블";k.against.insert(k.against.begin(),L"파워 용량은 이 그래픽카드의 권장 이상입니다");}
+                for(auto& k:c.causes)if(std::wstring(k.title)==L"전원 공급 문제 또는 시스템 멈춤")k.against.insert(k.against.begin(),L"파워 용량은 이 그래픽카드의 권장 이상입니다");}}
+        break;
     case Kind::BugCheck:{c.severity=2;unsigned long b=bugCode(*first(c,Kind::BugCheck));c.title=L"블루스크린(시스템 오류)으로 다시 시작됐습니다";c.summary=L"Windows가 심각한 오류를 감지해 멈췄습니다. 오류 코드는 기술 정보에서 확인할 수 있습니다.";
         if(b==0x116||b==0x117||b==0x141||b==0x113||b==0x119){c.causeSure=Level::Medium;c.causes.push_back({L"그래픽 드라이버 또는 그래픽카드",{L"그래픽 관련 오류 코드"},{L"덤프 분석을 하지 않아 원인 드라이버는 확인되지 않았습니다"},{L"그래픽 드라이버를 깨끗하게 다시 설치",L"최근 바꾼 그래픽 설정을 되돌려 보세요"}});}
         else if(b==0x124){c.causeSure=Level::Medium;c.causes.push_back({L"하드웨어 오류 (CPU·메모리·메인보드·전원)",{L"하드웨어 오류 코드"},{L"어느 부품인지는 이 코드만으로 알 수 없습니다"},{L"오버클럭·XMP를 끄고 확인",L"Windows 메모리 진단 실행"}});}
@@ -217,7 +252,7 @@ inline void analyze(Incident& c,int powerLossCount){
     default:break;}
     if(gpu&&c.kind!=Kind::GpuTimeout)for(auto& e:c.events)if(isLive(e)&&gpuLive(liveCode(e)))addSearch(c,L"LiveKernelEvent "+e.get(L"P1")+L" "+stopName(liveCode(e)));}
 inline int countPowerLoss(const std::vector<Event>& all){int n=0;for(auto& e:all)if(kindOf(e)==Kind::PowerLoss)n++;return n;}
-inline std::vector<Incident> build(const std::vector<Event>& all,long long utcOffsetMinutes){auto out=group(all,utcOffsetMinutes);int n=countPowerLoss(all);for(auto& c:out)analyze(c,n);
+inline std::vector<Incident> build(const std::vector<Event>& all,long long utcOffsetMinutes,const Power& pw=Power()){auto out=group(all,utcOffsetMinutes);int n=countPowerLoss(all);for(auto& c:out)analyze(c,n,pw);
     // Evidence across incidents: the same crash again (same program, module and code), or the graphics card failing to
     // respond up to 3 minutes before. Each raises the weight of a cause one step, never past medium.
     for(auto& c:out){if(c.kind!=Kind::GameCrash||c.causes.empty())continue;const Event* e=first(c,Kind::GameCrash);int same=0;

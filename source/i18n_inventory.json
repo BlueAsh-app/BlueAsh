@@ -2047,7 +2047,8 @@
     "key": "저장하지 못했습니다.",
     "files": [
       "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui.h",
+      "stability_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -2193,6 +2194,14 @@
   },
   {
     "key": "프로게이머 설정 보기",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%ls 버튼을 눌러 감도를 맞추세요",
     "files": [
       "aim_ui.h"
     ],
@@ -7240,7 +7249,7 @@
     "exclusion": ""
   },
   {
-    "key": "그래픽 설정",
+    "key": "DLSS 5 적용",
     "files": [
       "ModeSwitch.cpp",
       "perf_ui.h",
@@ -7387,7 +7396,7 @@
     "exclusion": ""
   },
   {
-    "key": "화질 향상(DLSS 5), 프레임 설정, 성능 분석을 게임별로 합니다.",
+    "key": "NVIDIA DLSS 5로 게임 화질을 높입니다. 지원 게임에 적용하고, 프리셋·프레임 제한·성능 분석도 게임별로 합니다.",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -10704,7 +10713,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.34.1\r\n알림: ",
+    "key": "BlueAsh 2.35.0\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -11585,6 +11594,14 @@
   },
   {
     "key": "환경에 맞게 자동 적용 기능을 설정합니다.",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "목록에서 게임을 고르고 원하는 설정값을 지정해 저장하면, 그 게임이 시작될 때 자동으로 게임 모드로 바뀝니다.",
     "files": [
       "settings_ui.h"
     ],
@@ -12784,6 +12801,94 @@
     "exclusion": ""
   },
   {
+    "key": "전력 부족으로 컴퓨터가 꺼진 것으로 보입니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사용 중인 그래픽카드에 비해 파워 용량이 낮습니다. 게임처럼 그래픽카드가 전력을 많이 쓸 때 파워가 버티지 못하고 꺼지는 경우가 많아, 전력 부족이 가장 의심됩니다.",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 용량이 이 그래픽카드의 권장 파워보다 낮습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 용량 부족",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워의 노후 상태는 확인할 수 없습니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "권장 용량 이상의 파워로 바꾸기",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교체 전까지 그래픽카드 전력 제한을 70~80%로 낮추기",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "권장 용량 이상의 파워로 바꾸는 것을 고려하세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "교체 전까지 그래픽카드 전력 제한을 70~80%로 낮춰 보세요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 노후 또는 그래픽카드 전원 케이블",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 용량은 이 그래픽카드의 권장 이상입니다",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "블루스크린(시스템 오류)으로 다시 시작됐습니다",
     "files": [
       "stability_core.h"
@@ -13608,6 +13713,14 @@
     "exclusion": ""
   },
   {
+    "key": "파워 용량을 저장했습니다.",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "발생",
     "files": [
       "stability_ui.h"
@@ -13633,6 +13746,54 @@
   },
   {
     "key": "먼저 해 볼 것",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사용 중인 그래픽카드에 비해 파워가 낮습니다 · 전력 부족이 가장 의심됩니다",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 용량은 이 그래픽카드에 충분합니다 · 파워 노후나 전원 케이블을 확인해 보세요",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워 용량을 고르면 그래픽카드와 비교해 드립니다",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%ls 최대 %dW · CPU 약 %dW · 권장 파워 %dW 이상",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": " · 꺼지기 직전 %dW (최대의 %d%%)",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "내 파워",
     "files": [
       "stability_ui.h"
     ],

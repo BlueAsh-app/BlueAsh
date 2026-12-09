@@ -22,12 +22,17 @@
 | | Features |
 | --- | --- |
 | 🎮 **Game & normal modes** | Switch NVIDIA display colour and browser volume with one hotkey; per-game profiles switch automatically when a game starts. |
-| 🗺️ **Escape from Tarkov** | In-game map with extracts, quests (with guides and photos), bosses, keys and your floor; draw routes together with friends; item prices with barter/craft value and loot grade; story chapter helper; raid-start and trader-restock alerts. |
+| 🗺️ **Escape from Tarkov** | In-game map with extracts, quests (with guides and photos), bosses, keys and your floor; draw routes together with friends; item prices with barter/craft value and loot grade; story chapter helper; raid-start, trader-restock and AFK-disconnect alerts. |
 | 🪂 **PUBG** | Plane boarding alert, fixed vehicles and secret rooms on the map, Sound Boost for footsteps (with a distance test), and Aim Lab: recoil analysis, shooting habits, reaction tests and pro player settings. |
 | 🔔 **Phone alerts** | Connect your phone with a QR code for away-from-keyboard, raid, boarding, flea market sale, restock and server alerts. |
-| ✨ **Graphics settings** | Configure DLSS 5 for compatible games and hardware, preview presets, frame limits and performance analysis; changed files can be restored. |
+| ✨ **Apply DLSS 5** | Configure DLSS 5 for compatible games and hardware, preview presets, frame limits and performance analysis; changed files can be restored. |
 | 🛡️ **PC care** | Windows optimization with a change history you can undo, and Stability Guard, which explains sudden shutdowns, blue screens, graphics driver resets and game crashes in plain words. |
 | 🧩 **More** | Translate supported mod text locally on your own PC, 13 languages, light on resources. |
+
+## Safe and light
+
+- **Is the Windows warning a problem?** No. BlueAsh is not malware. A code-signing certificate costs money every year, so releases are not signed yet, and Windows shows an "unknown publisher" (SmartScreen) warning for unsigned apps. Choose **More info → Run anyway**. All source code is public in this repository.
+- **Does it cost frame rate?** Hardly. Everyday CPU use stays under 1% (about 0.4% measured on a 16-thread PC), and heavier work runs briefly on background threads.
 
 Features, automatic detection and compatibility differ by game and configuration. Some tools use game logs, screen capture or OCR; BlueAsh never reads or changes game memory. For online games, check the game's current rules before using third-party tools. BlueAsh is not affiliated with or endorsed by game publishers or NVIDIA.
 
@@ -63,7 +68,7 @@ Make footsteps easier to hear without making gunshots louder than the game made 
 
 1. Visit **[blueash.app](https://blueash.app/)** or [GitHub Releases](https://github.com/BlueAsh-app/BlueAsh/releases/latest).
 2. Download and run the Windows installer, **BlueAsh-Setup-<version>.exe**.
-3. Choose your language and explore **Dashboard**, **Game tools**, **Graphics settings** and **PC stability**.
+3. Choose your language and explore **Dashboard**, **Game tools**, **Apply DLSS 5** and **PC stability**.
 
 Available for Windows 10/11, 64-bit. NVIDIA display controls and graphics features require compatible hardware. See the [privacy policy](https://blueash.pages.dev/privacy.html) for information about updates, anonymous usage statistics and connected features.
 
@@ -72,7 +77,9 @@ Available for Windows 10/11, 64-bit. NVIDIA display controls and graphics featur
 <details>
 <summary>한국어 · Korean</summary>
 
-BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, 지원 게임의 DLSS 5 설정, 모드 번역, Windows 최적화와 PC 안정성 확인도 제공합니다. 게임과 환경에 따라 지원 기능이 다릅니다. 새로 추가된 기능: 친구와 타르코프 지도에 동선 같이 그리기, 시세 카드의 물물교환·제작 이득과 루팅 등급, 배그 에임랩(반동 분석·사격 습관·반응 속도·프로 설정 비교)과 발소리를 키우는 사운드 부스트, 갑자기 꺼짐·블루스크린·게임 충돌 원인을 알려 주는 PC 안정성(스테이블 가드).
+BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, 지원 게임의 DLSS 5 설정, 모드 번역, Windows 최적화와 PC 안정성 확인도 제공합니다. 게임과 환경에 따라 지원 기능이 다릅니다. 새로 추가된 기능: 친구와 타르코프 지도에 동선 같이 그리기, 시세 카드의 물물교환·제작 이득과 루팅 등급, 배그 에임랩(반동 분석·사격 습관·반응 속도·프로 설정 비교)과 발소리를 키우는 사운드 부스트, 갑자기 꺼짐·블루스크린·게임 충돌 원인을 알려 주는 PC 안정성(스테이블 가드), 상인 재입고·잠수 종료 알림, 건물 안 층 표시.
+
+**Windows 경고가 떠도 안심하세요.** BlueAsh는 악성 프로그램이 아닙니다. 코드 서명 인증서는 매년 비용이 들어 아직 서명하지 못해 '알 수 없는 게시자' 경고가 뜨는 것이며, 소스 코드는 모두 공개돼 있습니다(추가 정보 → 실행). 평소 CPU 사용률은 1% 미만이라 게임 프레임에 거의 영향이 없습니다.
 
 [공식 사이트에서 다운로드](https://blueash.app/) · [문제 및 기능 제안](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>

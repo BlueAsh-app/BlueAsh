@@ -5,7 +5,7 @@
 #include <winevt.h>
 #include "stability_core.h"
 namespace stabcollect {
-struct Result {std::vector<stability::Event> events;std::wstring error;bool denied=false;};
+struct Result {std::vector<stability::Event> events;std::wstring error;bool denied=false;stability::Power power;};
 inline std::wstring renderXml(EVT_HANDLE e){DWORD used=0,props=0;EvtRender(nullptr,e,EvtRenderEventXml,0,nullptr,&used,&props);if(!used)return L"";std::wstring b(used/sizeof(wchar_t)+1,L'\0');
     if(!EvtRender(nullptr,e,EvtRenderEventXml,(DWORD)(b.size()*sizeof(wchar_t)),&b[0],&used,&props)){return L"";}b.resize(wcslen(b.c_str()));return b;}
 inline std::wstring formatMessage(EVT_HANDLE pub,EVT_HANDLE e){if(!pub)return L"";DWORD used=0;EvtFormatMessage(pub,e,0,0,nullptr,EvtFormatMessageEvent,0,nullptr,&used);if(!used)return L"";std::wstring b(used+1,L'\0');
@@ -62,6 +62,15 @@ struct Recorder {std::vector<Row> ring;std::mutex lock;std::atomic<bool> running
         int n=WideCharToMultiByte(CP_UTF8,0,t.c_str(),(int)t.size(),nullptr,0,nullptr,nullptr);std::string u(n,'\0');WideCharToMultiByte(CP_UTF8,0,t.c_str(),(int)t.size(),&u[0],n,nullptr,nullptr);
         std::wstring path=telemetryPath(),tmp=path+L".tmp";FILE* f=_wfopen(tmp.c_str(),L"wb");if(!f)return;bool ok=fwrite(u.data(),1,u.size(),f)==u.size();fclose(f);if(ok)MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING);else DeleteFileW(tmp.c_str());}};
 inline Recorder recorder;
+// ---- This PC for the power check: the graphics card and its enforced power limit (NVML; other cards by name through the
+// display adapter), the CPU name, and the PSU wattage the player picked (psu.txt, 0 = not picked). Worker threads only.
+inline std::wstring psuPath(){return dataDir()+L"\\psu.txt";}
+inline int readPsu(){FILE* f=_wfopen(psuPath().c_str(),L"rb");if(!f)return 0;int w=0;if(fscanf(f,"%d",&w)!=1)w=0;fclose(f);return w>=200&&w<=3000?w:0;}
+inline bool savePsu(int w){FILE* f=_wfopen(psuPath().c_str(),L"wb");if(!f)return false;bool ok=fprintf(f,"%d",w)>0;fclose(f);return ok;}
+inline stability::Power power(){stability::Power p;dlssgpu::Nvml n;auto g=n.read();if(g.ok){p.gpu=std::wstring(g.name.begin(),g.name.end());p.gpuW=(int)g.limitW;}
+    if(p.gpu.empty()){DISPLAY_DEVICEW d={};d.cb=sizeof(d);for(DWORD i=0;EnumDisplayDevicesW(nullptr,i,&d,0);i++)if(d.StateFlags&DISPLAY_DEVICE_PRIMARY_DEVICE){p.gpu=d.DeviceString;break;}}
+    wchar_t b[256]={};DWORD sz=sizeof(b);if(RegGetValueW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString",RRF_RT_REG_SZ,nullptr,b,&sz)==ERROR_SUCCESS)p.cpu=b;
+    while(!p.cpu.empty()&&p.cpu.back()==L' '){p.cpu.pop_back();}p.cpuW=stability::cpuWatts(p.cpu);p.psu=readPsu();return p;}
 // Readings from both files (this session and the previous one), oldest first; gpu/driver from the newest header.
 inline std::vector<Row> readings(std::wstring* gpu=nullptr,std::wstring* driver=nullptr){std::vector<Row> out;
     for(bool prev:{true,false}){FILE* f=_wfopen(telemetryPath(prev).c_str(),L"rb");if(!f)continue;std::string raw;char b[4096];size_t n;while((n=fread(b,1,sizeof b,f))>0)raw.append(b,n);fclose(f);

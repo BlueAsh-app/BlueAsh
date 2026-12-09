@@ -11,6 +11,8 @@ HWND page=nullptr;std::vector<int> view,monthKeys;int monthSel=0;int drag=0,drag
 Time wantTime=0; // set by the alert's 원인 분석: select the incident nearest to it
 std::wstring techBody;std::vector<std::wstring> techLines;int techTop=0,techWidth=0;std::vector<Incident> incidents;int sel=0,listTop=0,tab=0;bool loading=false,tech=false,denied=false;std::wstring collectError,gpuName,gpuDriver,status;
 std::vector<stabcollect::Row> rows;HFONT mono=nullptr;
+std::vector<Event> lastEvents;Power power;std::vector<std::pair<RECT,int>> psuChips; // power check: this PC, and the PSU chips drawn on the power card
+const int psuChoices[]={550,650,750,850,1000,1200};
 const COLORREF amber=RGB(255,184,77);
 COLORREF severityColor(int s){return s>=2?danger:s==1?amber:blue;}
 const wchar_t* levelWord(Level l){return l==Level::High?L"높음":l==Level::Medium?L"보통":l==Level::Low?L"낮음":L"판단 불가";}
@@ -28,7 +30,7 @@ std::vector<stabcollect::Change> changesBefore(const Incident& c){std::vector<st
     WIN32_FIND_DATAW f;HANDLE h=FindFirstFileW((dlssui::root()+L"\\*").c_str(),&f);
     if(h!=INVALID_HANDLE_VALUE){do{if(!(f.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||f.cFileName[0]==L'.')continue;std::wstring dir=dlssui::root()+L"\\"+f.cFileName,name=f.cFileName;
             for(auto& g:dlssui::games)if(dlssui::keyOf(g)==name)name=g.e.name;
-            for(const wchar_t* file:{L"\\applied.txt",L"\\written.txt"}){Time t=stabcollect::fileTime(dir+file);if(t&&t>=from&&t<=c.time+minute){out.push_back({t,std::wstring(i18n::text(L"그래픽 설정"))+L" · DLSS 5 · "+name,86});break;}}}while(FindNextFileW(h,&f));FindClose(h);}
+            for(const wchar_t* file:{L"\\applied.txt",L"\\written.txt"}){Time t=stabcollect::fileTime(dir+file);if(t&&t>=from&&t<=c.time+minute){out.push_back({t,std::wstring(i18n::text(L"DLSS 5 적용"))+L" · DLSS 5 · "+name,86});break;}}}while(FindNextFileW(h,&f));FindClose(h);}
     std::sort(out.begin(),out.end(),[](auto& a,auto& b){return a.time>b.time;});return out;}
 
 std::wstring programAt(const Incident& c,const std::vector<stabcollect::Row>& readings);
@@ -133,7 +135,7 @@ void place(){RECT r;GetClientRect(page,&r);cw=std::max(852L,r.right);ch=std::max
 void scan();
 void loaded(stabcollect::Result* r){loading=false;denied=r->denied;collectError=r->error;rows=stabcollect::readings(&gpuName,&gpuDriver);
     if(gpuName.empty()){dlssgpu::Nvml n;auto g=n.read();if(g.ok){gpuName=std::wstring(g.name.begin(),g.name.end());gpuDriver=std::wstring(g.driver.begin(),g.driver.end());}}
-    incidents=build(r->events,stabcollect::utcOffset());sel=incidents.empty()?-1:0;listTop=0;monthSel=0;
+    lastEvents=r->events;power=r->power;incidents=build(r->events,stabcollect::utcOffset(),power);sel=incidents.empty()?-1:0;listTop=0;monthSel=0;
     monthKeys.clear();for(auto& c:incidents){int k=monthOf(c.time);if(std::find(monthKeys.begin(),monthKeys.end(),k)==monthKeys.end())monthKeys.push_back(k);}
     if(wantTime){long long best=-1;for(int i=0;i<(int)incidents.size();i++){long long d=(long long)incidents[i].time-(long long)wantTime;if(d<0){d=-d;}if(d<=60*(long long)minute&&(best<0||d<best)){best=d;sel=i;}}wantTime=0;}
     layoutChips();if(sel>=0){for(int m=0;m<(int)monthKeys.size();m++)if(monthKeys[m]==monthOf(incidents[sel].time))monthSel=m;}buildView();
@@ -142,9 +144,12 @@ void loaded(stabcollect::Result* r){loading=false;denied=r->denied;collectError=
     showButtons();}
 // Each scan has a number; a result from an older one (the page was left and opened again meanwhile) is dropped.
 int scanGen=0;
+// The player picked their PSU: saved, and the incidents are analysed again from the same records (the same one stays selected).
+void pickPsu(int v){if(!stabcollect::savePsu(v)){setStatus(i18n::text(L"저장하지 못했습니다."));return;}power.psu=v;Time keep=current()?current()->time:0;
+    incidents=build(lastEvents,stabcollect::utcOffset(),power);for(int i=0;i<(int)incidents.size();i++)if(incidents[i].time==keep)sel=i;buildView();InvalidateRect(page,nullptr,FALSE);setStatus(i18n::text(L"파워 용량을 저장했습니다."));}
 void scan(){if(loading)return;loading=true;tech=false;status.clear();showButtons();
     struct Job{HWND page;int gen;};auto* j=new Job{page,++scanGen};
-    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(Job*)p;auto* r=new stabcollect::Result(stabcollect::collect(90));if(!PostMessageW(j->page,WM_APP+231,(WPARAM)j->gen,(LPARAM)r))delete r;delete j;return 0;},j,0,nullptr);
+    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(Job*)p;auto* r=new stabcollect::Result(stabcollect::collect(90));r->power=stabcollect::power();if(!PostMessageW(j->page,WM_APP+231,(WPARAM)j->gen,(LPARAM)r))delete r;delete j;return 0;},j,0,nullptr);
     if(t)CloseHandle(t);else{delete j;loading=false;showButtons();}}
 
 RECT techBox(){return {36,84,cw-36,ch-132};}const int techLineH=20;
@@ -194,7 +199,22 @@ void paintDetail(HDC dc,const Incident& c){int x=detL,w=detR();
             if(steps)textAt(dc,std::to_wstring(i+1)+L".",{q.left+pad,yy,q.left+pad+20,yy+20},smallBold,blue,DT_LEFT|DT_TOP|DT_SINGLELINE);else roundBox(dc,{q.left+pad+4,yy+7,q.left+pad+10,yy+13},amber,amber,6);
             textAt(dc,t,{q.left+pad+22,yy,q.right-pad,yy+hh+2},smallFont,mint,DT_LEFT|DT_WORDBREAK);yy+=hh+10;}}
     // Context: the program in use, the readings just before, BlueAsh's own recent change (the graphics or optimization page has the undo).
-    int y=top+ch2+14;RECT ctx={x,y,w,y+96};roundBox(dc,ctx,rowFill,line,16);int lx=x+pad,ly=y+14;
+    int y=top+ch2+14;RECT ctx={x,y,w,y+96};roundBox(dc,ctx,rowFill,line,16);int lx=x+pad,ly=y+14;psuChips.clear();
+    // A power cut: the power card instead (verdict, what this PC needs, the PSU the player picks, the last GPU draw).
+    if(c.kind==Kind::PowerLoss&&!c.userPower&&c.fit!=(int)PowerFit::Unknown){PowerFit f=(PowerFit)c.fit;
+        COLORREF vc=f==PowerFit::Short?danger:f==PowerFit::Enough?RGB(110,220,150):ink;
+        glyph(dc,f==PowerFit::Short?0xE945:0xE83F,{lx-2,ly-1,lx+20,ly+21},iconFont,vc);
+        textAt(dc,f==PowerFit::Short?L"사용 중인 그래픽카드에 비해 파워가 낮습니다 · 전력 부족이 가장 의심됩니다":f==PowerFit::Enough?L"파워 용량은 이 그래픽카드에 충분합니다 · 파워 노후나 전원 케이블을 확인해 보세요":L"파워 용량을 고르면 그래픽카드와 비교해 드립니다",
+            {lx+26,ly,w-pad,ly+22},smallBold,vc,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        std::wstring g=power.gpu;for(const wchar_t* cut:{L"NVIDIA GeForce ",L"NVIDIA ",L"AMD Radeon ",L"AMD "})if(g.rfind(cut,0)==0){g=g.substr(wcslen(cut));break;}
+        const GpuSpec* spec=gpuSpec(power.gpu);int gw=power.gpuW>0?power.gpuW:(spec?spec->watts:0);wchar_t b[300];swprintf(b,300,i18n::text(L"%ls 최대 %dW · CPU 약 %dW · 권장 파워 %dW 이상"),g.c_str(),gw,power.cpuW,c.need);std::wstring info=b;
+        if(auto r=before(c))if(r->watts>=0&&gw>0){swprintf(b,300,i18n::text(L" · 꺼지기 직전 %dW (최대의 %d%%)"),r->watts,r->watts*100/gw);info+=b;}
+        textAt(dc,info,{lx+26,ly+26,w-pad,ly+46},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        int cx=lx+26;textAt(dc,L"내 파워",{cx,ly+52,cx+90,ly+76},captionFont,mint,DT_LEFT|DT_VCENTER|DT_SINGLELINE);{auto o=SelectObject(dc,captionFont);SIZE z{};const wchar_t* lab=i18n::text(L"내 파워");GetTextExtentPoint32W(dc,lab,(int)wcslen(lab),&z);SelectObject(dc,o);cx+=z.cx+12;}
+        for(int v:psuChoices){std::wstring t=std::to_wstring(v)+L"W";int cwid2=pillWidth(dc,t)-8;RECT r={cx,ly+51,cx+cwid2,ly+77};if(r.right>w-pad)break;bool on=power.psu==v;bool low=v<c.need;
+            roundBox(dc,r,on?(low?painting::mixColor(panel,danger,.35):blue):rowFill,on?(low?danger:blue):(low?painting::mixColor(panel,danger,.45):line),26);
+            textAt(dc,t,r,captionFont,on?RGB(255,255,255):low?painting::mixColor(mint,danger,.45):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);psuChips.push_back({r,v});cx=r.right+5;}
+        return;}
     std::wstring prog=programAt(c,rows);textAt(dc,std::wstring(i18n::text(L"사용 중이던 프로그램"))+L": "+(prog.empty()?std::wstring(i18n::text(L"기록에서 확인되지 않음")):prog),{lx,ly,w-pad,ly+22},smallBold,prog.empty()?muted:ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     std::wstring s;if(auto r=before(c)){wchar_t b[200];auto v=[](int n,const wchar_t* u){return n<0?std::wstring(i18n::text(L"측정 불가")):std::to_wstring(n)+u;};
         swprintf(b,200,L"%ls %ls · %ls · %ls",i18n::text(L"직전 그래픽카드"),v(r->gpu,L"%").c_str(),v(r->temp,L"°C").c_str(),v(r->watts,L"W").c_str());s=b;s+=L" ("+std::wstring(i18n::text(L"마지막 측정"))+L" "+when(r->time)+L")";}
@@ -227,7 +247,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         eraseCarbon(h,m);paint(m);BitBlt(dc,0,0,r.right,r.bottom,m,0,0,SRCCOPY);SelectObject(m,o);DeleteObject(b);DeleteDC(m);EndPaint(h,&ps);return 0;}
     case WM_MOUSEWHEEL:if(tech){techTop=std::max(0,techTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));RECT r=techBox();InvalidateRect(h,&r,FALSE);return 0;}if(!tech&&(int)view.size()>visibleRows()){int d=GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1;listTop=std::clamp(listTop+d,0,(int)view.size()-visibleRows());InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_SETCURSOR:if((HWND)wp==h){POINT p;GetCursorPos(&p);ScreenToClient(h,&p);bool hand=false;
-            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else{for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){RECT r=rowRect(i);hand|=PtInRect(&r,p)!=FALSE;}HDC d=GetDC(h);for(auto& q:chipRects(d))hand|=PtInRect(&q,p)!=FALSE;ReleaseDC(h,d);}
+            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else{for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){RECT r=rowRect(i);hand|=PtInRect(&r,p)!=FALSE;}HDC d=GetDC(h);for(auto& q:chipRects(d))hand|=PtInRect(&q,p)!=FALSE;ReleaseDC(h,d);for(auto& q:psuChips)hand|=PtInRect(&q.first,p)!=FALSE;}
             {RECT tr,th;if((tech?techBar(tr,th):listBar(tr,th))&&PtInRect(&tr,p))hand=true;}
             if(hand){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}break;
     // Scroll bars: press the thumb and drag; pressing the track jumps there and keeps dragging.
@@ -240,7 +260,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(!PtInRect(&th,p)){int n=tech?(int)techLines.size():(int)view.size(),vis=tech?techVisible():visibleRows(),span=(tr.bottom-tr.top)-(th.bottom-th.top);top=std::clamp((int)((p.y-tr.top-(th.bottom-th.top)/2)*(n-vis)/std::max(1L,(long)span)),0,n-vis);}
             drag=which;dragY0=p.y;dragTop0=top;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}}
         if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);if(PtInRect(&r,p)&&i!=tab){tab=i;showButtons();}}}
-        else{HDC d=GetDC(h);auto chips=chipRects(d);ReleaseDC(h,d);for(int m=0;m<(int)chips.size();m++)if(PtInRect(&chips[m],p)){int to=monthSel+(m==0?1:-1);if(to>=0&&to<(int)monthKeys.size()){monthSel=to;buildView();listTop=0;sel=view.empty()?-1:view.front();showButtons();}return 0;}
+        else{for(auto& q:psuChips)if(PtInRect(&q.first,p)){if(q.second!=power.psu)pickPsu(q.second);return 0;}
+            HDC d=GetDC(h);auto chips=chipRects(d);ReleaseDC(h,d);for(int m=0;m<(int)chips.size();m++)if(PtInRect(&chips[m],p)){int to=monthSel+(m==0?1:-1);if(to>=0&&to<(int)monthKeys.size()){monthSel=to;buildView();listTop=0;sel=view.empty()?-1:view.front();showButtons();}return 0;}
             for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){RECT r=rowRect(i);if(PtInRect(&r,p)&&view[i]!=sel){sel=view[i];showButtons();}}}return 0;}
     case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);const Incident* c=current();
         if(id==503)DestroyWindow(h);
@@ -335,8 +356,8 @@ void recorded(Event* e){std::unique_ptr<Event> held(e);if(kindOf(*e)==Kind::GpuT
 // from the last 3 days, opens the warning window (WM_APP+230 carries the incident to the main window).
 void checkAtStart(){watch();CreateThread(nullptr,0,[](LPVOID)->DWORD{
 #ifdef BLUEASH_TT
-        if(GetEnvironmentVariableW(L"BLUEASH_TT_ALERT",nullptr,0)){Sleep(1500);auto r=stabcollect::collect(30);auto v=build(r.events,stabcollect::utcOffset());if(!v.empty()){auto* c=new Incident(v.front());if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}return 0;} /* test builds: the newest incident at once */
+        if(GetEnvironmentVariableW(L"BLUEASH_TT_ALERT",nullptr,0)){Sleep(1500);auto r=stabcollect::collect(30);auto v=build(r.events,stabcollect::utcOffset(),stabcollect::power());if(!v.empty()){auto* c=new Incident(v.front());if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}return 0;} /* test builds: the newest incident at once */
 #endif
-        Sleep(600);auto r=stabcollect::collect(3); /* right after start: the main window exists by now */auto v=build(r.events,stabcollect::utcOffset());const Incident* top=nullptr;for(auto& c:v){if(c.boot&&(!top||c.boot>top->boot))top=&c;}
+        Sleep(600);auto r=stabcollect::collect(3); /* right after start: the main window exists by now */auto v=build(r.events,stabcollect::utcOffset(),stabcollect::power());const Incident* top=nullptr;for(auto& c:v){if(c.boot&&(!top||c.boot>top->boot))top=&c;}
         std::wstring seen=regString(configPath,L"StabilitySeen");if(top&&_wcstoui64(seen.c_str(),nullptr,10)<top->boot){saveString(configPath,L"StabilitySeen",std::to_wstring(top->boot));auto* c=new Incident(*top);if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}return 0;},nullptr,0,nullptr);}
 }

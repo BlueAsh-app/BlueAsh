@@ -1,2 +1,2 @@
-﻿BlueAsh 2.34.1 — 타르코프 지도 층 표시(랩·팩토리·인터체인지·리저브 건물·벙커)·전체화면 안내 (2026-12-05)
+﻿BlueAsh 2.35.0 — 타르코프 지도 층 표시(랩·팩토리·인터체인지·리저브 건물·벙커)·전체화면 안내 (2026-12-05)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

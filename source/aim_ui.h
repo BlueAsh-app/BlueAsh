@@ -254,7 +254,14 @@ void paintHome(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS
     {static HBRUSH ax=CreateSolidBrush(RGB(26,40,76));painting::hairline(dc,{84,268,228,269},ax);painting::hairline(dc,{155,194,156,342},ax);}
     const int x0=280,x1=796;
     // 배그 반동 분석: the latest capture's spray pattern draws itself inside the reticle (paintMotion); words and actions on the right
-    textAt(dc,i18n::text(L"배그 반동 분석"),{x0,166,552,198},sectionFont,ink,one);
+    // The measuring key as a keycap inside its sentence ("[Insert] 버튼을 눌러 감도를 맞추세요"), right-aligned on the title row.
+    int titleEnd=552;{std::wstring f=i18n::text(L"%ls 버튼을 눌러 감도를 맞추세요"),k=keyName(recoilcap::key());size_t at=f.find(L"%ls");std::wstring pre=at==std::wstring::npos?L"":f.substr(0,at),post=at==std::wstring::npos?f:f.substr(at+3);
+        auto wid=[&](const std::wstring& s,HFONT ft){SIZE z={};HGDIOBJ o=SelectObject(dc,ft);GetTextExtentPoint32W(dc,s.c_str(),(int)s.size(),&z);SelectObject(dc,o);return (int)z.cx;};
+        int kw=wid(k,smallBold)+22,pw=pre.empty()?0:wid(pre,captionFont)+6,qw=post.empty()?0:wid(post,captionFont)+6,gx=x1-(pw+kw+qw);titleEnd=std::min(titleEnd,gx-12);
+        if(pw){textAt(dc,pre,{gx,168,gx+pw,198},captionFont,muted,one);}RECT kc={gx+pw,170,gx+pw+kw,195};
+        roundBox(dc,{kc.left,kc.top+3,kc.right,kc.bottom+3},RGB(6,10,22),RGB(6,10,22),8);roundBox(dc,kc,RGB(30,46,86),RGB(80,112,190),8);textAt(dc,k,kc,smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        if(qw)textAt(dc,post,{kc.right+6,168,x1,198},captionFont,muted,one);}
+    textAt(dc,i18n::text(L"배그 반동 분석"),{x0,166,titleEnd,198},sectionFont,ink,one|DT_END_ELLIPSIS);
     bool measured=!recs().empty();if(!measured)textAt(dc,fmt(L"배그 훈련장 벽 앞에서 %ls를 누르고 화면 안내를 따르세요 · 보정 3초 후 5탄창",keyName(recoilcap::key()).c_str()),{x0,204,x1,232},smallFont,muted,one);
     {auto all=recs();homeSpray.clear();if(!all.empty()){const Rec& q=all[0];int si=scopeIndex(q.scope);std::wstring nm=q.weapon.empty()?std::wstring(i18n::text(L"모르는 총")):w16(q.weapon);homeSpray=trace(q.at).gun;
         recoil::Steady sd=steadyFor(all,q);double to=sd.n?sd.value:recoil::vClamp(q.vm*q.ratio);

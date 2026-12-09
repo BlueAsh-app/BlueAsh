@@ -283,7 +283,7 @@ void perfCreate(HWND h){const wchar_t* tabs[]={L"PC 진단",L"FPS 측정·진단
     pageButton(h,i18n::text(L"FPS 측정 시작 (20초)"),0,0,220,385,true);pageButton(h,i18n::text(L"관리자 권한으로 다시 실행"),0,0,240,386);
     for(int i=0;i<4;i++){wchar_t t[16];swprintf(t,16,L"%d",chipFps[i]);pageButton(h,t,0,0,84,387+i);}pageButton(h,L"",0,0,84,391);
     const wchar_t* dir[]={L"화질 우선",L"균형",L"FPS 우선"};for(int i=0;i<3;i++)pageButton(h,i18n::text(dir[i]),0,0,102,392+i);
-    pageButton(h,i18n::text(L"게임 중 적용"),0,0,200,395,true);pageButton(h,i18n::text(L"복원"),0,0,140,396);pageButton(h,i18n::text(L"게임 모드 설정"),0,0,170,397);pageButton(h,i18n::text(L"그래픽 설정"),0,0,170,398);
+    pageButton(h,i18n::text(L"게임 중 적용"),0,0,200,395,true);pageButton(h,i18n::text(L"복원"),0,0,140,396);pageButton(h,i18n::text(L"게임 모드 설정"),0,0,170,397);pageButton(h,i18n::text(L"DLSS 5 적용"),0,0,170,398);
     pageButton(h,i18n::text(L"다시 확인"),0,0,170,399);for(int i=0;i<4;i++)pageButton(h,i18n::text(L"닫기"),0,0,100,400+i);pageButton(h,i18n::text(L"성능 체크"),0,0,220,404,true);pageButton(h,i18n::text(L"유지"),0,0,200,405);pageSwitch(h,L"",0,0,64,32,414);pageButton(h,L"‹",0,0,40,410);pageButton(h,L"›",0,0,40,411);pageButton(h,i18n::text(L"자세히 보기 ›"),0,0,170,412);
     for(int id=380;id<=414;id++){HWND c=GetDlgItem(h,id);if(c)ShowWindow(c,SW_HIDE);}}
 void perfDestroy(){tuneDestroy();if(page)KillTimer(page,12);optAbandon();stopAnim();perfCancel=true;liveGen++;liveOn=false;perftrace::stopLeftover();measuring=false;bgLoading=false;hwLoading=false;}

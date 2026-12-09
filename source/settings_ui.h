@@ -155,6 +155,9 @@ LRESULT CALLBACK editorProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         modeTabs(h);valueSlider::registerClass();
         HWND box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,196,68,210,420,60);
         for(int i=0;i<4;i++){SendMessageW(box,CB_ADDSTRING,0,(LPARAM)i18n::text(settings::profileName(i)));}SendMessageW(box,CB_SETITEMDATA,1,1);
+        // Hovering the profile list explains the per-game profiles (the games under the line switch the mode by themselves).
+        if(tips){TOOLINFOW tool={};tool.cbSize=TTTOOLINFOW_V2_SIZE;tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tool.hwnd=h;tool.uId=(UINT_PTR)box;
+            tool.lpszText=(LPWSTR)i18n::text(L"목록에서 게임을 고르고 원하는 설정값을 지정해 저장하면, 그 게임이 시작될 때 자동으로 게임 모드로 바뀝니다.");SendMessageW(tips,TTM_ADDTOOLW,0,(LPARAM)&tool);}
         if(gameswitch::scanned)addGameRows(h);else gameswitch::scan(h);
         SendMessageW(box,CB_SETCURSEL,0,0);SendMessageW(box,CB_SETITEMHEIGHT,(WPARAM)-1,26);
         box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,610,68,214,180,61);
