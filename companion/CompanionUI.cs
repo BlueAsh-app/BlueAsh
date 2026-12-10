@@ -351,6 +351,15 @@ namespace ModePulse {
   static double D(object o){return Convert.ToDouble(o,System.Globalization.CultureInfo.InvariantCulture);}
   public static string PageUrl(string title){return "https://escapefromtarkov.fandom.com/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&format=json&titles="+Uri.EscapeDataString("Map:"+title);}
   public static byte[] GetBytes(string url){Client();return http.GetByteArrayAsync(url).Result;}
+  // An item's icon as bytes System.Drawing can read: "-icon.jpg", else (newer items have only webp) "-icon.webp" decoded by the
+  // Windows WebP codec (WIC, via PresentationCore loaded by reflection so nothing else needs to reference WPF) and re-encoded as png.
+  public static byte[] ItemIcon(string id){try{return GetBytes("https://assets.tarkov.dev/"+id+"-icon.jpg");}catch{}
+   var webp=GetBytes("https://assets.tarkov.dev/"+id+"-icon.webp");var pc=System.Reflection.Assembly.Load("PresentationCore, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+   var dec=pc.GetType("System.Windows.Media.Imaging.BitmapDecoder");var opt=pc.GetType("System.Windows.Media.Imaging.BitmapCreateOptions");var cache=pc.GetType("System.Windows.Media.Imaging.BitmapCacheOption");
+   using(var src=new System.IO.MemoryStream(webp))using(var outp=new System.IO.MemoryStream()){
+    var d=dec.GetMethod("Create",new[]{typeof(System.IO.Stream),opt,cache}).Invoke(null,new object[]{src,Enum.ToObject(opt,0),Enum.ToObject(cache,1)});
+    var frame=((System.Collections.IList)dec.GetProperty("Frames").GetValue(d,null))[0];var enc=Activator.CreateInstance(pc.GetType("System.Windows.Media.Imaging.PngBitmapEncoder"));
+    ((System.Collections.IList)enc.GetType().GetProperty("Frames").GetValue(enc,null)).Add(frame);enc.GetType().GetMethod("Save",new[]{typeof(System.IO.Stream)}).Invoke(enc,new object[]{outp});return outp.ToArray();}}
   static void Client(){if(http==null){http=new HttpClient{Timeout=TimeSpan.FromSeconds(30)};http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BlueAsh");}}
   public static string Get(string url){if(http==null){http=new HttpClient{Timeout=TimeSpan.FromSeconds(30)};http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) BlueAsh");}return http.GetStringAsync(url).Result;}
   // Wiki markup in popups: drop images, keep link text, strip formatting.
@@ -629,7 +638,7 @@ namespace ModePulse {
   public static string CachePath(string store,string mode){return System.IO.Path.Combine(store,"quest-places-"+mode+(I18n.Language=="ko"?"":"."+I18n.ApiLocale)+".json");}
   public static void RefreshIfStale(string store,string mode,TimeSpan maxAge){
    if(mode.Length==0)return;var path=CachePath(store,mode);
-   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=16)return;}}catch{}
+   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=17)return;}}catch{}
    lock(refreshing){if(!refreshing.Add(mode))return;}
    var t=new System.Threading.Thread(()=>{try{var json=Build(mode);var tmp=path+".tmp";System.IO.File.WriteAllText(tmp,json);if(System.IO.File.Exists(path))System.IO.File.Replace(tmp,path,null);else System.IO.File.Move(tmp,path);LastError="";}catch(Exception e){LastError=e.Message;}finally{lock(refreshing)refreshing.Remove(mode);}});
    t.IsBackground=true;t.Priority=System.Threading.ThreadPriority.BelowNormal;t.Start();
@@ -660,7 +669,14 @@ namespace ModePulse {
    if(script!=null&&!System.Text.RegularExpressions.Regex.IsMatch(t,script))return "";
    return t.Length>4000?t.Substring(0,4000).TrimEnd()+"…":t;}
   static string KeyNeed(IDictionary needs,string quest,string key){var q=needs!=null&&needs.Contains(quest)?needs[quest] as IDictionary:null;var v=q!=null&&q.Contains(key)?Convert.ToString(q[key]):"";if(v=="required")return v;return v=="optional"&&needs.Contains("__policy")&&Convert.ToInt32(needs["__policy"])>=2?v:"unknown";}
-  static string QuestName(IDictionary ko,IDictionary game,IDictionary t,bool sameQuest){var name=Tr(ko,t["name"]);if(Native(name)||!sameQuest||game==null)return name;var k=Convert.ToString(t["id"])+" name";var g=game.Contains(k)?Convert.ToString(game[k]).Trim():"";return g.Length>0&&Native(g)?g:name;}
+  static string QuestName(IDictionary ko,IDictionary game,IDictionary t,bool sameQuest){var name=Tr(ko,t["name"]);if(Native(name))return name;var k=Convert.ToString(t["id"])+" name";var g=sameQuest&&game!=null&&game.Contains(k)?Convert.ToString(game[k]).Trim():"";return g.Length>0&&Native(g)?g:OurName(name);}
+  // Quest names neither tarkov.dev nor the game file translate: companion/quest-names.<lang>.json (English base name -> name), " - Part N" and "[PVE ZONE]" kept.
+  static IDictionary ourNames;static string ourLang;
+  public static string OurName(string en){if(string.IsNullOrEmpty(en))return en??"";
+   if(ourLang!=I18n.Language){ourLang=I18n.Language;ourNames=null;try{var f=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(typeof(I18n).Assembly.Location),"quest-names."+I18n.Language+".json");if(System.IO.File.Exists(f))ourNames=js.DeserializeObject(System.IO.File.ReadAllText(f)) as IDictionary;}catch{}}
+   if(ourNames==null)return en;if(ourNames.Contains(en))return Convert.ToString(ourNames[en]);
+   var m=System.Text.RegularExpressions.Regex.Match(en,@"^(.*?)(?: - Part (\d+))?( \[PV[EP] ZONE\])?$");var b=m.Groups[1].Value;if(!ourNames.Contains(b))return en;
+   return Convert.ToString(ourNames[b])+(m.Groups[2].Success?(ourNames.Contains("@part")?Convert.ToString(ourNames["@part"]):" - Part ")+m.Groups[2].Value:"")+m.Groups[3].Value;}
   static string Tr(IDictionary ko,object key){var k=key as string;return k!=null&&ko!=null&&ko.Contains(k)?Convert.ToString(ko[k]):(k??"");}
   // Compact file: quest id -> {name, places:[{map (our id), text, x, z, outline:[x,z,...]}]}.
   static string Build(string mode){
@@ -728,7 +744,7 @@ namespace ModePulse {
    // Trader names in the UI language (for the quest card).
    var traders=new Dictionary<string,object>();try{var tn=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"traders_"+I18n.ApiLocale)))["data"] as IDictionary;if(tn!=null)foreach(DictionaryEntry e in tn){var k=Convert.ToString(e.Key);if(k.EndsWith(" Nickname"))traders[k.Substring(0,k.Length-9)]=Convert.ToString(e.Value);}}catch{}
    var barters=new Dictionary<string,List<object>>();try{var all=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"barters")))["data"];foreach(IDictionary trade in Seq(all)){var item=trade.Contains("offeredItem")?trade["offeredItem"] as IDictionary:null;if(item==null||!item.Contains("item"))continue;var itemId=Convert.ToString(item["item"]);if(!keyInfo.ContainsKey(itemId))continue;var vendor=Convert.ToString(trade["trader"]);object label;if(!traders.TryGetValue(vendor,out label))continue;var level=trade.Contains("minTraderLevel")?Convert.ToInt32(trade["minTraderLevel"]):0;var s=I18n.Format("{0} 우호도 {1} · 물물교환",Convert.ToString(label),level);if(trade.Contains("taskUnlock")&&!string.IsNullOrEmpty(Convert.ToString(trade["taskUnlock"])))s+=" · "+I18n.Text("퀘스트 완료 필요");if(!barters.ContainsKey(itemId))barters[itemId]=new List<object>();if(!barters[itemId].Contains(s))barters[itemId].Add(s);}}catch{}
-   return js.Serialize(new Dictionary<string,object>{{"keyDetails",16},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
+   return js.Serialize(new Dictionary<string,object>{{"keyDetails",17},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
   }
   // Fandom boss, cultist and PMC-spawn pins in the UI language with this mode's spawn chance as the note; descriptions
   // translated line by line (FandomText). Exit names stay as they are.
@@ -1557,7 +1573,7 @@ namespace ModePulse {
   void Prefetch(){
    if(prefetched||all.Count==0)return;prefetched=true;var ids=new List<string>();foreach(var e in all)ids.Add(e.Id);
    var t=new System.Threading.Thread(()=>{bool any=false;foreach(var id in ids){var file=System.IO.Path.Combine(IconDir,id+".jpg");if(System.IO.File.Exists(file))continue;
-     try{var bytes=FandomMarkers.GetBytes("https://assets.tarkov.dev/"+id+"-icon.jpg");System.IO.Directory.CreateDirectory(IconDir);System.IO.File.WriteAllBytes(file,bytes);any=true;}catch{}}
+     try{var bytes=FandomMarkers.ItemIcon(id);System.IO.Directory.CreateDirectory(IconDir);System.IO.File.WriteAllBytes(file,bytes);any=true;}catch{}}
     if(any&&IsHandleCreated)try{BeginInvoke((Action)(()=>{list.Invalidate();found.Invalidate();}));}catch{}});
    t.IsBackground=true;t.Priority=System.Threading.ThreadPriority.BelowNormal;t.Start();
   }
@@ -1565,7 +1581,7 @@ namespace ModePulse {
    Image img;if(icons.TryGetValue(id,out img))return img;
    var dir=System.IO.Path.Combine(DataDir.Folder,"icons");var file=System.IO.Path.Combine(dir,id+".jpg");
    if(System.IO.File.Exists(file)){try{using(var s=new System.IO.MemoryStream(System.IO.File.ReadAllBytes(file)))img=new Bitmap(Image.FromStream(s));icons[id]=img;return img;}catch{}}
-   if(fetching.Add(id)){var t=new System.Threading.Thread(()=>{try{var bytes=FandomMarkers.GetBytes("https://assets.tarkov.dev/"+id+"-icon.jpg");System.IO.Directory.CreateDirectory(dir);System.IO.File.WriteAllBytes(file,bytes);
+   if(fetching.Add(id)){var t=new System.Threading.Thread(()=>{try{var bytes=FandomMarkers.ItemIcon(id);System.IO.Directory.CreateDirectory(dir);System.IO.File.WriteAllBytes(file,bytes);
      if(IsHandleCreated)BeginInvoke((Action)(()=>{list.Invalidate();found.Invalidate();}));}catch{}});t.IsBackground=true;t.Start();}
    return null;
   }
@@ -1985,7 +2001,7 @@ function keyLocation(id,text){locations[id]=text;pending.delete(id);if(hovering&
 document.getElementById('x').title=T.close;document.getElementById('x').onclick=()=>post('close');
 D.forEach((q,i)=>{const s=el('div','q');s.append(el('h1','',q.name));if(q.meta)s.append(el('div','meta',q.meta));s.append(el('h2','',T.goals));
  q.steps.forEach(t=>s.append(el('div','step'+(t.here?' here':''),'• '+t.text+(t.optional?' '+T.optional:''))));
- if(q.keys.length){s.append(el('h2','',T.keys));q.keys.forEach(k=>{const r=el('div','key'),im=document.createElement('img');r.dataset.key=k.id;r._key=k;r.onmouseenter=()=>showTip(r,k);r.onmouseleave=()=>{hovering=null;tip.style.display='none'};r.onclick=()=>post('togglekey:'+k.id);im.src='https://assets.tarkov.dev/'+k.id+'-icon.jpg';im.onerror=()=>im.remove();r.append(im);const n=el('div','');n.append(el('b','',k.name));if(k.need==='optional')n.append(el('span','km',' '+T.optional));else if(k.need==='unknown')n.append(el('span','km',' '+T.unknown));if(k.map)n.append(el('span','km',' · '+k.map));const m=el('span','mine',k.mine?' ✓ '+T.mine:'');n.append(m);r.append(n);s.append(r)})}
+ if(q.keys.length){s.append(el('h2','',T.keys));q.keys.forEach(k=>{const r=el('div','key'),im=document.createElement('img');r.dataset.key=k.id;r._key=k;r.onmouseenter=()=>showTip(r,k);r.onmouseleave=()=>{hovering=null;tip.style.display='none'};r.onclick=()=>post('togglekey:'+k.id);im.src='https://assets.tarkov.dev/'+k.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};r.append(im);const n=el('div','');n.append(el('b','',k.name));if(k.need==='optional')n.append(el('span','km',' '+T.optional));else if(k.need==='unknown')n.append(el('span','km',' '+T.unknown));if(k.map)n.append(el('span','km',' · '+k.map));const m=el('span','mine',k.mine?' ✓ '+T.mine:'');n.append(m);r.append(n);s.append(r)})}
  if(q.brief)s.append(el('div','guide',T.own+'\n'+q.brief));
  if(q.wiki){const g=el('div','guide',T.loading);g.id='g'+i;s.append(g);const p=el('div','');p.id='p'+i;s.append(p);const a=el('a','wiki',T.open);a.onclick=()=>post('wiki:'+i);s.append(a);}
  card.append(s)});
@@ -2073,7 +2089,7 @@ const el=(n,c,x)=>{const e=document.createElement(n);if(c)e.className=c;if(x!=nu
 const fit=()=>{const ims=[...t.querySelectorAll('.p img')];ims.forEach(i=>i.style.width='100%');if(!ims.length)return;const over=t.scrollHeight-innerHeight;if(over<=0)return;
  const ih=ims.reduce((a,i)=>a+i.getBoundingClientRect().height,0);if(ih<=0)return;const r=Math.max(.25,(ih-over-6)/ih);ims.forEach(i=>i.style.width=(r*100)+'%')};
 const size=()=>{fit();if(G)post('h:'+G+':'+Math.ceil(t.getBoundingClientRect().height))};addEventListener('resize',size);
-function show(g,d){G=g;t.replaceChildren();const top=el('div','top'),im=document.createElement('img');im.src='https://assets.tarkov.dev/'+d.id+'-icon.jpg';im.onerror=()=>im.remove();top.append(im,el('b','',d.name));t.append(top);
+function show(g,d){G=g;t.replaceChildren();const top=el('div','top'),im=document.createElement('img');im.src='https://assets.tarkov.dev/'+d.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};top.append(im,el('b','',d.name));t.append(top);
  if(d.places)t.append(el('div','pl',d.places));if(d.description)t.append(el('div','ds',d.description));t.append(el('div','hn',T.hint));
  const w=el('div','');w.id='w';if(d.wiki)w.append(el('div','st',T.loading));t.append(w);size()}
 function desc(g,t){if(g!==G)return;const d=t&&document.querySelector('#t .ds');if(d){d.textContent=t;size()}}
@@ -2138,24 +2154,24 @@ function pics(g,r){if(g!==G)return;const w=document.getElementById('w');if(!w)re
     "한쪽 목표를 끝내면 다른 쪽은 끝낼 수 없고, 되돌릴 수 없습니다.","알려진 영향","엔딩","이 엔딩으로 가는 목표 {0}개","목표 데이터가 없습니다.","{0}개 더 보기","챕터 보상","고른 엔딩",
     "출처","확인 날짜","위키에서 챕터 보기","진행도는 이 PC에만, 모드별로 따로 저장됩니다.","닫기 (Esc)","진행 중","다음 목표","미해금","완료","선택","시작 전"})text[k]=I18n.Text(k);
    var css=@"*{box-sizing:border-box}html,body{margin:0;background:PANEL;color:INK;font:15px/1.6 'FONT','Segoe UI',sans-serif;overflow:hidden;user-select:none;-webkit-font-smoothing:antialiased}
-#card{position:absolute;inset:0;overflow-y:auto;border:1px solid BORDER;border-radius:14px;padding:18px 20px 22px;scrollbar-width:thin;scrollbar-color:BORDER transparent}
+#card{position:absolute;inset:0;overflow-y:auto;border:1px solid BORDER;border-radius:16px;padding:20px 22px 24px;background:radial-gradient(120% 220px at 0 0,color-mix(in srgb,var(--c) 22%,transparent),transparent 70%),PANEL;scrollbar-width:thin;scrollbar-color:BORDER transparent}
 #x{position:sticky;top:0;float:right;margin:-8px -10px 0 8px;width:34px;height:34px;border:0;border-radius:10px;background:transparent;color:MUTED;font-size:16px;cursor:pointer;z-index:2}#x:hover{background:HOVER;color:INK}
 .ico{font-family:'Segoe Fluent Icons','Segoe MDL2 Assets';font-style:normal;font-size:13px;line-height:1}
-.head{display:flex;gap:14px;align-items:center;margin:0 0 12px}.dia{width:38px;height:38px;transform:rotate(45deg);border-radius:8px;display:grid;place-items:center;flex:none;box-shadow:0 0 0 1.5px #ffffff55,0 6px 18px -6px var(--c)}.dia svg{transform:rotate(-45deg);width:22px;height:22px;fill:#fff}
-h1{font-size:20px;margin:0;line-height:1.25;letter-spacing:-.01em}.sub{color:MUTED;font-size:13px;margin-top:2px}
-.bar{height:6px;border-radius:3px;background:FIELD;overflow:hidden}.bar i{display:block;height:100%;border-radius:3px;background:var(--c)}
-.tabs{display:flex;gap:4px;padding:4px;margin:16px 0 18px;background:FIELD;border-radius:12px}.tabs button{flex:1;background:none;border:0;color:MUTED;font:inherit;font-size:13.5px;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;transition:background .15s,color .15s}.tabs button:hover{color:INK}.tabs button.on{background:PANEL;color:INK;box-shadow:0 1px 0 #ffffff10,0 2px 8px #0006}
+.head{display:flex;gap:16px;align-items:center;margin:0 0 16px}.dia{width:42px;height:42px;transform:rotate(45deg);border-radius:8px;display:grid;place-items:center;flex:none;box-shadow:0 0 0 1.5px #ffffff55,0 6px 18px -6px var(--c)}.dia svg{transform:rotate(-45deg);width:22px;height:22px;fill:#fff}
+h1{font-size:21px;margin:0;line-height:1.25;letter-spacing:-.02em}.sub{color:MUTED;font-size:13px;margin-top:3px}
+.prog{display:flex;align-items:center;gap:12px}.bar{flex:1;height:8px;border-radius:4px;background:#ffffff12;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 70%,#fff),var(--c));box-shadow:0 0 12px var(--c)}.pct{font-size:13px;font-weight:700;color:INK;font-variant-numeric:tabular-nums;white-space:nowrap}.pct small{color:MUTED;font-weight:600;font-size:12px;margin-left:4px}
+.tabs{display:flex;gap:4px;padding:4px;margin:18px 0 20px;background:FIELD;border-radius:12px}.tabs button{flex:1;background:none;border:0;color:MUTED;font:inherit;font-size:13.5px;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;transition:background .15s,color .15s}.tabs button:hover{color:INK}.tabs button.on{background:PANEL;color:INK;box-shadow:0 1px 0 #ffffff10,0 2px 8px #0006}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:#ffffff10;color:MUTED;white-space:nowrap}
 .st-next{background:ACCENT;color:#fff}.st-active{background:#2f6cff26;color:ATEXT}.st-done{background:#22a35a2e;color:#6ee7a0}.st-branch{background:#f1c40f26;color:#f5d76e}.st-skipped{background:#ffffff0a;color:MUTED}.st-locked{background:#ffffff0a}
-.label{font-size:12.5px;font-weight:700;color:MUTED;letter-spacing:.03em;margin:22px 0 8px}
-.goal{font-size:19px;font-weight:700;line-height:1.4;margin:10px 0 2px;letter-spacing:-.01em}.en{color:MUTED;font-size:13px}
+.label{font-size:12px;font-weight:700;color:MUTED;letter-spacing:.06em;margin:24px 0 10px}
+.hero{background:FIELD;border:1px solid BORDER;border-radius:16px;padding:16px 18px 18px;box-shadow:inset 3px 0 0 var(--c)}.hero .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.num{font-size:12px;font-weight:700;color:MUTED;font-variant-numeric:tabular-nums}.goal{font-size:19px;font-weight:700;line-height:1.45;margin:12px 0 4px;letter-spacing:-.01em;word-break:keep-all}.en{color:MUTED;font-size:13px;line-height:1.5}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid BORDER;background:FIELD;color:INK;border-radius:10px;padding:9px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}.btn:hover{background:HOVER}
 .btn.primary{background:ACCENT;border-color:ACCENT;color:#fff}.btn.primary:hover{background:AHOVER}.btn.ok{background:#22a35a26;border-color:#22a35a;color:#6ee7a0}.btn.small{padding:5px 10px;font-size:12.5px}.btn.danger{border-color:#e5484d;color:#ff8a8d}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions .primary{flex:1}
-.box{background:FIELD;border-radius:12px;padding:12px 14px;margin:8px 0}.muted{color:MUTED;font-size:13px}.note{display:flex;gap:10px;align-items:flex-start;background:#f1c40f14;border:1px solid #f1c40f40;color:#f5d76e;border-radius:12px;padding:10px 12px;font-size:13px;margin:12px 0}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions .primary{flex:1 1 100%;padding:11px 14px;font-size:14px}.actions .ghost{flex:1;background:transparent}
+.box{background:FIELD;border-radius:14px;padding:13px 15px;margin:8px 0;line-height:1.6;word-break:keep-all}.hint{display:flex;gap:9px;align-items:flex-start;color:MUTED;font-size:12.5px;line-height:1.55;margin:14px 2px 10px}.hint .ico{margin-top:3px}.tl{position:relative;padding-left:4px}.tl .row{padding:8px 10px 8px 34px}.tl .row::before{content:'';position:absolute;left:15px;top:0;bottom:0;width:2px;background:#ffffff14}.tl .row:first-child::before{top:50%}.tl .row:last-child::before{bottom:50%}.tl .row:only-child::before{display:none}.tl .row .dotn{position:absolute;left:5px;top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;background:PANEL;border:2px solid #ffffff2a;display:grid;place-items:center;font-size:11px;font-weight:700;color:MUTED;font-variant-numeric:tabular-nums}.muted{color:MUTED;font-size:13px}.note{display:flex;gap:10px;align-items:flex-start;background:#f1c40f12;border:1px solid #f1c40f38;color:#f5d76e;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.55;margin:12px 0}.note.soft{background:#ffffff08;border-color:BORDER;color:MUTED;font-size:12.5px}
 .where{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.map{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:5px 11px;border-radius:9px;background:#ffffff0d}
-.row{display:flex;gap:12px;align-items:flex-start;padding:9px 10px;border-radius:10px;cursor:pointer;position:relative}.row:hover{background:HOVER}.row.cur{background:#2f6cff1c}.row.nx{box-shadow:inset 3px 0 0 ACCENT}
-.row .t{flex:1;min-width:0}.row .t .n{color:MUTED;font-size:12.5px;margin-right:6px;font-variant-numeric:tabular-nums}.row .t small{display:block;color:MUTED;font-size:12px;margin-top:1px}.row.sk .t{color:MUTED;text-decoration:line-through;text-decoration-color:#ffffff40}
+.row{display:flex;gap:12px;align-items:flex-start;padding:10px 10px;border-radius:12px;cursor:pointer;position:relative;line-height:1.5}.row:hover{background:HOVER}.row.cur{background:#2f6cff1c}.row.nx{box-shadow:inset 3px 0 0 ACCENT}
+.row .t{flex:1;min-width:0;word-break:keep-all;overflow-wrap:anywhere}.row .t .n{color:MUTED;font-size:12.5px;margin-right:6px;font-variant-numeric:tabular-nums}.row .t small{display:block;color:MUTED;font-size:12px;margin-top:1px}.row.sk .t{color:MUTED;text-decoration:line-through;text-decoration-color:#ffffff40}
 .ck{width:20px;height:20px;border-radius:6px;border:1.5px solid #ffffff40;flex:none;margin-top:2px;display:grid;place-items:center;color:#fff;font-size:12px;transition:background .15s,border-color .15s}.ck:hover{border-color:ATEXT}.ck.on{background:#22a35a;border-color:#22a35a}
 .row .fill{position:absolute;right:8px;top:50%;transform:translateY(-50%);opacity:0;transition:opacity .15s;box-shadow:0 0 0 6px HOVER}.row:hover .fill{opacity:1}.tag{font-size:11px;font-weight:700;color:#f5d76e;margin-left:6px}
 .pick{display:flex;gap:10px;align-items:center;padding:9px 11px;border-radius:10px;background:FIELD;margin:6px 0;cursor:pointer;font-size:13.5px;border:1px solid transparent}.pick:hover,.pick.on{border-color:ACCENT}.dot{width:10px;height:10px;transform:rotate(45deg);border-radius:2px;flex:none}
@@ -2163,7 +2179,7 @@ h1{font-size:20px;margin:0;line-height:1.25;letter-spacing:-.01em}.sub{color:MUT
 .letter{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:13px;font-weight:800;background:#ffffff14;flex:none}.opt ol{margin:0;padding-left:20px}.opt li{margin:4px 0;font-size:14px;line-height:1.5}.opt li.d{color:#6ee7a0}
 .facts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.or{display:flex;align-items:center;gap:10px;color:MUTED;font-size:12px;font-weight:700;margin:8px 4px}.or::before,.or::after{content:'';flex:1;height:1px;background:BORDER}
 .chap{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;cursor:pointer}.chap:hover{background:HOVER}.chap .nm{flex:1;min-width:0}.chap .mini{height:4px;border-radius:2px;background:#ffffff12;margin-top:5px;overflow:hidden}.chap .mini i{display:block;height:100%}.chap .n{color:MUTED;font-size:12.5px;font-variant-numeric:tabular-nums}
-.gate{text-align:center;padding:22px 18px}.gate p{margin:6px 0 16px}.src{color:MUTED;font-size:11.5px;line-height:1.5;margin-top:26px;border-top:1px solid BORDER;padding-top:12px}a{color:ATEXT;cursor:pointer;text-decoration:underline}";
+.gate{text-align:center;padding:22px 18px}.gate p{margin:6px 0 16px}.src{color:MUTED;font-size:11px;line-height:1.55;margin-top:28px;border-top:1px solid BORDER;padding-top:12px;opacity:.75}a{color:ATEXT;cursor:pointer;text-decoration:underline}";
    css=css.Replace("AHOVER",Hex(Theme.AccentHover)).Replace("INK",Hex(Theme.Ink)).Replace("PANEL",Hex(Theme.Panel)).Replace("BORDER",Hex(Theme.Border)).Replace("ACCENT",Hex(Theme.Accent)).Replace("MUTED",Hex(Theme.Muted)).Replace("HOVER",Hex(Theme.Hover)).Replace("ATEXT",Hex(Theme.AccentText)).Replace("FIELD",Hex(Theme.Field)).Replace("FONT",I18n.FontName);
    var script=@"const T=TEXT,post=m=>window.chrome.webview.postMessage(m),card=document.getElementById('card');let D=null,tab=0,armed=false,more={};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -2176,8 +2192,8 @@ function mkX(){const x=el('button','','✕');x.id='x';x.title=T['닫기 (Esc)'];
 function redraw(){card.replaceChildren(card.querySelector('#x'));draw()}
 function draw(){const d=D,c=d.chapter;
  const h=el('div','head'),dia=el('div','dia');dia.style.background=c.color;const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');for(const p of c.icon){const pa=document.createElementNS('http://www.w3.org/2000/svg','path');pa.setAttribute('d',p);pa.setAttribute('fill-rule','evenodd');svg.append(pa)}dia.append(svg);
- const tt=el('div','');tt.style.flex='1';tt.append(el('h1','',c.name),el('div','sub',d.mode+' · '+T['챕터 진행']+' '+c.done+' / '+c.total));h.append(dia,tt);card.append(h);
- const bar=el('div','bar'),fill=el('i');fill.style.width=(c.total?100*c.done/c.total:0)+'%';bar.append(fill);card.append(bar);
+ const tt=el('div','');tt.style.flex='1';tt.append(el('h1','',c.name),el('div','sub',d.mode+' · '+T['챕터 진행']));h.append(dia,tt);card.append(h);
+ const pr=el('div','prog'),bar=el('div','bar'),fill=el('i'),p=c.total?Math.round(100*c.done/c.total):0;fill.style.width=p+'%';bar.append(fill);const pc=el('span','pct',p+'%');pc.append(el('small','',c.done+' / '+c.total));pr.append(bar,pc);card.append(pr);
  const tabs=el('div','tabs');[T['이번 목표'],T['챕터 진행']].concat(c.hasBranch?[T['선택과 엔딩']]:[]).forEach((n,i)=>{const b=el('button',i===tab?'on':'',n);b.onclick=()=>{tab=i;post('tab:'+i);redraw();card.scrollTop=0};tabs.append(b)});card.append(tabs);
  [goal,progress,choices][tab]();
  const s=el('div','src');s.append(document.createTextNode(T['진행도는 이 PC에만, 모드별로 따로 저장됩니다.']+' '+T['출처']+': '+d.sources+' · '+T['확인 날짜']+' '+d.checked+'. '));
@@ -2186,19 +2202,19 @@ function where(x,big){const w=el('div','where');x.maps.forEach(m=>{const t=el('s
  if(x.located){const here=big?D.here:!x.otherMap;w.append(btn(here?T['지도에서 보기']:T['지도로 이동'],'small',()=>post('locate:'+x.id),here?'':''))}return w}
 function goal(){const d=D,s=d.step,c=d.chapter;
  if(d.picks.length>1){card.append(el('div','label',T['이 자리의 목표']+' · '+d.picks.length));d.picks.forEach(p=>{const r=el('div','pick'+(p.id===s.id?' on':''));const dt=el('span','dot');dt.style.background=p.color;const t=el('span','',p.text);t.style.flex='1';r.append(dt,t,chip(p.branch&&p.state!=='done'&&p.state!=='locked'&&p.state!=='skipped'?'branch':p.state));r.onclick=()=>post('pick:'+p.id);card.append(r)});card.append(el('div','label',''))}
- const line=el('div','');line.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap';line.append(el('span','muted',fmt(T['목표 {0} / {1}'],s.n,c.steps.length)),chip(s.state));if(s.optional)line.append(chip('locked',T['선택 목표']));card.append(line);
- card.append(el('div','goal',s.text));if(s.en)card.append(el('div','en',s.en));
- if(s.branch&&!s.done&&s.state!=='skipped'){const n=el('div','note');n.append(el('i','ico',''));const t=el('div','');t.append(document.createTextNode(T['선택지에 속한 목표입니다. 다른 쪽과 함께 끝낼 수 없습니다.']+' '));const a=el('a','',T['선택 보기']);a.onclick=()=>{tab=2;post('tab:2');redraw();card.scrollTop=0};t.append(a);n.append(t);card.append(n)}
- if(s.maps.length||s.located){const w=where(s,true);w.style.marginTop='14px';card.append(w);if(d.floors.length)card.append(el('div','muted',T['층']+': '+d.floors.join(', ')))}else{const m=el('div','muted',T['위치 데이터가 없습니다.']);m.style.marginTop='12px';card.append(m)}
- const act=el('div','actions');if(s.done)act.append(btn(T['완료 취소'],'ok',()=>post('toggle:'+s.id),''));else{act.append(btn(T['완료하고 다음 목표로'],'primary',()=>post('done:'+s.id),''));if(s.n>1)act.append(btn(T['여기까지 모두 완료'],'',()=>post('fill:'+s.id)))}card.append(act);
+ const hero=el('div','hero'),line=el('div','top');line.append(el('span','num',fmt(T['목표 {0} / {1}'],s.n,c.steps.length)),chip(s.state));if(s.optional)line.append(chip('locked',T['선택 목표']));hero.append(line);
+ hero.append(el('div','goal',s.text));if(s.en)hero.append(el('div','en',s.en));card.append(hero);const into=x=>{hero.append(x)};
+ if(s.branch&&!s.done&&s.state!=='skipped'){const n=el('div','note');n.append(el('i','ico',''));const t=el('div','');t.append(document.createTextNode(T['선택지에 속한 목표입니다. 다른 쪽과 함께 끝낼 수 없습니다.']+' '));const a=el('a','',T['선택 보기']);a.onclick=()=>{tab=2;post('tab:2');redraw();card.scrollTop=0};t.append(a);n.append(t);into(n)}
+ if(s.maps.length||s.located){const w=where(s,true);w.style.marginTop='14px';into(w);if(d.floors.length){const f=el('div','muted',T['층']+': '+d.floors.join(', '));f.style.marginTop='6px';into(f)}}else{const m=el('div','muted',T['위치 데이터가 없습니다.']);m.style.marginTop='12px';into(m)}
+ const act=el('div','actions');if(s.done)act.append(btn(T['완료 취소'],'ok ghost',()=>post('toggle:'+s.id),''));else{act.append(btn(T['완료하고 다음 목표로'],'primary',()=>post('done:'+s.id),''));if(s.n>1)act.append(btn(T['여기까지 모두 완료'],'ghost',()=>post('fill:'+s.id)))}into(act);
  if((s.n===1||c.state==='open')&&c.activation){card.append(el('div','label',T['챕터 시작 방법']));card.append(el('div','box',c.activation))}
  card.append(el('div','label',T['이어지는 목표']));const ahead=c.steps.filter(x=>x.n>s.n&&!x.done&&!x.optional&&x.state!=='skipped').slice(0,3);
- if(!ahead.length)card.append(el('div','muted',T['챕터의 마지막 목표입니다.']));ahead.forEach(x=>{const r=el('div','row');const t=el('div','t');t.append(el('span','n',x.n+'.'),document.createTextNode(x.text));if(x.branch)t.append(el('span','tag',T['선택']));if(x.maps.length)t.append(el('small','',x.maps.join(' · ')));r.append(t);r.onclick=()=>post('pick:'+x.id);card.append(r)})}
+ if(!ahead.length)card.append(el('div','muted',T['챕터의 마지막 목표입니다.']));const tl=el('div','tl');card.append(tl);ahead.forEach(x=>{const r=el('div','row');r.append(el('span','dotn',x.n));const t=el('div','t');t.append(document.createTextNode(x.text));if(x.branch)t.append(el('span','tag',T['선택']));if(x.maps.length)t.append(el('small','',x.maps.join(' · ')));r.append(t);r.onclick=()=>post('pick:'+x.id);tl.append(r)})}
 function progress(){const d=D,c=d.chapter;
  const top=el('div','actions');top.style.marginTop='0';if(c.state!=='done')top.append(btn(T['챕터 전체 완료'],'',()=>post('finish:'+c.id),''));
  const clr=btn(T['챕터 초기화'],'',()=>{if(!armed){armed=true;clr.lastChild.textContent=T['한 번 더 누르면 초기화'];clr.classList.add('danger');return}post('clear:'+c.id)},'');if(c.done)top.append(clr);if(top.children.length)card.append(top);
- const tip=el('div','muted',T['게임 기록에는 스토리 진행이 남지 않아 직접 체크합니다. 줄 오른쪽 \'여기까지\'를 누르면 그 목표까지 한 번에 완료됩니다.']);tip.style.margin='12px 0 8px';card.append(tip);
- if(c.partial)card.append(el('div','note',fmt(T['이 챕터 데이터는 일부만 확인됐습니다. 하위 퀘스트 {0}/{1}개 확인, 문장 없는 목표 {2}개.'],c.resolved,c.referenced,c.missing)));
+ const tip=el('div','hint',T['게임 기록에는 스토리 진행이 남지 않아 직접 체크합니다. 줄 오른쪽 \'여기까지\'를 누르면 그 목표까지 한 번에 완료됩니다.']);card.append(tip);
+ if(c.partial)card.append(el('div','note soft',fmt(T['이 챕터 데이터는 일부만 확인됐습니다. 하위 퀘스트 {0}/{1}개 확인, 문장 없는 목표 {2}개.'],c.resolved,c.referenced,c.missing)));
  c.steps.forEach(x=>{const r=el('div','row'+(x.id===d.step.id?' cur':'')+(x.state==='next'?' nx':'')+(x.state==='skipped'?' sk':''));r.style.paddingLeft=(10+18*x.indent)+'px';const k=el('div','ck'+(x.done?' on':''),x.done?'✓':'');k.onclick=e=>{e.stopPropagation();post('toggle:'+x.id)};
   const t=el('div','t');t.append(el('span','n',x.n+'.'),document.createTextNode(x.text));if(x.branch&&x.state!=='skipped')t.append(el('span','tag',T['선택']));if(x.optional)t.append(el('span','tag',T['선택 목표']));if(x.maps.length)t.append(el('small','',x.maps.join(' · ')));r.append(k,t);
   if(x.state==='next')r.append(chip('next'));else if(x.state==='skipped')r.append(chip('skipped'));else if(!x.done&&x.n>1){const f=btn(T['여기까지'],'small fill',()=>post('fill:'+x.id));r.append(f)}r.onclick=()=>post('pick:'+x.id);card.append(r)});

@@ -1,2 +1,2 @@
-﻿BlueAsh 2.35.0 — 타르코프 지도 층 표시(랩·팩토리·인터체인지·리저브 건물·벙커)·전체화면 안내 (2026-12-05)
+﻿BlueAsh 2.35.1 — 시세 표시 개선·GP 코인 멈춤 수정·사용 시간 통계 수정 (2026-12-10)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

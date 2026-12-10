@@ -96,6 +96,13 @@ namespace ModeSwitchPrice {
    if(slot.Z!=0&&Covered(slot)){slot.Price.Hide();slot.Key.Hide();slot.Recipe.Hide();slot.Covered=true;return;}
    var item=hit.Item;var mode=hit.Mode;var state=PriceLog.PriceState(item,mode);
    if(state=="invalid")throw new Exception(P("가격 데이터 모드 불일치"));
+   // Currencies: one plain sentence and nothing else (GP coin feeds ~400 barters; that list only cluttered the screen).
+   string cur=item.Id=="5d235b4d86f7742e017bc88a"?P("GP 코인은 레프 상인의 특수 재화입니다."):item.Id=="69dd0de23dfe95d9e70b5ebb"?P("타르코인은 타르코프 캐시 크레딧입니다."):null;
+   if(cur!=null){slot.Grade.Hide();slot.Key.Hide();slot.Quest.Hide();slot.Hide.Hide();
+    // The barter mark stays; its card only counts the barters (GP coin: 397) instead of listing them.
+    int nb=recipes[mode].For(item.Id).Count(r=>!r.Craft);int th0=hit.Th;
+    if(nb>0)slot.Recipe.ShowFor(true,false,(int)(hit.Right-th0*0.4),(int)(hit.Top+th0*2.2),(int)(th0*0.95),k=>RecipeButton.Card(0,P("물물교환"),new RecipeButton.Row[0],null,P("총 {0}곳에서 물물교환 재료로 사용됩니다",nb),th0));else slot.Recipe.Hide();
+    slot.Price.ShowAt(cur,Color.FromArgb(255,214,64),(int)(hit.Right-hit.Th*0.45),(int)(hit.Bottom-hit.Th*0.3),(int)(hit.Th*0.55));Status(catalogs[mode].DisplayName(item)+" · "+cur);return;}
    var modeLabel=mode=="pve"?"PvE":mode=="pvp-season"?P("PvP S · 시즌"):mode=="regular"?"PvP":null;string line;Color color;
    // A range appears only for several items sharing this exact name with clearly different prices.
    // One price: "시세 8,500 · 실수령 7,900루블" (what is left after the listing fee). A range never shows the fee.
@@ -121,15 +128,21 @@ namespace ModeSwitchPrice {
     else if(o.Open){top=P("상인 구매 가능 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(128,214,140);}
     else{var quest=tq.Name(o.Quest);top=quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 필요 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(236,168,84);}}
    double ps=item.Ammo?0:Loot.PerSlot(item,disc);
-   // Grenades and flea-banned items (marked keys, keycards...) get no grade: their trader price says little about their worth.
-   bool grenade=Loot.Grenade(item),special=grenade||(item.Banned&&!item.Ammo);
+   // Grenades and flea-banned weapons/keys are kept; other flea-banned items count if something needs them (quest, hideout,
+   // barter, craft), else they are graded by the trader buy-back like anything else (cheap = 버려도 됨).
+   bool used=q.Length>0||hz.Length>0||recipes[mode].For(ids).Count>0;string verdict=item.Ammo?"":Loot.Verdict(item,isKey,used);
    int gx0=(int)(hit.Left+th*0.4),gb0=(int)(hit.Top+th*(isKey?3.6:2.95));var purple=Color.FromArgb(196,140,255);
-   if(special)ShowGrade(slot,"!",purple,grenade?P("비상용 물건"):P("판매 제한 물건"),grenade?P("수류탄 · 버리지 말고 챙기기"):P("플리마켓 판매 불가 · 상인가보다 귀할 수 있음"),gx0,gb0,th);
+   if(item.Id=="59faff1d86f7746c51718c9c")ShowGrade(slot,"S",Color.FromArgb(196,140,255),P("꼭 챙기기"),ps>0?P("칸당 {0}루블",N0(ps)):"",gx0,gb0,th); /* Physical Bitcoin: always S (flea-banned in PvE, its trader price undersells it) */
+   else if(item.Banned&&item.Category==SpecialEquip)ShowGrade(slot,"!",purple,P("특수 아이템"),P("특수한 효과의 아이템"),gx0,gb0,th); /* Mark of The Unheard, jammers, radio transmitter... */
+   else if(verdict=="grenade")ShowGrade(slot,"!",purple,P("비상용 물건"),P("수류탄 · 버리지 말고 챙기기"),gx0,gb0,th);
+   else if(verdict=="gear")ShowGrade(slot,"!",purple,P("귀중한 장비"),P("플리마켓 판매 불가 · 버리지 말고 챙기기"),gx0,gb0,th);
+   else if(verdict=="used")ShowGrade(slot,"!",Color.FromArgb(104,176,255),P("사용처 있음"),P("퀘스트·은신처·물물교환·제작에 쓰임"),gx0,gb0,th);
+   else if(verdict=="grade"&&item.Banned&&ps<=0)ShowGrade(slot,"D",Color.FromArgb(150,150,150),P("버려도 됨"),P("플리마켓 판매 불가 · 상인 매입 없음"),gx0,gb0,th);
    else if(ps>0){char g=Loot.Grade(ps);string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("버려도 됨");
     var gc=g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);
     // Keys keep their map button in that corner: the grade goes under it.
     int gx=(int)(hit.Left+th*0.4),gb=(int)(hit.Top+th*(isKey?3.6:2.95));
-    ShowGrade(slot,g.ToString(),gc,word,P("칸당 {0}루블",N0(ps)),gx,gb,th);}
+    ShowGrade(slot,g.ToString(),gc,word,item.Banned?P("상인가 칸당 {0}루블",N0(ps)):P("칸당 {0}루블",N0(ps)),gx,gb,th);}
    else slot.Grade.Hide();
    int right=(int)(hit.Right-th*0.45),bottom=(int)(hit.Bottom-th*0.3);
    if(top!=null)slot.Price.ShowStack(new[]{top,line},new[]{topColor,color},new[]{(int)(th*0.42),(int)(th*0.55)},right,bottom);else slot.Price.ShowAt(line,color,right,bottom,(int)(th*0.55));
@@ -139,7 +152,7 @@ namespace ModeSwitchPrice {
    // Barter / craft icons under the weight line (top-right); the card is built only when hovered.
    var rc=recipes[mode];rc.RefreshIfStale(taskAge);var uses=rc.For(ids);
    bool hb=uses.Any(r=>!r.Craft),hc=uses.Any(r=>r.Craft);
-   foreach(var r in uses){Icon(r.Output.Id);foreach(var p in r.Inputs)Icon(p.Id);}
+   foreach(var r in uses.Take(24)){Icon(r.Output.Id);foreach(var p in r.Inputs)Icon(p.Id);} /* warm the first rows only */
    if(hb||hc)slot.Recipe.ShowFor(hb,hc,(int)(hit.Right-th*0.4),(int)(hit.Top+th*2.2),(int)(th*0.95),k=>RecipeCard(k==1,uses,mode,disc,th));else slot.Recipe.Hide();
    // Optional quest/hideout tags follow only after the background history snapshot is ready.
    if(history.Ready){
@@ -158,7 +171,7 @@ namespace ModeSwitchPrice {
    var dir=Path.Combine(store,"icons");var file=Path.Combine(dir,id+".jpg");
    if(File.Exists(file)){try{using(var ms=new MemoryStream(File.ReadAllBytes(file)))using(var raw=Image.FromStream(ms))img=new Bitmap(raw);icons[id]=img;return img;}catch{}}
    // A failed download stays in fetching: no retry storm while a window is dragged (ShowPrice runs often).
-   if(fetching.Add(id))System.Threading.Tasks.Task.Run(()=>{try{var bytes=Catalog.Http.GetByteArrayAsync("https://assets.tarkov.dev/"+id+"-icon.jpg").Result;Directory.CreateDirectory(dir);File.WriteAllBytes(file,bytes);}catch{return;}
+   if(fetching.Add(id))System.Threading.Tasks.Task.Run(()=>{try{var bytes=ModePulse.FandomMarkers.ItemIcon(id);Directory.CreateDirectory(dir);File.WriteAllBytes(file,bytes);}catch{return;}
     var host=slots.Select(x=>x.Recipe).FirstOrDefault(x=>x!=null&&x.IsHandleCreated);if(host!=null)try{host.BeginInvoke((Action)(()=>{fetching.Remove(id);foreach(var sl in slots)sl.Recipe.RefreshTip();}));}catch{}});
    return null;
   }
@@ -166,28 +179,45 @@ namespace ModeSwitchPrice {
   void ShowGrade(Slot slot,string mark,Color c,string word,string sub,int left,int bottom,int th){using(var b=RecipeButton.GradeBadge(mark,c,word,sub,th))slot.Grade.ShowBitmap(b,left,bottom-b.Height);}
   // The hover card for one kind: best deals first (what comes out minus what goes in, both valued at what the player would get
   // selling them: flea money in hand after the fee, or the trader buy-back when higher). Unknown prices go last.
+  static readonly string SpecialEquip=Catalog.CategoryKey("special-equipment");
+  static readonly string SpecialSights=Catalog.CategoryKey("special-purpose-sights"); /* thermal and night-vision scopes */
   Bitmap RecipeCard(bool craft,List<Recipes.Recipe> all,string mode,double disc,int th){
    var cat=catalogs[mode];var tq=tasks[mode];var history=histories[mode];var done=history.Ready?history.Completed:null;
    var stations=new Dictionary<string,string>();foreach(var s in tq.Stations)stations[s.Id]=s.Name;
    var rows=new List<KeyValuePair<double,RecipeButton.Row>>();
    foreach(var r in all){if(r.Craft!=craft)continue;string name=cat.NameOf(r.Output.Id);if(name.Length==0)continue;
     // A flea-banned part is worth more than its trader price (secure containers, marked keys...): no rouble verdict then.
-    bool known=true,banned=false;double cost=0;var ins=new List<Image>();var cnt=new List<int>();
-    foreach(var p in r.Inputs){var pi=cat.ById(p.Id);double v=Loot.Sell(pi,disc);if(v<=0)known=false;if(pi!=null&&pi.Banned)banned=true;cost+=v*p.Count;ins.Add(Icon(p.Id));cnt.Add(p.Count);}
+    bool known=true,banned=false;double cost=0;var ins=new List<string>();var cnt=new List<int>();
+    foreach(var p in r.Inputs){var pi=cat.ById(p.Id);double v=Loot.Sell(pi,disc);if(v<=0)known=false;if(pi!=null&&pi.Banned)banned=true;cost+=v*p.Count;ins.Add(p.Id);cnt.Add(p.Count);}
     var oi=cat.ById(r.Output.Id);double gain=Loot.Sell(oi,disc)*r.Output.Count;if(gain<=0)known=false;if(oi!=null&&oi.Banned)banned=true;
     string where;if(craft){if(!stations.TryGetValue(r.Where,out where))where="";}else where=cat.TraderName(r.Where);
     var detail=(where.Length>0?where+" ":"")+"Lv."+r.Level;
     if(craft&&r.Seconds>0){int h=r.Seconds/3600,m=r.Seconds%3600/60;detail+=" · "+(h>0?P("{0}시간 {1}분",h,m):P("{0}분",Math.Max(1,m)));}
     if(r.Quest.Length>0&&(done==null||!done.Contains(r.Quest))){var qn=tq.Name(r.Quest);if(qn.Length>0)detail+=" · "+P("퀘스트 {0} 완료 시",qn);}
     double profit=gain-cost;string verdict;Color vc;
-    if(banned){verdict=P("판매 제한 · 비교 안 함");vc=Color.FromArgb(196,140,255);known=false;}
+    // Flea-banned parts are valued at their trader price (Loot.Sell). A flea-banned barter result cannot be bought on the
+    // flea at all: it is a rare item, so the row says so instead of a rouble verdict (its trader price undervalues it).
+    bool rare=!craft&&oi!=null&&oi.Banned;
+    // Not on the flea and no trader sells it for money: this barter is the only way to buy it. A modded weapon (preset)
+    // never counts: the same gun can be built from its parts, so it says which rare scope it carries instead, if any.
+    bool preset=oi!=null&&!string.IsNullOrEmpty(oi.Parts);bool only=rare&&!preset&&string.IsNullOrEmpty(oi.Buy);
+    string scope=null;if(preset)foreach(var pid in oi.Parts.Split(',')){var pi=cat.ById(pid);if(pi!=null&&pi.Category==SpecialSights){scope=cat.NameOf(pid);break;}}
+    if(scope!=null)detail=P("희귀 스코프 장착 · {0}",scope)+(detail.Length>0?" · "+detail:"");
+    if(only){verdict=P("물물교환으로만 구매 가능 · 상점·플리마켓 구매 불가");vc=Color.FromArgb(255,204,92);}
+    else if(rare){verdict=P("플리마켓에서 못 사는 희귀 아이템 · 물물교환으로 획득");vc=Color.FromArgb(196,140,255);}
     else if(!known){verdict=P("가격 정보 없음");vc=Color.FromArgb(140,148,164);}
     else if(profit>0){verdict=craft?P("만들면 {0}루블 이득",N0(profit)):P("교환하면 {0}루블 이득",N0(profit));vc=Color.FromArgb(128,214,140);}
     else{verdict=P("재료가 {0}루블 더 비쌈 · 재료를 파세요",N0(-profit));vc=Color.FromArgb(236,140,96);}
-    rows.Add(new KeyValuePair<double,RecipeButton.Row>(known?profit:double.MinValue,new RecipeButton.Row{Name=name,Detail=detail,Verdict=verdict,VerdictColor=vc,Sum=known?P("재료 합계 {0} → 결과물 {1}루블",N0(cost),N0(gain)):null,Inputs=ins.Take(4).ToArray(),InCounts=cnt.Take(4).ToArray(),MoreInputs=Math.Max(0,ins.Count-4),Output=Icon(r.Output.Id),OutCount=r.Output.Count}));}
+    string sum=rare?(cost>0?P("재료 합계 {0}루블",N0(cost)):null):known?P("재료 합계 {0} → 결과물 {1}루블",N0(cost),N0(gain)):null;if(sum!=null&&banned&&!rare)sum+=" · "+P("플리마켓 금지 물건은 상인 매입가로 계산");
+    rows.Add(new KeyValuePair<double,RecipeButton.Row>(only?double.MaxValue:rare?double.MaxValue/2:known?profit:double.MinValue,new RecipeButton.Row{Only=only,Name=name,Detail=detail,Verdict=verdict,VerdictColor=vc,Sum=sum,InIds=ins.Take(4).ToArray(),InCounts=cnt.Take(4).ToArray(),MoreInputs=Math.Max(0,ins.Count-4),OutId=r.Output.Id,OutCount=r.Output.Count}));}
    if(rows.Count==0)return null;
-   var top=rows.OrderByDescending(x=>x.Key).Take(4).Select(x=>x.Value).ToArray();
-   return RecipeButton.Card(craft?1:0,craft?P("제작 {0}개",rows.Count):P("물물교환 {0}개",rows.Count),top,rows.Count>4?P("외 {0}개",rows.Count-4):null,craft?P("시세 기준 · 연료 제외"):null,th);
+   // Every recipe; only when the card would not fit the screen's height are the last ones folded into "외 N개".
+   var sorted=rows.OrderByDescending(x=>x.Key).Select(x=>x.Value).ToArray();int maxH=(int)(System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height*0.94);
+   // GP coin feeds 397 barters: how many rows fit is worked out from the card's layout (no trial bitmaps), and only the
+   // rows shown ask for their icons.
+   bool sums=sorted.Any(x=>!string.IsNullOrEmpty(x.Sum));int n=RecipeButton.FitRows(sorted.Length,sums,craft,th,maxH);var shown=sorted.Take(n).ToArray();
+   foreach(var row in shown){row.Inputs=row.InIds.Select(Icon).ToArray();row.Output=Icon(row.OutId);}
+   return RecipeButton.Card(craft?1:0,craft?P("제작 {0}개",rows.Count):P("물물교환 {0}개",rows.Count),shown,n<sorted.Length?P("외 {0}개",sorted.Length-n):null,craft?P("시세 기준 · 연료 제외"):null,th);
   }
   // Name lookup; the magnifier icon left of the title often reads as a stray letter ("P Military cable ...").
   static Item FindTitle(Catalog catalog,string text){var item=catalog.Find(text);if(item==null){var m=Regex.Match(text??"",@"^\S{1,2}\s+(.+)$");if(m.Success)item=catalog.Find(m.Groups[1].Value);}return item;}
@@ -241,7 +271,10 @@ namespace ModeSwitchPrice {
      if(item!=null){
       // Window geometry in frame pixels: right edge = title text end + close button; panel bottom = top of the button row.
       int th=(int)(bar.H*f),top=(int)(bar.Y*f),right=(int)((bar.X+bar.W)*f+th*1.07);
-      int bottom=Desktop.PanelBottom(frame,right,top+th,th);if(bottom<0)bottom=top+(int)(th*10.8);
+      int bottom=Desktop.PanelBottom(frame,right,top+th,th);
+      // A bag/rig/case opened with 열기 has the same title bar but no inspect button row: only the inspect window gets a price.
+      if(item.Grid&&(bottom<top+th*6||bottom>top+th*16))continue;
+      if(bottom<0)bottom=top+(int)(th*10.8);
       // Close button: TitleBars ends the title 5 sampled px before the red button starts; centre is ~1/3 bar height in.
       int start=bounds.X+(int)((bar.X+bar.W+5)*f);
       var hit=new Hit{Item=item,Mode=mode,Th=th,Right=bounds.X+right,Left=bounds.X+(int)(bar.X*f),Bottom=bounds.Y+bottom,Top=bounds.Y+top,Start=start,
@@ -366,7 +399,10 @@ namespace ModeSwitchPrice {
      }else if(again!=null){
       if(!shown.FullOnly)LogCloseMiss(shown,again);
       shown.Cx=again.Cx;shown.Cy=again.Cy;shown.FullOnly=!Desktop.StillOpen(shown.Cx,shown.Cy,shown.R);
-     }else if(bars>0){jobs.Add(new Job{At=now,Kind="relocate",Slot=s,X=(shown.Left+shown.Right)/2,Y=shown.Top});s.Next=now+600;}
+     }else if(bars>0){
+      // The close button is gone: hide at once (a slow re-read must not leave the tag over the game); the relocate shows it again if the window only moved.
+      s.Price.Hide();s.Key.Hide();s.Recipe.Hide();
+      jobs.Add(new Job{At=now,Kind="relocate",Slot=s,X=(shown.Left+shown.Right)/2,Y=shown.Top});s.Next=now+600;}
      else HideSlot(s);}
     foreach(var s in slots)if(s.Shown!=null&&historyChanged.Contains(s.Shown.Mode))ShowPrice(s.Shown,s);
     // Wait for a click no longer than the next job or close check (at most 250 ms).

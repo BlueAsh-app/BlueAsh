@@ -399,7 +399,20 @@ void audioUpdate() {
     } catch(const std::wstring& e){setText(audioLabel,e);}
 }
 std::wstring footerHint(); // below registerShortcut
+// 야투경 흑백 필터: NumPad * while Tarkov runs turns the screen grayscale (NVIDIA digital vibrance 0, the same driver
+// call the profiles use; the game is not touched) and back to exactly what was on screen before. The key is taken only
+// while Tarkov runs (on hold: only with registry TarkovMonoKey=1).
+namespace mono {
+bool on=false,keyed=false;Nvidia::Snapshot before;std::wstring display;
+void off(){if(!on)return;on=false;try{nv.apply(display,before.profile,&before);}catch(const std::wstring& e){problem(e);}}
+void toggle(){if(on){off();return;}if(!ready)return;int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0);
+    display=fps&&!activeDisplay.empty()?activeDisplay:(d>=0&&d<(int)displays.size()?displays[d].name:L"");if(display.empty())return;
+    try{before=nv.capture(display);auto p=before.profile;p.vibrance=0;p.extended=true;nv.apply(display,p);on=true;}catch(const std::wstring& e){problem(e);}}
+void watch(bool tarkov){bool want=tarkov&&regString(configPath,L"TarkovMonoKey")==L"1"; /* on hold (2026-12-10): off unless TarkovMonoKey=1 */
+    if(want&&!keyed)keyed=RegisterHotKey(win,5,MOD_NOREPEAT,VK_MULTIPLY)!=FALSE;else if(!want&&keyed){UnregisterHotKey(win,5);keyed=false;}if(!tarkov)off();}
+}
 bool changeMode(bool targetFps,int pinnedProfile=-1) {
+    mono::off(); /* never snapshot or restore over the grayscale screen */
     if(!ready){problem(i18n::text(L"NVIDIA 드라이버 준비 실패. 프로그램을 다시 실행해 주세요."));return false;}
     if(!targetFps&&!fps&&(!active||normalRestored)&&pinnedProfile<0)return true; // Normal selection preserves current/restored values.
     int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);
@@ -434,7 +447,7 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
 // 프로필 미리보기: the values being edited go to the display and the browser at once; leaving the page without 저장
 // puts back exactly what was there before the first change (the NVIDIA snapshot and the browser sessions).
 bool previewOn=false;Nvidia::Snapshot previewSnap;AudioSnapshot previewAudio;std::wstring previewDisplay,previewBrowser;
-bool previewProfile(settings::Profile p){if(!ready)return false;int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);if(d<0||d>=(int)displays.size()||b<0||b>=4)return false;
+bool previewProfile(settings::Profile p){if(!ready)return false;mono::off();int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);if(d<0||d>=(int)displays.size()||b<0||b>=4)return false;
     const std::wstring display=displays[d].name;settings::readable(p);
     try{if(!previewOn){previewSnap=nv.capture(display);previewDisplay=display;previewBrowser=browsers[b];previewAudio.clear();}
         if(!p.extended){auto g=p.gamma,gg=p.greenGamma,gb=p.blueGamma,vol=p.volume;p=previewSnap.profile;p.gamma=g;p.greenGamma=gg;p.blueGamma=gb;p.volume=vol;p.extended=true;} /* gamma only: the rest stays as it was */
@@ -471,6 +484,7 @@ void hideToTray(){
 }
 void quit(){
     // Only a deliberate Quit exits; ordinary close/minimize never restores gamma.
+    mono::off();
     if(fps&&gammaTouched&&!changeMode(false)){showWindow();return;}
     DestroyWindow(win);
 }
@@ -1368,7 +1382,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         return 0;}
     case WM_APP+250:soundboost::rec::toastFor(wp,lp);return 0; // 녹음 (Home): started / saved / failed
     case WM_APP+177:if(editor)DestroyWindow(editor);quit();return 0;
-    case WM_HOTKEY:if(wp==4){recoilcap::toggle();return 0;}if(wp==2){if(GetTickCount64()>=priceWatch.ignoreUntil)priceWatch.toggle();return 0;}if(wp==1&&!editor){if(recoilcap::takes()||aimui::takeHotkey())return 0;if(!changeMode(!fps))showWindow();}return 0;
+    case WM_HOTKEY:if(wp==5){mono::toggle();return 0;}if(wp==4){recoilcap::toggle();return 0;}if(wp==2){if(GetTickCount64()>=priceWatch.ignoreUntil)priceWatch.toggle();return 0;}if(wp==1&&!editor){if(recoilcap::takes()||aimui::takeHotkey())return 0;if(!changeMode(!fps))showWindow();}return 0;
     case trayMessage:
         if(lp==WM_LBUTTONDBLCLK)showWindow();
         else if(lp==NIN_BALLOONUSERCLICK&&balloonAdminAt&&GetTickCount64()-balloonAdminAt<60000){balloonAdminAt=0;elevateWithPrompt(true);}
@@ -1454,7 +1468,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.35.0")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.35.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1469,7 +1483,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.35.0",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.35.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

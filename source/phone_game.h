@@ -59,7 +59,7 @@ struct Watch {
     // with a phone paired, sent to it (the player is away by then). A crash at that moment is told apart (crashed()): checked
     // off the UI thread 8 s later, when Windows has written its report; the answer comes back as WM_APP+251 (wParam 1 = crash).
     unsigned long long tarkovWas=0;
-    void afk(unsigned long long tk){if(tarkovWas&&!tk&&idleMs()>=120000)CreateThread(nullptr,0,[](LPVOID)->DWORD{Sleep(8000);PostMessageW(win,WM_APP+251,crashed()?1:0,0);return 0;},nullptr,0,nullptr);
+    void afk(unsigned long long tk){mono::watch(tk!=0);if(tarkovWas&&!tk&&idleMs()>=120000)CreateThread(nullptr,0,[](LPVOID)->DWORD{Sleep(8000);PostMessageW(win,WM_APP+251,crashed()?1:0,0);return 0;},nullptr,0,nullptr);
         tarkovWas=tk;}
     void afkResult(bool crash){balloon::show(crash?L"타르코프 꺼짐":L"타르코프 연결 끊김",crash?L"타르코프가 오류로 꺼졌습니다. 다시 접속해 주세요.":L"오랫동안 움직임이 없어 타르코프에서 연결을 끊었습니다.",L"EscapeFromTarkov.exe");
         settings(GetTickCount64());if(code.empty())return;std::string lang;for(wchar_t c:i18n::languageCode())lang+=(char)c;
@@ -95,7 +95,7 @@ inline bool send(const std::wstring& id,const std::wstring& day,const unsigned s
 // Seconds of one UTC day in the registry (UsageTime "YYYY-MM-DD,app,tarkov,pubg,other"): a restart the same day adds on,
 // and the last day's total goes out on the first tick of a new day.
 inline void tick(const std::wstring& id,unsigned add,bool tk,bool pg,bool other,bool flush){std::wstring t=today(),kept=regString(configPath,L"UsageTime");wchar_t d[16]={};unsigned s[4]={};
-    if(swscanf(kept.c_str(),L"%10[0-9-],%u,%u,%u,%u",d,&s[0],&s[1],&s[2],&s[3])!=5){d[0]=0;s[0]=s[1]=s[2]=s[3]=0;}
+    if(swscanf(kept.c_str(),L"%10l[0-9-],%u,%u,%u,%u" /* %l[: a wide scanset (plain %[ writes narrow chars here, so the day never matched and the total reset every tick) */,d,&s[0],&s[1],&s[2],&s[3])!=5){d[0]=0;s[0]=s[1]=s[2]=s[3]=0;}
     if(t!=d){if(d[0]&&s[0]>=60&&!send(id,d,s))return; /* offline: keep yesterday's total, try again next tick */for(auto& x:s)x=0;flush=true;}
     s[0]+=add;if(tk)s[1]+=add;if(pg)s[2]+=add;if(other)s[3]+=add;for(int i=1;i<4;i++)s[i]=std::min(s[i],s[0]);
     wchar_t v[96];swprintf(v,96,L"%ls,%u,%u,%u,%u",t.c_str(),s[0],s[1],s[2],s[3]);saveString(configPath,L"UsageTime",v);if(flush&&s[0]>=60)send(id,t,s);}

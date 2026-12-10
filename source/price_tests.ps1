@@ -90,7 +90,7 @@ Assert ($cc.FindInCategory('入 타 p F-I 丁五“','eapons 〉 ThrowabIes').Pr
 Assert ($null -eq $cc.FindInCategory('入 타 p F-I 丁五“','Weapon parts & mods > Functional mods > Foregrips')) 'Wrong category gives no guess'
 Assert ($null -eq $cc.FindInCategory('수류탄','Weapons > Throwables')) 'Ambiguous within the category gives no guess'
 # Quest index: specific hand-ins, plants and needed keys are listed; 'any of many items' objectives are not.
-$tj='{"data":{"tasks":{"t1":{"id":"t1","name":"t1 name","trader":"tr","kappaRequired":true,"objectives":[{"type":"giveItem","count":2,"foundInRaid":true,"items":["ledx"]},{"type":"giveItem","count":3,"foundInRaid":true,"items":["a","b","c","d","e","f"]}],"neededKeys":[{"keys":["key1"]}]},"t2":{"id":"t2","name":"t2 name","trader":"tr","objectives":[{"type":"plantItem","count":1,"items":["cam"]}]}}}}'
+$tj='{"data":{"tasks":{"t1":{"id":"t1","name":"t1 name","trader":"tr","kappaRequired":true,"objectives":[{"type":"giveItem","count":2,"foundInRaid":true,"items":["ledx"]},{"type":"giveItem","count":3,"foundInRaid":true,"items":["a","b","c","d","e","f","g","h","i","j","k","l","m"]}],"neededKeys":[{"keys":["key1"]}]},"t2":{"id":"t2","name":"t2 name","trader":"tr","objectives":[{"type":"plantItem","count":1,"items":["cam"]}]}}}}'
 $tm=[ModeSwitchPrice.TaskIndex]::Build($tj,'{"data":{"t1 name":"위기","t2 name":"감시"}}','{"data":{"tr":{"name":"tr Nickname"}}}','{"data":{"tr Nickname":"테라피스트"}}')
 $ti=New-Object ModeSwitchPrice.TaskIndex('pve',[IO.Path]::GetTempPath());$ti.Load($tm)
 Assert (($ti.For('ledx') -join '') -eq '위기 (테라피스트) · 카파 · 2개 · 인레이드') 'Specific hand-in'

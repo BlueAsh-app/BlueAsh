@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 namespace ModeSwitchPrice {
@@ -92,7 +93,16 @@ namespace ModeSwitchPrice {
   public static double Sell(Item i,double discount=0){return i==null?0:Math.Max(Net(i,discount),i.TraderPrice??0);}
   // Throwables are kept as emergency tools, not graded by their (often flea-banned) price.
   static readonly string Throwables=Catalog.CategoryKey("throwables");
-  public static bool Grenade(Item i){return i!=null&&i.Category==Throwables;}
+  // Flashbangs (Zarya, M7290) are not "keep for emergencies": they are graded like any other loot.
+  static readonly HashSet<string> Flashbangs=new HashSet<string>{"5a0c27731526d80618476ac4","619256e5f8af2c1a4e1f5d92"};
+  public static bool Grenade(Item i){return i!=null&&i.Category==Throwables&&!Flashbangs.Contains(i.Id);}
+  // Weapon handbook categories (leaf names): flea-banned weapons are still worth keeping.
+  static readonly HashSet<string> Weapons=new HashSet<string>(new[]{"assault-rifles","assault-carbines","marksman-rifles","bolt-action-rifles","machine-guns","smgs","shotguns","handguns","grenade-launchers","melee-weapons","special-weapons"}.Select(Catalog.CategoryKey));
+  public static bool Weapon(Item i){return i!=null&&i.Category!=null&&Weapons.Contains(i.Category);}
+  // What the badge says for an item that is not ammo: grenade, "gear" (flea-banned weapon or key: keep it), "used"
+  // (flea-banned but needed by a quest, the hideout, a barter or a craft), or "grade" (by money per slot; for flea-banned
+  // items that is the trader buy-back, so a cheap one with no use reads as "버려도 됨").
+  public static string Verdict(Item i,bool isKey,bool used){if(Grenade(i))return "grenade";if(i!=null&&i.Banned){if(isKey||Weapon(i))return "gear";if(used)return "used";}return "grade";}
   // Best of flea money in hand and the trader buy-back, per slot; 0 for ammo, grenades, stacks and unknown sizes (a slot holds many).
   public static double PerSlot(Item i,double discount=0){if(i==null||i.Ammo||Grenade(i)||i.Stack>1||i.Slots<=0)return 0;return Sell(i,discount)/i.Slots;}
   // S ≥ 60k, A ≥ 30k, B ≥ 15k, C ≥ 7k roubles per slot, else D (PvE prices, 2026-12: median ~10k).

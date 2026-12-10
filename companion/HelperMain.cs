@@ -13,6 +13,7 @@ namespace ModePulse {
     else if(a=="-parentid"&&i+1<args.Length)int.TryParse(args[++i],out parentId);
     else if(a=="-hidden")hidden=true;
     else if(a=="-page"&&i+1<args.Length)page=args[++i];}
+   ModeSwitchPrice.TaskIndex.NameFix=ModePulse.Quests.OurName; /* price tags: quest names tarkov.dev leaves in English */
    // Anything unexpected goes to standard error, which BlueAsh.exe sends to <name>-error.log (companion_ui.h HelperIo).
    AppDomain.CurrentDomain.UnhandledException+=delegate(object s,UnhandledExceptionEventArgs e){try{Console.Error.WriteLine(e.ExceptionObject);Console.Error.Flush();}catch{}};
    Application.ThreadException+=delegate(object s,System.Threading.ThreadExceptionEventArgs e){try{Console.Error.WriteLine(e.Exception);Console.Error.Flush();}catch{}};

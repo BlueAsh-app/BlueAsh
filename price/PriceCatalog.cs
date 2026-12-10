@@ -13,7 +13,9 @@ namespace ModeSwitchPrice {
  // PriceMax is set only on a merged entry (several items sharing one display name) whose prices differ.
  public class Item { public string Id{get;set;} public string Name{get;set;} public bool Banned{get;set;} public double? Price{get;set;} public double? PriceMax{get;set;} public double? Offers{get;set;} public string Updated{get;set;} public string Mode{get;set;} public string Category{get;set;} public string Ids{get;set;} public bool Grid{get;set;} public double? TraderPrice{get;set;} public string TraderId{get;set;}
   // Flea base value (fee), grid size, stack size, rounds of ammo, and trader offers "trader|level|unlock quest;..." (empty quest = no quest).
-  public double Base{get;set;} public int Slots{get;set;} public int Stack{get;set;} public bool Ammo{get;set;} public string Buy{get;set;} }
+  public double Base{get;set;} public int Slots{get;set;} public int Stack{get;set;} public bool Ammo{get;set;} public string Buy{get;set;}
+  // A weapon preset (modded gun): the ids of the parts it is built from, comma separated; empty for other items.
+  public string Parts{get;set;} }
  // Per-mode price table. Lookups never wait for the network: a disk cache is served
  // immediately and refreshed on a below-normal background thread.
  public class Catalog {
@@ -64,7 +66,7 @@ namespace ModeSwitchPrice {
     var types=v.Contains("types")?v["types"] as IEnumerable:null;if(types==null)continue;
     bool banned=false,ammo=false,grenade=false;foreach(var t in types){if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;}ammo&=!grenade;string tid;
     result.Add(new Item{Id=id,Name=name,Banned=banned,Price=Number(v,"lastLowPrice"),Offers=Number(v,"lastOfferCount"),Updated=v.Contains("updated")?Convert.ToString(v["updated"]):"",Mode=mode,Category=Leaf(v,handbook),Grid=v.Contains("hasGrid")&&true.Equals(v["hasGrid"]),TraderPrice=BestTrader(v,out tid),TraderId=tid,
-     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v)});
+     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v),Parts=PresetParts(v)});
    }
    if(result.Count<1)throw new Exception(Language.T("API에서 유효한 아이템을 읽지 못함"));
    return result;
@@ -72,6 +74,8 @@ namespace ModeSwitchPrice {
   // The trader paying the most for the item (tarkov.dev sellToTrader, in roubles): shown when the flea market has no number.
   static double? BestTrader(IDictionary v,out string id){id="";double? best=null;var list=v.Contains("sellToTrader")?v["sellToTrader"] as IEnumerable:null;if(list==null)return null;
    foreach(var o in list){var t=o as IDictionary;if(t==null||!t.Contains("priceRUB")||t["priceRUB"]==null)continue;double p=Convert.ToDouble(t["priceRUB"],System.Globalization.CultureInfo.InvariantCulture);if(p>0&&(best==null||p>best)){best=p;id=Convert.ToString(t["trader"]);}}return best;}
+  static string PresetParts(IDictionary v){var t=v.Contains("types")?v["types"] as IList:null;if(t==null||!t.Contains("preset"))return "";var list=v.Contains("containsItems")?v["containsItems"] as IEnumerable:null;if(list==null)return "";
+   var sb=new StringBuilder();foreach(var o in list){var c=o as IDictionary;if(c==null)continue;if(sb.Length>0)sb.Append(",");sb.Append(Convert.ToString(c["item"]));}return sb.ToString();}
   static string Offers(IDictionary v){var list=v.Contains("buyFromTrader")?v["buyFromTrader"] as IEnumerable:null;if(list==null)return "";var sb=new StringBuilder();
    foreach(var o in list){var t=o as IDictionary;if(t==null)continue;if(sb.Length>0)sb.Append(";");sb.Append(Convert.ToString(t["trader"])).Append("|").Append(Convert.ToString(t["minTraderLevel"])).Append("|").Append(t["taskUnlock"]==null?"":Convert.ToString(t["taskUnlock"]));}return sb.ToString();}
   static string Leaf(IDictionary v,IDictionary handbook){
@@ -95,7 +99,7 @@ namespace ModeSwitchPrice {
     if(live){if(min==null||r.Price<min)min=r.Price;if(max==null||r.Price>max)max=r.Price;}
    }
    return new Item{Id=same[0].Id,Name=same[0].Name,Banned=banned,Price=min,PriceMax=max.HasValue&&min.HasValue&&max.Value>min.Value*1.15?max:null,
-    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy};
+    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy,Parts=same[0].Parts};
   }
   static Snapshot Build(IList<Item> rows,DateTime time){
    var groups=new Dictionary<string,List<Item>>();
@@ -169,19 +173,19 @@ namespace ModeSwitchPrice {
    try{
     if(OwnDisplay&&File.Exists(displayPath))try{displayNames=new JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Deserialize<Dictionary<string,string>>(File.ReadAllText(displayPath,Encoding.UTF8));}catch{}
     if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);
-    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5")||head[1]!=Mode)return false;
+    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5"&&head[0]!="v6")||head[1]!=Mode)return false;
     var rows=new List<Item>();
     for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');if(f.Length<7)continue;rows.Add(new Item{Id=f[0],Name=f[1],Banned=f[2]=="1",Price=Opt(f[3]),Offers=Opt(f[4]),Updated=f[5],Mode=Mode,Category=f[6],Grid=f.Length>7&&f[7]=="1",TraderPrice=f.Length>8?Opt(f[8]):null,TraderId=f.Length>9?f[9]:"",
-     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:""});}
-    if(rows.Count<1)return false;Load(rows,head[0]!="v5"?DateTime.MinValue:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
+     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:"",Parts=f.Length>15?f[15]:""});}
+    if(rows.Count<1)return false;Load(rows,head[0]!="v6"?DateTime.MinValue:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
    }catch{return false;}
   }
   static double? Opt(string s){double d;return double.TryParse(s,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out d)?d:(double?)null;}
   static string Cell(string s){return (s??"").Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');}
   static string Num(double? d){return d.HasValue?d.Value.ToString("R",System.Globalization.CultureInfo.InvariantCulture):"";}
   void SaveCache(IList<Item> rows,DateTime time){
-   var sb=new StringBuilder();sb.Append("v5\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
-   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\n');
+   var sb=new StringBuilder();sb.Append("v6\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\t').Append(Cell(r.Parts)).Append('\n');
    var temp=cachePath+".tmp";File.WriteAllText(temp,sb.ToString(),new UTF8Encoding(false));if(File.Exists(cachePath))File.Replace(temp,cachePath,null);else File.Move(temp,cachePath);
   }
 
@@ -219,7 +223,9 @@ namespace ModeSwitchPrice {
   public TaskIndex(string mode,string cacheDir){Mode=mode;cachePath=Path.Combine(cacheDir,"tasks-"+mode+(Language.Code=="ko"?"":"."+Language.ApiLocale)+".tsv");}
   public bool Ready{get{return byItem!=null;}}
   public bool Refreshing{get{return refresh!=null&&!refresh.IsCompleted;}}
-  const int MaxItemsPerObjective=5;
+  const int MaxItemsPerObjective=12; /* "any one of these" lists: 8 PMC figurines, 11 trader figurines, LBT gear; bigger ones are whole categories (food, any armor) */
+  // Quest names tarkov.dev leaves in English (e.g. New Beginning): the helper sets this to ModePulse.Quests.OurName.
+  public static Func<string,string> NameFix;
   static string Str(object o){return o==null?"":Convert.ToString(o,System.Globalization.CultureInfo.InvariantCulture);}
   public static Dictionary<string,List<string>> Build(string tasksJson,string tasksKoJson,string tradersJson,string tradersKoJson){
    var json=new JavaScriptSerializer();json.MaxJsonLength=int.MaxValue;json.RecursionLimit=100;
@@ -232,7 +238,7 @@ namespace ModeSwitchPrice {
    Action<string,string,string,string> add=(item,task,label,what)=>{Dictionary<string,KeyValuePair<string,string>> m;if(!need.TryGetValue(item,out m))need[item]=m=new Dictionary<string,KeyValuePair<string,string>>();
     KeyValuePair<string,string> old;if(!m.TryGetValue(task,out old)||what.Length>old.Value.Length)m[task]=new KeyValuePair<string,string>(label,what);};
    foreach(DictionaryEntry e in tasks){
-    var t=e.Value as IDictionary;if(t==null)continue;string tid=Str(t["id"]),nameKey=Str(t["name"]),name=ko.Contains(nameKey)?Str(ko[nameKey]):"";if(name.Length==0)continue;
+    var t=e.Value as IDictionary;if(t==null)continue;string tid=Str(t["id"]),nameKey=Str(t["name"]),name=ko.Contains(nameKey)?Str(ko[nameKey]):"";if(name.Length==0)continue;if(NameFix!=null)name=NameFix(name);
     string trader="";var tr=traders!=null?traders[Str(t["trader"])] as IDictionary:null;if(tr!=null&&traderKo!=null&&traderKo.Contains(Str(tr["name"])))trader=Str(traderKo[Str(tr["name"])]);
     string label=name+(trader.Length>0?" ("+trader+")":"")+(true.Equals(t["kappaRequired"])?" · "+Language.T("카파"):"");
     foreach(var o in (t["objectives"] as IEnumerable)??new object[0]){
@@ -347,7 +353,7 @@ namespace ModeSwitchPrice {
   }
   public bool LoadCache(){
    // t4 rows: q \t item \t quest id \x1f quest line | h \t item \t station \t name \t level \t count \t fir | s \t station \t name \t max level
-   try{if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);if(lines.Length<1)return false;var head=lines[0].Split('\t');if(head.Length!=3||head[0]!="t5"||head[1]!=Mode)return false;
+   try{if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);if(lines.Length<1)return false;var head=lines[0].Split('\t');if(head.Length!=3||head[0]!="t6"||head[1]!=Mode)return false;
     var q=new Dictionary<string,List<string>>();var h=new HideoutData();var nm=new Dictionary<string,string>();
     for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');
      if(f[0]=="q"&&f.Length==3){List<string> l;if(!q.TryGetValue(f[1],out l))q[f[1]]=l=new List<string>();l.Add(f[2]);}
@@ -358,7 +364,7 @@ namespace ModeSwitchPrice {
   }
   void SaveCache(Dictionary<string,List<string>> quests,HideoutData hide,Dictionary<string,string> questNames,DateTime time){
    Func<string,string> c=s=>(s??"").Replace('\t',' ').Replace('\n',' ');
-   var sb=new StringBuilder();sb.Append("t5\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   var sb=new StringBuilder();sb.Append("t6\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
    foreach(var p in quests)foreach(var s in p.Value)sb.Append("q\t").Append(p.Key).Append('\t').Append(c(s)).Append('\n');
    foreach(var p in hide.Needs)foreach(var n in p.Value)sb.Append("h\t").Append(p.Key).Append('\t').Append(n.Station).Append('\t').Append(c(n.Name)).Append('\t').Append(n.Level).Append('\t').Append(n.Count).Append('\t').Append(n.Fir?"1":"0").Append('\n');
    foreach(var p in questNames)sb.Append("n\t").Append(p.Key).Append('\t').Append(c(p.Value)).Append('\n');

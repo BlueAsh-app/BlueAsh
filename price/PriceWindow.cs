@@ -178,7 +178,7 @@ namespace ModeSwitchPrice {
  // Barter / craft icons at the top-right of the inspect picture: hovering one shows a card (what it makes, where,
  // which loyalty level or quest opens it, and whether it beats selling). Takes the mouse but never focus, like KeyButton.
  public class RecipeButton:Form {
-  public sealed class Row{public string Name,Detail,Verdict,Sum;public Color VerdictColor;public Image[] Inputs;public int[] InCounts;public int MoreInputs;public Image Output;public int OutCount;}
+  public sealed class Row{public bool Only;public string[] InIds;public string OutId;public string Name,Detail,Verdict,Sum;public Color VerdictColor;public Image[] Inputs;public int[] InCounts;public int MoreInputs;public Image Output;public int OutCount;}
   [StructLayout(LayoutKind.Sequential)] struct SIZE{public int cx,cy;}
   [StructLayout(LayoutKind.Sequential,Pack=1)] struct BLEND{public byte Op,Flags,Alpha,Format;}
   [StructLayout(LayoutKind.Sequential)] struct TRACK{public int Size;public int Flags;public IntPtr Window;public int Hover;}
@@ -197,14 +197,19 @@ namespace ModeSwitchPrice {
   static readonly string[] Glyph={"",""};
   readonly System.Collections.Generic.List<int> kinds=new System.Collections.Generic.List<int>();
   Func<int,Bitmap> card;int right,top,size,gap,hot=-1;bool tracking;
+  // Cards built once per ShowFor (right after showing, while the mouse is still elsewhere) so hovering shows them at once.
+  readonly Bitmap[] cards=new Bitmap[2];
+  void DropCards(){for(int i=0;i<cards.Length;i++){if(cards[i]!=null)cards[i].Dispose();cards[i]=null;}}
+  Bitmap CardFor(int k){if(cards[k]==null&&card!=null){try{cards[k]=card(k);}catch{}}return cards[k];}
   public RecipeButton(){FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;}
   protected override bool ShowWithoutActivation {get{return true;}}
   protected override CreateParams CreateParams {get{var c=base.CreateParams;c.ExStyle|=0x08000000|0x80000|0x80|0x8;return c;}}
-  protected override void Dispose(bool disposing){if(disposing)Tip.Dispose();base.Dispose(disposing);}
+  protected override void Dispose(bool disposing){if(disposing){Tip.Dispose();DropCards();if(settle!=null)settle.Dispose();}base.Dispose(disposing);}
   public void ShowFor(bool barter,bool craft,int rightEdge,int topEdge,int tile,Func<int,Bitmap> makeCard){
    kinds.Clear();if(barter)kinds.Add(0);if(craft)kinds.Add(1);if(kinds.Count==0){Hide();return;}
-   right=rightEdge;top=topEdge;size=Math.Max(16,tile);gap=Math.Max(4,size/5);card=makeCard;if(!kinds.Contains(hot))hot=-1;
+   right=rightEdge;top=topEdge;size=Math.Max(16,tile);gap=Math.Max(4,size/5);card=makeCard;DropCards();if(!kinds.Contains(hot))hot=-1;
    if(!Visible)Show();Draw();if(hot>=0)ShowTip();
+   var mine=makeCard;BeginInvoke((Action)(()=>{if(card!=mine||!Visible)return;foreach(var k in kinds)CardFor(k);}));
   }
   protected override void OnVisibleChanged(EventArgs e){if(!Visible){hot=-1;tracking=false;if(Tip.Visible)Tip.Hide();}base.OnVisibleChanged(e);}
   protected override void WndProc(ref Message m){
@@ -218,8 +223,19 @@ namespace ModeSwitchPrice {
    base.WndProc(ref m);
   }
   // A picture arrived: draw every open card again (cheap; only shows while hovered).
-  public void RefreshTip(){if(Visible&&hot>=0)ShowTip();}
-  void ShowTip(){if(card==null||hot<0)return;Bitmap b=null;try{b=card(hot);}catch{}if(b==null){Tip.Hide();return;}using(b)Tip.ShowBitmap(b,right-b.Width,top+size+gap);}
+  // Many icons can land at once: redraw once they settle (250 ms), not once per icon.
+  System.Windows.Forms.Timer settle;
+  public void RefreshTip(){if(settle==null){settle=new System.Windows.Forms.Timer{Interval=250};settle.Tick+=(s,e)=>{settle.Stop();DropCards();if(Visible&&hot>=0)ShowTip();};}settle.Stop();settle.Start();}
+  // The card stays on the screen and never over the tiles: below them, else above, else beside them (left, then right).
+  void ShowTip(){if(card==null||hot<0)return;var b=CardFor(hot);if(b==null){Tip.Hide();return;}int tw=kinds.Count*size+(kinds.Count-1)*gap+2;var tiles=new Rectangle(right-tw,top,tw,size+2);
+   var p=Place(tiles,b.Width,b.Height,gap,Screen.FromRectangle(tiles).Bounds);Tip.ShowBitmap(b,p.X,p.Y);}
+  public static Point Place(Rectangle tiles,int w,int h,int gap,Rectangle sc){
+   Func<int,int,int,int> clamp=(v,lo,hi)=>Math.Max(lo,Math.Min(v,Math.Max(lo,hi)));int x=clamp(tiles.Right-w,sc.Left,sc.Right-w);
+   if(tiles.Bottom+gap+h<=sc.Bottom)return new Point(x,tiles.Bottom+gap);
+   if(tiles.Top-gap-h>=sc.Top)return new Point(x,tiles.Top-gap-h);
+   int y=clamp(tiles.Top,sc.Top,sc.Bottom-h);
+   if(tiles.Left-gap-w>=sc.Left)return new Point(tiles.Left-gap-w,y);
+   return new Point(clamp(tiles.Right+gap,sc.Left,sc.Right-w),y);}
   // The barter mark: two arrows chasing each other round a circle (one over the top, one under), round caps, solid heads.
   static void Swap(Graphics g,RectangleF r,Color c){
    float cx=r.X+r.Width/2,cy=r.Y+r.Height/2,R=r.Width*0.27f,w=Math.Max(1.6f,r.Width*0.085f),h=w*2.1f;
@@ -274,6 +290,13 @@ namespace ModeSwitchPrice {
   // The hover card: title, then per recipe the result (with the verdict on the right) and one dim line of where / unlock / materials.
   // The hover card, drawn like the wiki's barter rows: material icons (with counts) → result icon, then the result's
   // name with the verdict on the right and one dim line of where / level / quest / time. Missing icons show an empty tile.
+  // Rows that fit in maxH pixels: the same sizes Card() uses below (keep the two in step), with the "외 N개" line when some are left out.
+  public static int FitRows(int total,bool sums,bool note,int th,int maxH){
+   float f1=Math.Max(13,th*0.38f),f2=Math.Max(11,th*0.29f),pad=th*0.42f,gapR=th*0.26f,s=Math.Max(28,th*0.95f),rh=Math.Max(s,f1*1.3f+f2*1.4f*(sums?3:2));
+   Func<int,bool,float> h=(n,more)=>pad+f1*1.32f+th*0.22f+n*rh+Math.Max(0,n-1)*gapR+(more?f2*1.4f+th*0.12f:0)+(note?f2*1.4f+th*0.08f:0)+pad+4;
+   if(h(total,false)<=maxH)return total;int k=1;while(k+1<total&&h(k+1,true)<=maxH)k++;return k;}
+  // The width the text really takes when drawn with this format (MeasureString under-reports bold antialiased text).
+  static float InkWidth(Graphics g,string t,Font f,StringFormat fmt){using(var sf=new StringFormat(fmt)){sf.SetMeasurableCharacterRanges(new[]{new CharacterRange(0,t.Length)});var r=g.MeasureCharacterRanges(t,f,new RectangleF(0,0,100000,1000),sf);try{return r[0].GetBounds(g).Width;}finally{foreach(var x in r)x.Dispose();}}}
   public static Bitmap Card(int kind,string title,Row[] rows,string more,string note,int th){
    float f1=Math.Max(13,th*0.38f),f2=Math.Max(11,th*0.29f),pad=th*0.42f,gapR=th*0.26f,s=Math.Max(28,th*0.95f),ig=Math.Max(3,th*0.08f),arrow=th*0.55f;var a=Accent[kind];
    using(var big=BlueAshUi.UiFont.New(Language.FontName,f1,FontStyle.Bold,GraphicsUnit.Pixel))using(var small=BlueAshUi.UiFont.New(Language.FontName,f2,FontStyle.Regular,GraphicsUnit.Pixel))
@@ -282,7 +305,7 @@ namespace ModeSwitchPrice {
     var gt=StringFormat.GenericTypographic;Func<string,Font,float> W=(t,f)=>string.IsNullOrEmpty(t)?0:pg.MeasureString(t,f,PointF.Empty,gt).Width;
     int maxIn=0;foreach(var r in rows)maxIn=Math.Max(maxIn,Math.Min(4,r.Inputs==null?0:r.Inputs.Length)+(r.MoreInputs>0?1:0));
     float strip=maxIn*(s+ig)+arrow+s;float textW=th*4.5f;
-    foreach(var r in rows){textW=Math.Max(textW,Math.Max(Math.Max(W(r.Name,big),W(r.Verdict,small)*1.08f),Math.Max(W(r.Detail,small),W(r.Sum,small))));}
+    foreach(var r in rows){textW=Math.Max(textW,Math.Max(Math.Max(W(r.Name,big),(r.Only?W(r.Verdict,big)*(f2*1.05f/f1)*1.12f+f2*2f:W(r.Verdict,small)*1.08f) /* the pill: bold text plus even padding */),Math.Max(W(r.Detail,small),W(r.Sum,small))));}
     textW=Math.Min(textW,th*10f);float inner=Math.Max(strip+th*0.4f+textW,Math.Max(W(title,big)+f1*1.6f,Math.Max(W(more,small),W(note,small))));
     int w=(int)Math.Ceiling(inner+pad*2);bool sums=false;foreach(var r in rows)if(!string.IsNullOrEmpty(r.Sum))sums=true;float lines=f1*1.3f+f2*1.4f*(sums?3:2),rh=Math.Max(s,lines);
     float hgt=pad+f1*1.32f+th*0.22f+rows.Length*rh+Math.Max(0,rows.Length-1)*gapR+(string.IsNullOrEmpty(more)?0:f2*1.4f+th*0.12f)+(string.IsNullOrEmpty(note)?0:f2*1.4f+th*0.08f)+pad;
@@ -311,7 +334,12 @@ namespace ModeSwitchPrice {
        tile(r.Output,r.OutCount,ax+arrow,cy);
        bool has=!string.IsNullOrEmpty(r.Sum);float ty=y+(rh-(f1*1.3f+f2*1.4f*(has?3:2)))/2,ly=ty+f1*1.3f+f2*1.4f;
        g.DrawString(r.Name,big,ink,new RectangleF(tx0,ty,tw,f1*1.35f),ellipsis);
-       using(var vb=new SolidBrush(r.VerdictColor))using(var vf=BlueAshUi.UiFont.New(Language.FontName,f2*1.05f,FontStyle.Bold,GraphicsUnit.Pixel))g.DrawString(r.Verdict,vf,vb,new RectangleF(tx0,ty+f1*1.3f,tw,f2*1.5f),ellipsis);
+       using(var vb=new SolidBrush(r.VerdictColor))using(var vf=BlueAshUi.UiFont.New(Language.FontName,f2*1.05f,FontStyle.Bold,GraphicsUnit.Pixel)){
+        // Barter-only result: the verdict sits in a gold pill so it stands out from the rouble verdicts.
+        if(r.Only){float padX=f2*0.85f,pw=Math.Min(tw+padX,InkWidth(g,r.Verdict,vf,gt)+padX*2),ph=f2*1.5f,py=ty+f1*1.3f-f2*0.1f; /* even padding left and right */
+         using(var onlyPill=Round(tx0-padX*0.5f,py,pw,ph,ph/2))using(var pf=new SolidBrush(Color.FromArgb(56,255,196,80)))using(var pp=new Pen(Color.FromArgb(200,255,204,92),Math.Max(1f,th/32f))){g.FillPath(pf,onlyPill);g.DrawPath(pp,onlyPill);}
+         g.DrawString(r.Verdict,vf,vb,new RectangleF(tx0+padX*0.5f,ty+f1*1.3f,tw,f2*1.5f),ellipsis);}
+        else g.DrawString(r.Verdict,vf,vb,new RectangleF(tx0,ty+f1*1.3f,tw,f2*1.5f),ellipsis);}
        if(has){using(var sb2=new SolidBrush(Color.FromArgb(205,214,230)))g.DrawString(r.Sum,small,sb2,new RectangleF(tx0,ly,tw,f2*1.45f),ellipsis);ly+=f2*1.4f;}
        g.DrawString(r.Detail,small,dim,new RectangleF(tx0,ly,tw,f2*1.45f),ellipsis);
        y+=rh+gapR;}

@@ -16,7 +16,7 @@ Add-Type -Path @((Join-Path $root 'PriceCore.cs'),(Join-Path $root 'PriceWindow.
 function Assert($ok,$why){if(!$ok){throw $why}}
 # The worker's close path (PriceApp.HideSlot): the price tag (with its linked quest/hideout tags) and the key button hide together.
 $src=[IO.File]::ReadAllText((Join-Path $root 'PriceApp.cs'))
-Assert ($src.Contains('void HideSlot(Slot s){s.Price.Hide();s.Key.Hide();s.Shown=null;s.Covered=false;')) 'Worker hides price and key button together'
+Assert ($src.Contains('void HideSlot(Slot s){s.Price.Hide();s.Key.Hide();s.Recipe.Hide();s.Shown=null;s.Covered=false;')) 'Worker hides price and key button together'
 function Hide-Slot($s){$s.price.Hide();$s.key.Hide();$s.shown=$null;$s.covered=$false}
 $script:zc=0
 $keys=Join-Path $work 'my-keys.json'
@@ -49,5 +49,8 @@ try{
  $hot=[ModeSwitchPrice.KeyButton].GetField('hot',[Reflection.BindingFlags]'NonPublic,Instance')
  $tracking=[ModeSwitchPrice.KeyButton].GetField('tracking',[Reflection.BindingFlags]'NonPublic,Instance')
  Assert (!$key.Visible -and !$hot.GetValue($key) -and !$tracking.GetValue($key)) 'Hiding resets hover and mouse tracking'
+ # Recipe card placement: on screen, never over the hovered tiles (below, above, left, right).
+ $sc=New-Object Drawing.Rectangle(0,0,3840,2160)
+ foreach($c in @(@(3000,200,900,600),@(3000,1900,900,600),@(3000,900,900,1500),@(300,900,900,1500))){$tl=New-Object Drawing.Rectangle($c[0],$c[1],90,44);$p=[ModeSwitchPrice.RecipeButton]::Place($tl,$c[2],$c[3],8,$sc);$r=New-Object Drawing.Rectangle($p.X,$p.Y,$c[2],$c[3]);Assert (-not $r.IntersectsWith($tl) -and $sc.Contains($r)) "Recipe card placement $($c -join ',')"}
  Write-Output 'PASS: inspect-close lifecycle, delayed/hidden mouse events, reopen, visible register/unregister, hover reset'
 }finally{foreach($form in $price,$quest,$hideout,$key){$form.Dispose()}}
