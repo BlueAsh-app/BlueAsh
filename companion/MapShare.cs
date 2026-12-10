@@ -325,6 +325,38 @@ namespace ModePulse {
    bannerRect=box;}
   // Tarkov in true fullscreen: this window cannot appear over the game, so the map says why (seen after Alt+Tab) and
   // offers the fix: the main window switches Graphics.ini to borderless once the game closes (전체창모드 자동 맞춤).
+  // Why my spot cannot show (a map without position data, or the screenshot key not in the game yet): one quiet line under the banners.
+  public string PositionNote="";
+  // A two-line note "title\ttime\nhow to refresh" is a status card: a location mark, the title in bold with the time in
+  // the accent colour, the hint below in muted text. One-line notes keep the plain banner.
+  Font noteSub;
+  void DrawPositionNote(Graphics g){if(string.IsNullOrEmpty(PositionNote)||MapImage==null)return;float k=SK;
+   if(PositionNote.IndexOf('\n')>=0){DrawPositionCard(g,k);return;}
+   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
+   int h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k),w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+TextRenderer.MeasureText(g,PositionNote,bannerFont).Width+pad);
+   var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
+   var box=new Rectangle(at,new Size(w,h));var blue=Color.FromArgb(110,160,255);
+   Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(200,blue),1.5f);using(var b=new SolidBrush(blue))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
+   TextRenderer.DrawText(g,PositionNote,bannerFont,new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,box.Width-pad*2-dot-(int)(10*k),h),Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+  void DrawPositionCard(Graphics g,float k){
+   var parts=PositionNote.Split('\n');var head=parts[0].Split('\t');string title=head[0],time=head.Length>1?head[1]:"",hint=parts[1];bool live=time.Length>0;
+   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);if(noteSub==null)noteSub=BlueAshUi.UiFont.New(I18n.FontName,9.5f);
+   int icon=(int)(34*k),pad=(int)(14*k),gap=(int)(12*k),h=(int)(62*k);
+   int tw=TextRenderer.MeasureText(g,title,bannerFont,Size.Empty,TextFormatFlags.NoPadding).Width,timeW=live?TextRenderer.MeasureText(g,time,bannerFont,Size.Empty,TextFormatFlags.NoPadding).Width+(int)(8*k):0;
+   int text=Math.Max(tw+timeW,TextRenderer.MeasureText(g,hint,noteSub,Size.Empty,TextFormatFlags.NoPadding).Width);
+   int w=Math.Min(Width-(int)(24*k),pad+icon+gap+text+pad+(int)(6*k));
+   var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
+   var box=new Rectangle(at,new Size(w,h));var accent=live?Color.FromArgb(72,214,150):Color.FromArgb(110,160,255);
+   Theme.Round(g,box,12*k,Color.FromArgb(240,12,20,40),Color.FromArgb(90,accent),1.2f);
+   // the mark: a soft disc, a ring and a solid centre (a "position" target)
+   var c=new RectangleF(box.X+pad,box.Y+(h-icon)/2f,icon,icon);
+   using(var b=new SolidBrush(Color.FromArgb(40,accent)))g.FillEllipse(b,c);
+   float r=icon*.28f;using(var p=new Pen(accent,2f*k))g.DrawEllipse(p,c.X+icon/2f-r,c.Y+icon/2f-r,r*2,r*2);
+   float d=icon*.12f;using(var b=new SolidBrush(accent))g.FillEllipse(b,c.X+icon/2f-d,c.Y+icon/2f-d,d*2,d*2);
+   int tx=box.X+pad+icon+gap,top=box.Y+(int)(11*k);var flags=TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+   TextRenderer.DrawText(g,title,bannerFont,new Rectangle(tx,top,box.Right-pad-tx,(int)(22*k)),Theme.Ink,flags);
+   if(live)TextRenderer.DrawText(g,time,bannerFont,new Rectangle(tx+tw+(int)(8*k),top,box.Right-pad-tx-tw,(int)(22*k)),accent,flags);
+   TextRenderer.DrawText(g,hint,noteSub,new Rectangle(tx,top+(int)(23*k),box.Right-pad-tx,(int)(20*k)),Theme.Muted,flags);}
   public bool FullscreenWarn,FullscreenAuto;public event EventHandler FullscreenFix;Rectangle fsBox,fsBtn;
   void DrawFullscreen(Graphics g){fsBox=fsBtn=Rectangle.Empty;if(!FullscreenWarn)return;float k=SK;
    var text=I18n.Text("전체화면이라 지도가 게임 위에 안 보입니다");var btn=FullscreenAuto?"":I18n.Text("게임을 끄면 전체창모드로 바꾸기");var after=FullscreenAuto?I18n.Text("게임을 끄면 전체창모드로 바뀝니다"):"";

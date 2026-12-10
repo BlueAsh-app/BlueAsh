@@ -36,9 +36,9 @@ struct Profile {aim::Sens ini;double normal=0,conv=0,vertical=1,targeting=0,adsC
     int distance=25,minShots=60;unsigned key=VK_INSERT;bool ads=false,debug=false; // 고급 설정
     double yaw=aim::defaultYaw,calCm=0;bool calibrated=false;}; // 감도 보정: PUBG's real turn rate from the player's own 360 measurement
 Profile profile(){Profile p;KV kv=load(L"profile.txt");p.dpi=(int)num(kv,"dpi");p.type=(int)num(kv,"type",-1);p.distance=(int)num(kv,"dist",25);p.minShots=(int)num(kv,"shots",60);p.key=(unsigned)num(kv,"key",VK_INSERT);p.ads=num(kv,"ads")==1;p.debug=num(kv,"debug")==1;
-    wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);p.ini=aim::readIni(readAll(std::wstring(d)+L"\\TslGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini"));
+    wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);for(auto sub:{L"WindowsNoEditor",L"WindowsClient",L"Windows"}){p.ini=aim::readIni(readAll(std::wstring(d)+L"\\TslGame\\Saved\\Config\\"+sub+L"\\GameUserSettings.ini"));if(p.ini.found)break;}
     if(p.ini.found){p.fromIni=true;p.normal=p.ini.normal;p.conv=p.ini.normalConv;p.vertical=p.ini.vertical;p.targeting=p.ini.targeting;}
-    else{p.normal=num(kv,"normal");p.vertical=num(kv,"vertical",1);p.conv=p.normal>0?aim::converted(p.normal):0;p.targeting=num(kv,"targeting");}
+    else{p.normal=num(kv,"normal",50);p.vertical=num(kv,"vertical",1);p.conv=p.normal>0?aim::converted(p.normal):0;p.targeting=num(kv,"targeting");}
     p.adsConv=p.targeting>0?aim::converted(p.targeting):p.conv;p.calCm=num(kv,"cal");double y=num(kv,"yaw");if(y>0){p.yaw=y;p.calibrated=true;}return p;}
 // The target is a person-sized circle (0.6 m from the middle to the edge) at the chosen distance (고급 설정; 25 m by default).
 double radiusFor(int metres){return std::atan(0.6/std::max(5,metres))*180/3.14159265358979;}
@@ -204,7 +204,7 @@ void layout(){for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
     for(int id:{511,512,513,514}){show(id,view==1);}show(518,view==1&&!linked());for(int id:{521,522,523,524,525,526}){show(id,view==2);}for(int id:{516,517}){show(id,view==6);}
     for(int id:{532,533,534,535,571}){show(id,view==0);}show(572,view==11||(view==13&&!livecap::enabled()));show(573,view==10);label(572,i18n::text(livecap::enabled()?L"자동 기록 끄기":L"자동 기록 켜기"));bool shot=false,anyRec=!recs(true).empty();for(auto& r:recs(true))if(r.at==pickedAt)shot=r.bursts<0;show(549,view==7&&anyRec&&!shot);show(570,view==7&&anyRec&&!shot);show(501,false);show(502,false); /* the old sensitivity run is no longer offered */
     {for(int id=547;id<=548;id++)show(id,view==7&&anyRec&&!shot);for(int i=0;i<scopeCount;i++)show(580+i,view==7&&anyRec&&betaChannel());}for(int id=550;id<=555;id++){show(id,view==8);}for(int id=560;id<560+scopeCount;id++){show(id,view==8);}
-    Profile p=profile();for(int id:{527,528})show(id,view==2&&!p.fromIni);
+    Profile p=profile();for(int id:{527,528})show(id,false); /* step 2 asks the DPI only: the sensitivity comes from PUBG's settings file (or its defaults) */(void)p;
     label(526,i18n::text(onboarding?L"다음":L"저장"));label(505,i18n::text(linked()?L"계정 변경":L"계정 연결"));
     // the bottom row: 프로게이머 설정 / 자세히 보기 at home, ‹ 뒤로 elsewhere; nothing during the first steps but a way back to step 1
     label((504),i18n::text(view==0?L"프로게이머 설정 보기":L"‹  뒤로"));show(504,view==0||view==3||view==4||(view==1&&!onboarding)||view==2||view==7||view==8||view==9||view==10||view==11||view==12||view==13);show(574,view==11||view==12);
@@ -763,7 +763,7 @@ void paintAccount(HDC dc){stepper(dc,0);heading(dc,L"PUBG 계정 연결",L"게�
 void paintDpi(HDC dc){Profile p=profile();stepper(dc,1);heading(dc,L"마우스 DPI",L"마우스 소프트웨어에 설정한 DPI를 입력하세요");
     card(dc,{196,176,656,476});textAt(dc,L"DPI",{224,194,628,214},smallFont,muted);field(dc,521);
     if(p.fromIni)textAt(dc,fmt(L"배그 감도 · 일반 %ls · 수직 %ls (설정 파일에서 읽음)",wfixed(p.normal,0).c_str(),wfixed(p.vertical,2).c_str()),{224,346,628,370},smallFont,RGB(110,124,154),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    else{textAt(dc,i18n::text(L"일반 감도"),{224,336,420,354},smallFont,muted);textAt(dc,i18n::text(L"수직 배율"),{432,336,628,354},smallFont,muted);}
+    else textAt(dc,fmt(L"배그 감도 · 일반 %ls · 수직 %ls (배그 기본값)",wfixed(p.normal,0).c_str(),wfixed(p.vertical,2).c_str()),{224,346,628,370},smallFont,RGB(110,124,154),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     noteLine(dc);}
 void paintChoose(HDC dc){KV a=account();std::wstring n=w16(str(a,"name"));heading(dc,L"다시 오신 걸 환영합니다",L"저장된 계정으로 계속하거나 다른 계정으로 로그인하세요.");
     card(dc,{226,180,626,336});RECT av={392,198,460,266};roundBox(dc,av,RGB(52,92,255),RGB(52,92,255),34);textAt(dc,n.substr(0,1),av,sectionFont,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
@@ -973,8 +973,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             if(!ok){setNote(i18n::text(L"닉네임은 영문·숫자·_·- 2~24자입니다."),danger);break;}setNote(i18n::text(L"찾는 중…"),muted);connect(pickShard,n);break;}
         case 522:case 523:case 524:case 525:SetWindowTextW(GetDlgItem(h,521),std::to_wstring(dpiPresets[id-522]).c_str());break;
         case 526:{wchar_t b[32]={};GetWindowTextW(GetDlgItem(h,521),b,32);int d=_wtoi(b);if(d<100||d>32000){setNote(i18n::text(L"DPI는 100~32000 사이로 넣어 주세요."),danger);break;}
-            KV kv=load(L"profile.txt");kv["dpi"]=std::to_string(d);Profile p=profile();
-            if(!p.fromIni){GetWindowTextW(GetDlgItem(h,527),b,32);double nm=_wtof(b);GetWindowTextW(GetDlgItem(h,528),b,32);double vt=_wtof(b);if(nm<1||nm>100||vt<.5||vt>2){setNote(i18n::text(L"일반 감도는 1~100, 수직 배율은 0.5~2.0입니다."),danger);break;}kv["normal"]=fixed(nm,2);kv["vertical"]=fixed(vt,2);}
+            KV kv=load(L"profile.txt");kv["dpi"]=std::to_string(d);
             if(!save(L"profile.txt",kv)){setNote(i18n::text(L"저장하지 못했습니다."),danger);break;}remember(profile(),"edit");onboarding=false;setView(0);break;}
         }return 0;}
     case WM_DRAWITEM:{auto* ds=(DRAWITEMSTRUCT*)lp;int id=(int)ds->CtlID;

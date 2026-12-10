@@ -81,6 +81,7 @@ namespace ModePulse {
    double waitMs=250;if(captures>0&&exitRead==null)waitMs=Math.Max(15,Math.Min(250,(pendingAt-DateTime.UtcNow).TotalMilliseconds));if(exitRead!=null||autoExits!=null||mapRead!=null||raidPhase=="loading")waitMs=Math.Min(waitMs,50); /* loading: catch GameStarted in raid-state.txt within 0.1 s */if(claimState!=null||sendTask!=null)waitMs=Math.Min(waitMs,100);
    Input.WaitKeys(codes.ToArray(),(int)waitMs);
    var now=DateTime.UtcNow;var game=Desktop.Game();
+   if(now>=dualNext){dualNext=now.AddSeconds(5);try{DualCheck(game);}catch{}}
    // Pin edits in the map editor: save this map's full list as the user's own version.
    if(map.Canvas.Dirty){map.Canvas.Dirty=false;if(mapId.Length>0){pins[mapId]=map.Canvas.Pins.Where(p=>p.Kind=="exit"||p.Kind=="transit").Select(p=>new Dictionary<string,object>{{"Name",p.Name},{"X",p.X},{"Y",p.Y},{"Taxi",p.Taxi},{"Destination",p.Destination},{"Condition",p.Condition},{"Kind",p.Kind}}).ToList();SavePins();}}
    if(now>=nextBindingCheck){
@@ -99,7 +100,8 @@ namespace ModePulse {
     // Presses come from a background key watcher: a tap while this loop reads the exit list is not lost.
     int key=config.mapKey;Input.Watch(new[]{key});bool edge=Input.TakePress(key);if(edge)mapKeyAt=now;
     bool conflict=binding!=null&&binding.Variants.Any(v=>v.Codes.Contains(key));
-    if(edge&&!conflict){if(map.Visible){if(!map.Typing)map.HideMap();}else if(game!=IntPtr.Zero)RequestMapOpen(game);}
+    // Detached map: the press only takes the game's screenshot (the position updates by itself); it never closes the window.
+    if(edge&&!conflict){if(map.Visible){if(!map.Detached&&!map.Typing)map.HideMap();}else if(game!=IntPtr.Zero)RequestMapOpen(game);}
     if(game==IntPtr.Zero)triggerStates.Clear();else if(binding!=null){
      bool triggered=false;
      for(int i=0;i<binding.Variants.Length;i++){
@@ -113,7 +115,7 @@ namespace ModePulse {
     long tick=(long)Input.GetTickCount64();
     if(autoExits!=null&&tick>=autoExits.Until)autoExits=null;
     bool autoDue=autoExits!=null&&tick>=autoExits.Next,manualDue=captures>0&&now>=pendingAt;
-    if((autoDue||manualDue)&&exitRead==null&&game!=IntPtr.Zero&&!map.Visible&&!ocrBlocked){
+    if((autoDue||manualDue)&&exitRead==null&&game!=IntPtr.Zero&&(!map.Visible||map.Detached)&&!ocrBlocked){
      if(manualDue){captures--;pendingAt=now.AddMilliseconds(400);}
      if(autoDue)autoExits.Next=tick+150; /* the next read starts as soon as this one is done (one read takes about 0.1-0.25 s) */
      try{ReadExits(game);}catch(Exception ex){Status(Message(ex));captures=0;autoExits=null;}

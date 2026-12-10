@@ -3464,20 +3464,20 @@
     "tr": " (yol kaydedilemedi)",
     "zh-TW": " （無法儲存路徑）"
   },
-  "BlueAsh 2.35.1\r\n알림: ": {
-    "ko": "BlueAsh 2.35.1\r\n알림: ",
-    "en": "BlueAsh 2.35.1\r\nAlerts: ",
-    "zh-CN": "BlueAsh 2.35.1\r\n提醒：",
-    "ja": "BlueAsh 2.35.1\r\n通知: ",
-    "ru": "BlueAsh 2.35.1\r\nУведомления: ",
-    "es": "BlueAsh 2.35.1\r\nAlertas: ",
-    "pt-BR": "BlueAsh 2.35.1\r\nAlertas: ",
-    "de": "BlueAsh 2.35.1\r\nAlarme: ",
-    "fr": "BlueAsh 2.35.1\r\nAlertes : ",
-    "it": "BlueAsh 2.35.1\r\nAvvisi: ",
-    "pl": "BlueAsh 2.35.1\r\nAlerty: ",
-    "tr": "BlueAsh 2.35.1\r\nUyarılar: ",
-    "zh-TW": "BlueAsh 2.35.1\r\n提醒："
+  "BlueAsh 2.35.2\r\n알림: ": {
+    "ko": "BlueAsh 2.35.2\r\n알림: ",
+    "en": "BlueAsh 2.35.2\r\nAlerts: ",
+    "zh-CN": "BlueAsh 2.35.2\r\n提醒：",
+    "ja": "BlueAsh 2.35.2\r\n通知: ",
+    "ru": "BlueAsh 2.35.2\r\nУведомления: ",
+    "es": "BlueAsh 2.35.2\r\nAlertas: ",
+    "pt-BR": "BlueAsh 2.35.2\r\nAlertas: ",
+    "de": "BlueAsh 2.35.2\r\nAlarme: ",
+    "fr": "BlueAsh 2.35.2\r\nAlertes : ",
+    "it": "BlueAsh 2.35.2\r\nAvvisi: ",
+    "pl": "BlueAsh 2.35.2\r\nAlerty: ",
+    "tr": "BlueAsh 2.35.2\r\nUyarılar: ",
+    "zh-TW": "BlueAsh 2.35.2\r\n提醒："
   },
   " / 볼륨: ": {
     "ko": " / 볼륨: ",
@@ -32218,5 +32218,20 @@
     "pl": "Wybierz grę z listy, ustaw wartości i zapisz — po uruchomieniu tej gry BlueAsh sam przełączy się w tryb gry.",
     "tr": "Listeden bir oyun seçin, istediğiniz değerleri ayarlayıp kaydedin: o oyun açıldığında BlueAsh kendiliğinden oyun moduna geçer.",
     "zh-TW": "在清單中選擇遊戲，設定想要的數值並儲存，該遊戲啟動時會自動切換到遊戲模式。"
+  },
+  "배그 감도 · 일반 %ls · 수직 %ls (배그 기본값)": {
+    "ko": "배그 감도 · 일반 %ls · 수직 %ls (배그 기본값)",
+    "en": "PUBG sensitivity · general %ls · vertical %ls (PUBG default)",
+    "zh-CN": "PUBG 灵敏度 · 通用 %ls · 垂直 %ls（PUBG 默认值）",
+    "ja": "PUBG 感度 · 通常 %ls · 垂直 %ls（PUBG の初期値）",
+    "ru": "Чувствительность PUBG · общая %ls · вертикальная %ls (по умолчанию в PUBG)",
+    "es": "Sensibilidad de PUBG · general %ls · vertical %ls (valor predeterminado de PUBG)",
+    "pt-BR": "Sensibilidade do PUBG · geral %ls · vertical %ls (padrão do PUBG)",
+    "de": "PUBG-Empfindlichkeit · allgemein %ls · vertikal %ls (PUBG-Standard)",
+    "fr": "Sensibilité PUBG · générale %ls · verticale %ls (valeur par défaut de PUBG)",
+    "it": "Sensibilità PUBG · generale %ls · verticale %ls (predefinita di PUBG)",
+    "pl": "Czułość PUBG · ogólna %ls · pionowa %ls (domyślna w PUBG)",
+    "tr": "PUBG hassasiyeti · genel %ls · dikey %ls (PUBG varsayılanı)",
+    "zh-TW": "PUBG 靈敏度 · 一般 %ls · 垂直 %ls（PUBG 預設值）"
   }
 }

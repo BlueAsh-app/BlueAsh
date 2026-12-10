@@ -1500,8 +1500,7 @@
   {
     "key": "일반 감도",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -2037,8 +2036,7 @@
   {
     "key": "일반 감도는 1~100, 수직 배율은 0.5~2.0입니다.",
     "files": [
-      "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui-attachment-isolated.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -3628,6 +3626,14 @@
   },
   {
     "key": "교전은 적을 따라가며 쏜 움직임이 섞여 참고용입니다",
+    "files": [
+      "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 감도 · 일반 %ls · 수직 %ls (배그 기본값)",
     "files": [
       "aim_ui.h"
     ],
@@ -10713,7 +10719,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.35.1\r\n알림: ",
+    "key": "BlueAsh 2.35.2\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],

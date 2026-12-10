@@ -64,7 +64,7 @@ namespace ModePulse {
   Label StatusBox(int y,int height){var c=new Label{AutoSize=false,UseMnemonic=false};c.SetBounds(8,y,688,height);c.Text=T("준비 중");c.Font=hintFont;form.Controls.Add(c);return c;}
 
   // map page
-  ComboBox mapKeyBox;Label bindingLabel,bindingDetails,status;ThemeSwitch questCheck,keyCheck,shotCheck,shotOnMap,shotDelete;ThemeButton mapBtn,resetBtn,keysClear,closeMapBtn,saveMapBtn;
+  ComboBox mapKeyBox;Label bindingLabel,bindingDetails,status;ThemeSwitch questCheck,keyCheck,shotCheck,shotOnMap,shotDelete,detachCheck;ThemeButton mapBtn,resetBtn,keysClear,closeMapBtn,saveMapBtn;
   // notifications page
   string relay="";string relayKey="";bool webhookRoute;
   Label phoneTitle,phoneHelp,linkLabel,hookLabel,alertTitle,idleLabel,idleValue,idleHint,serverHint,discordStatus;StatusPill phoneLabel;ThemeButton phoneBtn,connectBtn,helpBtn,testBtn,hideBtn,saveBtn,idleMinus,idlePlus;
@@ -89,12 +89,15 @@ namespace ModePulse {
    // tarkov_keys.h, registry MapScreenshotKey). One press: the game saves its own screenshot, BlueAsh opens the map.
    shotOnMap=Check(T("지도 키를 누를 때 내 위치도 갱신"),260,Reg("MapScreenshotKey")!="");
    shotDelete=Check(T("위치를 읽은 스크린샷은 자동 삭제"),294,config.shotDelete);
-   Section(T("지도와 탈출구"),340);
-   mapBtn=Btn(T("지도 열기 · 탈출구 편집"),8,372,250);
-   resetBtn=Btn(T("이번 레이드 표시 지우기"),270,372,250);
-   keysClear=Btn(T("내 열쇠 목록 비우기"),532,372,164);
+   // A second monitor: the map as its own window that stays where it was put and never covers the game.
+   detachCheck=Check(T("지도를 별도 창으로 띄우기 (듀얼 모니터용 · 게임 화면을 가리지 않음)"),328,config.mapDetached);
+   Hint(T("실시간 추적이 아니라 지도 키(M)를 누를 때마다 그 순간 위치로 갱신됩니다. 창은 다른 모니터로 끌어 두세요."),66,358,630,40);
+   Section(T("지도와 탈출구"),404);
+   mapBtn=Btn(T("지도 열기 · 탈출구 편집"),8,436,250);
+   resetBtn=Btn(T("이번 레이드 표시 지우기"),270,436,250);
+   keysClear=Btn(T("내 열쇠 목록 비우기"),532,436,164);
    keysClear.Click+=delegate{var p=Path.Combine(store,"my-keys.json");try{if(File.Exists(p))File.WriteAllText(p,"{}");Status(T("내 열쇠 목록을 비웠습니다. 시세 창으로 열쇠를 다시 조사하면 다시 표시됩니다."));}catch{}};
-   status=StatusBox(426,90);
+   status=StatusBox(488,44);
    closeMapBtn=Btn(T("닫기"),424,540,120);saveMapBtn=Btn(T("저장"),556,540,140,true);
   }
 
@@ -154,7 +157,8 @@ namespace ModePulse {
  // companion-settings.json (UTF-8 with BOM, the shape ConvertTo-Json wrote): unknown keys are dropped, missing ones keep defaults.
  public sealed class CompanionConfig {
   public string phoneCode="",mapKeyIgnore="",webhook="",relayKey="";
-  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true;
+  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true,mapDetached=false;
+  public string mapBounds="",dualAsked="";
   public int mapDefaults=0,idle=20,delay=1100,mapKey=77,exitKey=79;
   public static CompanionConfig Load(string path){
    var c=new CompanionConfig();if(!File.Exists(path))return c;
@@ -162,7 +166,7 @@ namespace ModePulse {
     Func<string,object> g=key=>Json.Get(o,key);
     if(g("phoneCode")!=null)c.phoneCode=Json.Str(g("phoneCode"));if(g("mapKeyIgnore")!=null)c.mapKeyIgnore=Json.Str(g("mapKeyIgnore"));if(g("webhook")!=null)c.webhook=Json.Str(g("webhook"));if(g("relayKey")!=null)c.relayKey=Json.Str(g("relayKey"));
     c.showQuests=Json.Bool(g("showQuests"),c.showQuests);c.showKeys=Json.Bool(g("showKeys"),c.showKeys);c.shotPos=Json.Bool(g("shotPos"),c.shotPos);c.shotDelete=Json.Bool(g("shotDelete"),c.shotDelete);
-    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);
+    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);c.mapDetached=Json.Bool(g("mapDetached"),c.mapDetached);if(g("mapBounds")!=null)c.mapBounds=Json.Str(g("mapBounds"));if(g("dualAsked")!=null)c.dualAsked=Json.Str(g("dualAsked"));
     c.mapDefaults=(int)Json.Num(g("mapDefaults"),c.mapDefaults);c.idle=(int)Json.Num(g("idle"),c.idle);c.delay=(int)Json.Num(g("delay"),c.delay);c.mapKey=(int)Json.Num(g("mapKey"),c.mapKey);c.exitKey=(int)Json.Num(g("exitKey"),c.exitKey);
    }catch{}
    return c;
@@ -172,7 +176,7 @@ namespace ModePulse {
   static string Q(string s){return Json.Write(s??"");}
   static string B(bool b){return b?"true":"false";}
   public string ToJson(){
-   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey};
+   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey,"\"mapDetached\":  "+B(mapDetached),"\"mapBounds\":  "+Q(mapBounds),"\"dualAsked\":  "+Q(dualAsked)};
    return "{\r\n    "+string.Join(",\r\n    ",rows)+"\r\n}";
   }
   public void Save(string path){File.WriteAllText(path,ToJson(),new UTF8Encoding(true));}

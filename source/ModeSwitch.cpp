@@ -680,7 +680,7 @@ LRESULT CALLBACK buttonProc(HWND h,UINT m,WPARAM w,LPARAM l){
  // click, hover and switch.
  if(m==WM_ERASEBKGND){return 1;}
  if(m==WM_LBUTTONDBLCLK)m=WM_LBUTTONDOWN;
- if(m==WM_SETCURSOR&&GetParent(h)==win){int id=GetDlgCtrlID(h);if(id==81||id==82||id==83||id==84||id==85||id==38||id==87||id==50||id==74||id==31||id==75||id==76){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}
+ if(m==WM_SETCURSOR&&GetParent(h)==win){int id=GetDlgCtrlID(h);if(id==81||id==82||id==83||id==84||id==85||id==38||id==99||id==87||id==50||id==74||id==31||id==75||id==76){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}
  if(m==WM_MOUSEMOVE&&IsWindowEnabled(h)&&hoverControl!=h){HWND previous=hoverControl;hoverControl=h;if(previous)InvalidateRect(previous,nullptr,FALSE);TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,h,0};TrackMouseEvent(&track);InvalidateRect(h,nullptr,FALSE);}
  if(m==WM_MOUSELEAVE&&hoverControl==h){hoverControl=nullptr;InvalidateRect(h,nullptr,FALSE);}
  if(m==WM_NCDESTROY&&hoverControl==h)hoverControl=nullptr;
@@ -824,6 +824,14 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
     bool nav=(home&&navPage>=0)||tab,primary=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==1;
     bool selected=tab?modeTab==id-90:gameCard?(id==45?mainPage==16:selectedGame==(id==43?1:0)&&mainPage!=16):(nav?(mainPage==navPage||(navPage==1&&((mainPage>=6&&mainPage<=8)||mainPage==11||mainPage==13||mainPage==16||mainPage==18||mainPage==19))):(card&&(active?(id==2)==fps:id==1)));COLORREF accent=blue;
     bool pressed=(ds->itemState&ODS_SELECTED)!=0,hover=hoverControl==ds->hwndItem;Motion mo=motionOf(ds->hwndItem,hover,pressed);double mh=mo.hover,mp=mo.press;
+    if(home&&id==99){ // the dashboard's new-version strip: the whole strip starts the update
+        roundBox(dc,r,painting::mixColor(RGB(16,32,70),RGB(24,46,98),mh),painting::mixColor(RGB(48,86,176),RGB(84,132,255),mh),(r.bottom-r.top)/2);
+        int cy=(r.top+r.bottom)/2;glyph(dc,0xE896,{r.left+12,cy-14,r.left+40,cy+14},iconFont,RGB(120,166,255));
+        std::wstring btn=i18n::text(L"지금 업데이트");SIZE bs={};{HGDIOBJ o=SelectObject(dc,smallBold);GetTextExtentPoint32W(dc,btn.c_str(),(int)btn.size(),&bs);SelectObject(dc,o);}
+        RECT pill={r.right-6-(int)bs.cx-28,r.top+6,r.right-6,r.bottom-6};roundBox(dc,pill,painting::mixColor(blue,RGB(78,134,255),std::max(mh,mp)),CLR_NONE,(pill.bottom-pill.top)/2);
+        textAt(dc,btn,pill,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        textAt(dc,i18n::text(L"새 버전 ")+updateVersion,{r.left+46,r.top,pill.left-10,r.bottom},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        return;}
     if(home&&(id==75||id==76)){ // "?" help: a thin ring that lights up on hover
         bool on=hover||pressed||(helpCard&&helpFor==id);int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;RECT ring={cx-10,cy-10,cx+10,cy+10};COLORREF c=on?ink:muted;
         // The Windows icon font's circled question mark (as in the preview): thin ring, light "?".
@@ -1057,6 +1065,7 @@ void selectMainPage(int page,int game=-1){
     if(page<2||page==9){closePage();}mainPage=page;if(game>=0)selectedGame=game;if(page==5)usageFeature(L"page.phone");
     bool redraw=IsWindowVisible(win)!=FALSE;if(redraw)SendMessageW(win,WM_SETREDRAW,FALSE,0);
     for(int id:{1,2,10,11,61,62,63,64,65,66,69,70,75,76,271,272,273,274})ShowWindow(GetDlgItem(win,id),page==0?SW_SHOW:SW_HIDE);
+    ShowWindow(GetDlgItem(win,99),page==0&&updateReady?SW_SHOW:SW_HIDE);
     // Game tools stay together on the game page; the dashboard only exposes mode, devices and alerts.
     for(int id:{67,68})ShowWindow(GetDlgItem(win,id),SW_HIDE);
     for(int id:{20,21,60,72})ShowWindow(GetDlgItem(win,id),page==9?SW_SHOW:SW_HIDE);
@@ -1180,6 +1189,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,364,816,54,20);
         control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,430,816,54,21);
         hotkeyLabel=control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,274,642,380,34,34);
+        ShowWindow(control(L"BUTTON",i18n::text(L"지금 업데이트"),BS_OWNERDRAW|WS_TABSTOP,800,78,320,40,99),SW_HIDE); // new-version strip (updateBanner)
         control(L"BUTTON",i18n::text(L"대시보드"),BS_OWNERDRAW|WS_TABSTOP,12,112,196,48,40);
         control(L"BUTTON",i18n::text(L"게임 도우미"),BS_OWNERDRAW|WS_TABSTOP,12,168,196,48,41);
         // Alerts are shared by every game, so they sit in the sidebar rather than under one game.
@@ -1283,7 +1293,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             textAt(mem,i18n::text(L"개발자용"),{24,634,196,670},titleFont,RGB(255,196,96),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
             textAt(mem,i18n::text(L"배포 전 시험 빌드"),{24,670,196,698},captionFont,RGB(232,190,120),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
         if(mainPage==0)headline(mem,pageTitle(),{252,30,904,78},headFont);else textAt(mem,pageTitle(),{252,30,904,78},headFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(mem,pageNote(),{253,84,1120,112},font,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        textAt(mem,pageNote(),{253,84,mainPage==0&&updateReady?788:1120,112},font,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         // The helper's pages (5, 8) are filled with the panel colour; this rounded panel frames them on the backdrop.
         if(mainPage==5||mainPage==8){roundBox(mem,mainPage==8?RECT{252,108,1120,728}:RECT{252,110,1120,748},panel,line,18);if(!embedSeen){paintSkeleton(mem);}}
         if(mainPage==0){
@@ -1369,10 +1379,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             else if(id>=271&&id<=274)SendMessageW(h,WM_COMMAND,id==271?34:id==274?41:32,0); // 현재 상태 tiles: shortcut tab, profile, profile, game tools
             else if(id==42||id==43)selectMainPage(1,id==43?1:0);
             else if(id==30)showWindow();else if(id==31){if(lp&&(HWND)lp==GetDlgItem(win,31))confirmQuit();else quit();}else if(id==32){modeTab=0;openPage(editorProc,L"ModeSwitchProfiles",2);}else if(id==33||id==37||id==39)toggleFeature(id);else if(id==133){raidWatch.discoverMissing();openPage(raidProc,L"ModeSwitchRaid",6);}else if(id==137)openPage(priceProc,L"ModeSwitchPrice",7);else if(id==139)openEmbeddedPage(8);else if(id==49)selectMainPage(1);else if(id>=95&&id<=97)openSite(id-95);else if(id==34){modeTab=1;openPage(shortcutProc,L"ModeSwitchHotkey",2);}else if(id==47){pubgJoin.toggle();InvalidateRect(GetDlgItem(win,47),nullptr,TRUE);}
-            else if(id==93){selectedGame=1;if(soundNew()){saveString(configPath,L"SoundBoostSeen",L"1");soundSeen=1;for(int b:{41,43,93})InvalidateRect(GetDlgItem(h,b),nullptr,FALSE);}openPage(soundPageProc,L"BlueAshSound",19);}else if(id==48){pubgMap.toggleSetting();InvalidateRect(GetDlgItem(win,48),nullptr,TRUE);}else if(id==38)openPage(updateProc,L"ModeSwitchUpdate",4);else if(id==44)openEmbeddedPage(5);else if(id==46)openCompanionPage(L"hideout");
+            else if(id==93){selectedGame=1;if(soundNew()){saveString(configPath,L"SoundBoostSeen",L"1");soundSeen=1;for(int b:{41,43,93})InvalidateRect(GetDlgItem(h,b),nullptr,FALSE);}openPage(soundPageProc,L"BlueAshSound",19);}else if(id==99){openPage(updateProc,L"ModeSwitchUpdate",4);if(updateWatch.page)PostMessageW(updateWatch.page,WM_COMMAND,212,0);}else if(id==48){pubgMap.toggleSetting();InvalidateRect(GetDlgItem(win,48),nullptr,TRUE);}else if(id==38)openPage(updateProc,L"ModeSwitchUpdate",4);else if(id==44)openEmbeddedPage(5);else if(id==46)openCompanionPage(L"hideout");
         }return 0;
     }
-    case WM_APP+178:updateWatch.done((UpdateInfo*)lp);updateVersion=updateWatch.info.version;return 0;
+    case WM_APP+178:updateWatch.done((UpdateInfo*)lp);updateVersion=updateWatch.info.version;ShowWindow(GetDlgItem(h,99),mainPage==0&&updateReady?SW_SHOW:SW_HIDE);InvalidateRect(h,nullptr,FALSE);return 0;
     case WM_APP+206:updateWatch.historyDone((std::vector<PatchEntry>*)lp);return 0;
     case WM_APP+207:localai::fetchForHelper();return 0;
     case WM_APP+208:tarkovScreen.setEnabled(true);return 0; /* the map's fullscreen banner: switch Tarkov to borderless once it closes */
@@ -1468,7 +1478,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.35.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.35.2")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1483,7 +1493,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.35.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.35.2",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

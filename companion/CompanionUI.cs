@@ -36,6 +36,8 @@ namespace ModePulse {
  public static class Theme {
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int attribute,ref int value,int size);
   // Dark title bar like BlueAsh's own windows (attribute 20; 19 on older Windows 10 builds).
+  // Windows 11 rounded corners for a borderless card (ignored on Windows 10).
+  public static void RoundCorners(Form f){EventHandler set=delegate{int round=2;DwmSetWindowAttribute(f.Handle,33,ref round,4);};if(f.IsHandleCreated)set(f,EventArgs.Empty);else f.HandleCreated+=set;}
   public static void DarkTitle(Form f){EventHandler set=delegate{int on=1;if(DwmSetWindowAttribute(f.Handle,20,ref on,4)!=0)DwmSetWindowAttribute(f.Handle,19,ref on,4);};if(f.IsHandleCreated)set(f,EventArgs.Empty);else f.HandleCreated+=set;}
   public static readonly Color Bg=Color.FromArgb(7,12,27),Panel=Color.FromArgb(13,22,44),Field=Color.FromArgb(21,34,66),Ink=Color.FromArgb(247,249,255),Muted=Color.FromArgb(158,174,204),Accent=Color.FromArgb(47,108,255),AccentText=Color.FromArgb(102,145,255),Border=Color.FromArgb(33,53,96),Hover=Color.FromArgb(22,46,104),AccentHover=Color.FromArgb(67,119,255),AccentDown=Color.FromArgb(30,78,210);
   public static Color Surface(Control c){var parent=c.Parent;while(parent!=null&&parent.BackColor.A==0)parent=parent.Parent;return parent==null?Panel:parent.BackColor;}
@@ -1168,7 +1170,7 @@ namespace ModePulse {
      float tx=cx+r+8*k,tw=row.Right-tx-6*k;g.DrawString(p.Name,tipFont,ink,new RectangleF(tx,y+4*k,tw,line),sf);g.DrawString(p.Condition,tipFont,dim,new RectangleF(tx,y+4*k+line,tw,line),sf);y+=rowH;}
     if(rest>0)g.DrawString(I18n.Format("외 {0}개",rest),tipFont,dim,box.X+pad,y+2*k);}
   }
-  void DrawOverlays(Graphics g){float bottom=DrawInfo(g);DrawSide(g,bottom>0?bottom+8:10);DrawShareBanner(g);DrawFullscreen(g);}
+  void DrawOverlays(Graphics g){float bottom=DrawInfo(g);DrawSide(g,bottom>0?bottom+8:10);DrawShareBanner(g);DrawFullscreen(g);DrawPositionNote(g);}
   protected override void OnPaint(PaintEventArgs e){
    var g=e.Graphics;if(MapImage==null||Width<1||Height<1){using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,ClientRectangle);return;}
    var o=Origin;float s=Scale;bool sameView=cache!=null&&cacheSize==Size&&cacheZoom==Zoom;
@@ -2255,6 +2257,22 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    public override Color CheckBackground{get{return Theme.Accent;}}public override Color CheckSelectedBackground{get{return Theme.Accent;}}public override Color CheckPressedBackground{get{return Theme.Accent;}}}
  }
  public partial class MapWindow:Form {
+  // Detached (map settings "지도를 별도 창으로"): an ordinary window that stays where the player put it (a second monitor),
+  // not on top, never taking focus from the game; the map key then refreshes it instead of opening and closing it.
+  public bool Detached{get;private set;}public string SavedBounds="";public event EventHandler BoundsSaved;
+  public void SetDetached(bool on){if(Detached==on)return;Detached=on;TopMost=!on;ShowInTaskbar=on;Padding=new Padding(on?5:1);if(on)ReturnTo=IntPtr.Zero;}
+  protected override bool ShowWithoutActivation{get{return Detached;}}
+  // The 5 px rim of the detached window resizes it like a normal window (the header still moves it).
+  protected override void WndProc(ref Message m){
+   if(m.Msg==0x84&&Detached&&WindowState==FormWindowState.Normal){var p=PointToClient(new Point((short)(m.LParam.ToInt64()&0xFFFF),(short)((m.LParam.ToInt64()>>16)&0xFFFF)));int e=6;
+    bool l=p.X<e,r=p.X>=ClientSize.Width-e,t=p.Y<e,b=p.Y>=ClientSize.Height-e;
+    if(t&&l){m.Result=new IntPtr(13);return;}if(t&&r){m.Result=new IntPtr(14);return;}if(b&&l){m.Result=new IntPtr(16);return;}if(b&&r){m.Result=new IntPtr(17);return;}
+    if(l){m.Result=new IntPtr(10);return;}if(r){m.Result=new IntPtr(11);return;}if(t){m.Result=new IntPtr(12);return;}if(b){m.Result=new IntPtr(15);return;}}
+   base.WndProc(ref m);}
+  protected override void OnResizeEnd(EventArgs e){base.OnResizeEnd(e);if(Detached&&WindowState==FormWindowState.Normal){SavedBounds=Bounds.X+","+Bounds.Y+","+Bounds.Width+","+Bounds.Height;var h=BoundsSaved;if(h!=null)h(this,EventArgs.Empty);}}
+  // The saved spot, if it still lies on a connected monitor (a monitor unplugged since: placed over the game again).
+  Rectangle? Saved(){var p=(SavedBounds??"").Split(',');int x,y,w,h;if(p.Length!=4||!int.TryParse(p[0],out x)||!int.TryParse(p[1],out y)||!int.TryParse(p[2],out w)||!int.TryParse(p[3],out h)||w<400||h<300)return null;
+   var r=new Rectangle(x,y,w,h);foreach(var s in Screen.AllScreens){var i=Rectangle.Intersect(s.WorkingArea,r);if(i.Width>=200&&i.Height>=150)return r;}return null;}
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr pid);
@@ -2412,7 +2430,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    // handled by the helper's key watcher (also when the map has focus), so it is not handled here as well.
    KeyDown+=delegate(object s,KeyEventArgs e){if(ShareKey(e))return;bool typing=Typing;
     if(e.KeyCode==Keys.Escape&&CardOpen){CloseCard();Canvas.Focus();e.Handled=true;e.SuppressKeyPress=true;}
-    else if(e.KeyCode==Keys.Escape||(!typing&&(e.KeyCode==Keys.Tab||e.KeyCode==Keys.W||e.KeyCode==Keys.A||e.KeyCode==Keys.S||e.KeyCode==Keys.D))){HideMap();e.Handled=true;e.SuppressKeyPress=true;}
+    else if(!Detached&&(e.KeyCode==Keys.Escape||(!typing&&(e.KeyCode==Keys.Tab||e.KeyCode==Keys.W||e.KeyCode==Keys.A||e.KeyCode==Keys.S||e.KeyCode==Keys.D)))){HideMap();e.Handled=true;e.SuppressKeyPress=true;}
     else if(!typing&&(int)e.KeyCode==MapKey){e.Handled=true;e.SuppressKeyPress=true;}
     else if(e.KeyCode==Keys.Oemplus||e.KeyCode==Keys.Add){Canvas.ZoomAt(1.2f,new Point(Canvas.Width/2,Canvas.Height/2));e.Handled=true;}
     else if(e.KeyCode==Keys.OemMinus||e.KeyCode==Keys.Subtract){Canvas.ZoomAt(1/1.2f,new Point(Canvas.Width/2,Canvas.Height/2));e.Handled=true;}};
@@ -2424,7 +2442,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    ReturnTo=game;float k=DeviceDpi/96f;header.Height=(int)(40*k);Maps.Width=(int)(200*k);Role.Width=(int)(90*k);State.Height=(int)(48*k);editBar.Height=(int)(132*k);PinName.Width=(int)(260*k);Condition.Width=(int)(260*k);Destination.Width=(int)(150*k);foreach(Control c in header.Controls[1].Controls)if(c is Button){c.Height=(int)(30*k);c.Width=c.Text=="✕"?(int)(40*k):Math.Max((int)(64*k),c.PreferredSize.Width+(int)(12*k));}
    KeyList.Width=(int)(290*k);
    int h=(int)(area.Height*0.82),w=Math.Min((int)(area.Width*0.94),Math.Max((int)(area.Width*0.5),(int)(h*1.15))+KeyList.Width);
-   Bounds=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
+   var saved=Detached?Saved():null;
+   if(saved!=null){if(!Visible)Bounds=saved.Value;}else if(!Visible||!Detached)Bounds=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
+   if(Detached){ReturnTo=IntPtr.Zero;if(!Visible)Show();return;} /* no focus: the game keeps the mouse and keyboard */
    if(!Visible)Show();TakeFocus();Canvas.Focus();
   }
   // The game holds the cursor (clipped and re-centred) while it is the foreground window, and Windows refuses a plain
@@ -2438,6 +2458,6 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   }
   public void HideMap(){if(!Visible)return;Hide();if(ReturnTo!=IntPtr.Zero)SetForegroundWindow(ReturnTo);}
   // Tab is a dialog-navigation key and never reaches KeyDown; catch it here so Tab closes the map too.
-  protected override bool ProcessDialogKey(Keys k){if(k==Keys.Tab&&!(ActiveControl is TextBox||ActiveControl==PinName)){HideMap();return true;}return base.ProcessDialogKey(k);}
+  protected override bool ProcessDialogKey(Keys k){if(k==Keys.Tab&&!Detached&&!(ActiveControl is TextBox||ActiveControl==PinName)){HideMap();return true;}return base.ProcessDialogKey(k);}
  }
 }

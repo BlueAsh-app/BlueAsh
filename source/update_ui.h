@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.35.1";
+const wchar_t* appVersion=L"2.35.2";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -148,6 +148,9 @@ struct UpdateWatch {
   NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;wcsncpy(n.szInfoTitle,title,63);wcsncpy(n.szInfo,text,255);Shell_NotifyIconW(NIM_MODIFY,&n);balloonUpdateAt=GetTickCount64();
  }
  void done(UpdateInfo* u){
+#ifdef BLUEASH_TT
+  if(const char* v=getenv("BLUEASH_FAKE_UPDATE")){u->error.clear();u->version=std::wstring(v,v+strlen(v));} // test builds: pretend a newer version exists
+#endif
   bool was=available();if(u->error.empty())info=*u;error=u->error;delete u;
   checking=false;checked=true;GetLocalTime(&checkedAt);
   // Tell once per new version (not on every 6-hour check).

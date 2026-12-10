@@ -33,6 +33,7 @@
 ## Safe and light
 
 - **Is the Windows warning a problem?** No. BlueAsh is not malware. A code-signing certificate costs money every year, so releases are not signed yet, and Windows shows an "unknown publisher" (SmartScreen) warning for unsigned apps. Choose **More info → Run anyway**. All source code is public in this repository.
+- **Where do I get the real BlueAsh?** Only from [blueash.app](https://blueash.app) or this repository's [Releases](https://github.com/BlueAsh-app/BlueAsh/releases). A copy from anywhere else may have been modified. Official BlueAsh never reads game memory, so a version that claims live positions or real loot is not ours.
 - **Does it cost frame rate?** Hardly. Everyday CPU use stays under 1% (about 0.4% measured on a 16-thread PC), and heavier work runs briefly on background threads.
 - **Can I get banned?** BlueAsh does not open up game data files or intercept what the game exchanges with its servers. It only reads the log files games leave on your PC and looks at the screen, so we believe the ban risk is very low. It is not officially approved by the game companies, though, so whether to use it is your choice.
 
@@ -105,6 +106,8 @@ BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램�
 **Windows 경고가 떠도 안심하세요.** BlueAsh는 악성 프로그램이 아닙니다. 코드 서명 인증서는 매년 비용이 들어 아직 서명하지 못해 '알 수 없는 게시자' 경고가 뜨는 것이며, 소스 코드는 모두 공개돼 있습니다(추가 정보 → 실행). 평소 CPU 사용률은 1% 미만이라 게임 프레임에 거의 영향이 없습니다.
 
 **제재 가능성은요?** 게임 데이터 파일을 뜯어보거나 게임 서버와의 통신을 가로채지 않고, 게임이 PC에 남기는 로그 파일을 읽고 화면을 볼 뿐이라 제재 가능성은 매우 낮다고 봅니다. 다만 게임사가 공식으로 허가한 프로그램은 아니므로 사용 여부는 사용자의 선택입니다.
+
+**공식 다운로드는 두 곳뿐입니다.** [blueash.app](https://blueash.app)과 이 저장소의 [Releases](https://github.com/BlueAsh-app/BlueAsh/releases)에서만 받으세요. 다른 곳에서 받은 BlueAsh는 누군가 고친 것일 수 있습니다. 공식 BlueAsh는 게임 메모리를 읽지 않으므로, 실시간 위치나 실제 드랍템을 보여 준다는 버전은 공식이 아닙니다.
 
 [공식 사이트에서 다운로드](https://blueash.app/) · [문제 및 기능 제안](https://github.com/BlueAsh-app/BlueAsh/issues)
 </details>

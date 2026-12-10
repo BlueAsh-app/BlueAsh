@@ -81,6 +81,11 @@ namespace ModePulse {
    foreach(var p in table)if(string.Equals(p.Key,name,StringComparison.OrdinalIgnoreCase))return p.Value;
    throw new Exception(I18n.Text("지원하지 않는 키: ")+name);
   }
+  // Whether the game's MakeScreenshot binding already has the key alone (BlueAsh adds the map key there while the game is closed).
+  public static bool HasScreenshotKey(string json,int vk){
+   foreach(var b in Json.List(Json.Get(Json.Parse(json),"keyBindings"))){if(!string.Equals(Json.Str(Json.Get(b,"keyName")),"MakeScreenshot",StringComparison.OrdinalIgnoreCase))continue;
+    foreach(var v in Json.List(Json.Get(b,"variants"))){var names=Json.List(Json.Get(v,"keyCode"));int code;try{code=names.Count==1?ConvertKey(Json.Str(names[0])):0;}catch{code=0;} /* keys BlueAsh has no name for (Print...) are not the map key */if(code==vk)return true;}}
+   return false;}
   public static ExitBinding ReadExitBinding(string json){
    var doc=Json.Parse(json);var rows=new List<object>();foreach(var b in Json.List(Json.Get(doc,"keyBindings")))if(string.Equals(Json.Str(Json.Get(b,"keyName")),"WatchTimerAndExits",StringComparison.OrdinalIgnoreCase))rows.Add(b);
    if(rows.Count!=1)throw new Exception(I18n.Text("탈출구 확인 항목이 없거나 중복됨"));

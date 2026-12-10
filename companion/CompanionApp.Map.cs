@@ -51,6 +51,7 @@ namespace ModePulse {
    var picture=Path.Combine(root,"..","maps",S(row,"file"));if(!File.Exists(picture)){map.Canvas.Visible=false;map.State.Text=T("지도 그림을 받는 중입니다. 잠시 뒤 다시 열어 주세요.");mapId="";return;}
    if(key!=mapId){mapId=key;map.Canvas.MeShown=false; /* my spot (and its floor tag) belongs to the map it was read on */lastFrame.Clear();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.LoadMap(picture);}
    map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.Selected=null;map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
+   map.Canvas.PositionNote=PositionNote(id);if(map.Canvas.PositionNote.Length==0)map.Canvas.PositionNote=DetachedNote();
    // The player's own exit edits replace the Fandom exits/transits only; spawns, bosses and quests stay live.
    var own=PinsFor(key);
    foreach(var p in own){if(p==null)continue;var pin=new Pin{Name=Json.Str(Json.Get(p,"Name")),X=(float)Json.Num(Json.Get(p,"X"),0),Y=(float)Json.Num(Json.Get(p,"Y"),0),Taxi=Json.Bool(Json.Get(p,"Taxi"),false),Destination=Json.Str(Json.Get(p,"Destination")),Condition=Json.Str(Json.Get(p,"Condition")),Kind=Json.Str(Json.Get(p,"Kind"))=="transit"?"transit":"exit"};map.Canvas.Pins.Add(pin);}
@@ -87,7 +88,7 @@ namespace ModePulse {
   void BuildMapWindow(){
    map=new MapWindow();
    foreach(var name in catalog.Select(r=>S(r,"displayName")).Distinct())map.Maps.Items.Add(name);map.Maps.SelectedIndex=0;
-   map.MapKey=config.mapKey;
+   map.MapKey=config.mapKey;map.SavedBounds=config.mapBounds;map.SetDetached(config.mapDetached);map.BoundsSaved+=delegate{config.mapBounds=map.SavedBounds;try{config.Save(settingsPath);}catch{}};
    map.Canvas.FullscreenFix+=delegate{var w=FindWindow("ModeSwitch",null);if(w!=IntPtr.Zero)PostMessage(w,0x8000+208,IntPtr.Zero,IntPtr.Zero);};
    // Map markers (exits, transits, PMC spawns, bosses, cultists) from the Fandom interactive maps: the snapshot shipped
    // in maps/markers.json, replaced by a copy refreshed at most daily in the background. The user's own pin edits
@@ -126,7 +127,7 @@ namespace ModePulse {
    if(url.Length>0&&!ExitMatch.ValidWebhook(url)){var m=T("웹후크 주소가 올바르지 않습니다. 비워 두거나 discord.com 웹후크 주소를 넣어 주세요.");Status(m);DStatus(m);return false;}
    if(discordCheck.Checked&&!phonePaired&&url.Length==0){var m=relay.Length>0?T("자리 비움 알림을 켜려면 먼저 휴대폰 연결(또는 Discord 연결)을 해 주세요."):T("디스코드 알림을 켜려면 먼저 웹후크 주소를 넣어 주세요. (웹후크 만드는 법 참고)");Status(m);DStatus(m);return false;}
    if(mapKeyBox.SelectedIndex<0){Status(T("지도 키를 골라 주세요."));return false;}
-   config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);
+   config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);config.mapDetached=detachCheck.Checked;map.SetDetached(config.mapDetached);if(mapId.Length>0)LoadMap();
    config.discord=discordCheck.Checked;config.restock=restockCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=Convert.ToString(mapKeyBox.SelectedItem)[0];
    config.webhook=Protect(url);config.relayKey=Protect(relayKey);
    activeUrl=url;map.MapKey=config.mapKey;
@@ -147,6 +148,57 @@ namespace ModePulse {
    for(int c=65;c<=90;c++)l.Add(new KeyValuePair<string,string>(((char)c).ToString(),((char)c).ToString()));for(int d=0;d<=9;d++)l.Add(new KeyValuePair<string,string>("Alpha"+d,d.ToString()));for(int f=1;f<=11;f++)l.Add(new KeyValuePair<string,string>("F"+f,"F"+f));
    for(int d=0;d<=9;d++)l.Add(new KeyValuePair<string,string>("Keypad"+d,T("숫자패드 ")+d));return l;
   }
+  // Said on the map so a missing spot does not look broken: a map with no position data, or (first launch) the game was
+  // running when BlueAsh wanted to add the map key to its screenshot key — that happens once the game is closed.
+  // The detached map (second monitor) is not live: the spot moves when the game saves a screenshot (the map key does that),
+  // so it says how to refresh and when the spot was last read.
+  DateTime shotAt=DateTime.MinValue;
+  // ---- a second monitor: asked once when Tarkov runs with two or more monitors (the same set is not asked again;
+  // unplugging the second monitor forgets the answer, so plugging one in asks again). Yes puts the map on the other monitor.
+  DateTime dualNext=DateTime.MinValue;Form dualCard;
+  static string MonitorSet(){var s=Screen.AllScreens.Select(x=>x.DeviceName+"@"+x.Bounds.X+","+x.Bounds.Y+","+x.Bounds.Width+"x"+x.Bounds.Height).ToList();s.Sort(StringComparer.Ordinal);return string.Join(";",s);}
+  void DualCheck(IntPtr game){
+   if(Screen.AllScreens.Length<2){if(config.dualAsked.Length>0){config.dualAsked="";try{config.Save(settingsPath);}catch{}}return;}
+   if(game==IntPtr.Zero||!mapsOn||config.mapDetached||raidPhase=="started"||dualCard!=null)return;
+   var set=MonitorSet();if(config.dualAsked==set)return;
+   var gameScreen=Screen.FromHandle(game);var other=Screen.AllScreens.FirstOrDefault(s=>s.DeviceName!=gameScreen.DeviceName);if(other==null)return;
+   dualCard=DualPrompt(gameScreen,answer=>{dualCard=null;config.dualAsked=set;
+    if(answer){var a=other.WorkingArea;int w=Math.Min(a.Width-Px(40),Math.Max(Px(900),(int)(a.Width*.8))),h=Math.Min(a.Height-Px(40),Math.Max(Px(640),(int)(a.Height*.85)));
+     config.mapDetached=true;config.mapBounds=(a.X+(a.Width-w)/2)+","+(a.Y+(a.Height-h)/2)+","+w+","+h;map.SavedBounds=config.mapBounds;map.SetDetached(true);
+     if(detachCheck!=null)detachCheck.Checked=true;if(map.Visible)map.HideMap();LoadMap();map.ShowOver(game);}
+    try{config.Save(settingsPath);}catch{}},uiFont,fontName,k,appExe);
+  }
+  // The question as a BlueAsh card on the game's monitor (on top; the game keeps running behind it).
+  public static Form DualPrompt(Screen at,Action<bool> done,Font uiFont,string fontName,float k,string appExe){Func<double,int> Px=v=>(int)Math.Round(v*k);
+   var f=new Form{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,ShowInTaskbar=false,TopMost=true,BackColor=Theme.Panel,Font=uiFont,KeyPreview=true};Brand.Apply(f,appExe);Theme.RoundCorners(f);
+   f.ClientSize=new Size(Px(520),Px(236));var a=at.WorkingArea;f.Location=new Point(a.X+(a.Width-f.Width)/2,a.Y+(a.Height-f.Height)/2);
+   var titleFont=UiFont.New(fontName,15f,FontStyle.Bold);var bodyFont=UiFont.New(fontName,10f);bool answered=false;
+   f.Paint+=(s,e)=>{var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+    using(var p=new Pen(Theme.Border,1f))g.DrawRectangle(p,0,0,f.ClientSize.Width-1,f.ClientSize.Height-1);
+    // two monitors, the second one lit
+    float x=Px(28),y=Px(30),mw=Px(34),mh=Px(24);
+    Theme.Round(g,new RectangleF(x,y,mw,mh),Px(4),Theme.Field,Theme.Border,1.4f);Theme.Round(g,new RectangleF(x+mw+Px(6),y,mw,mh),Px(4),Color.FromArgb(60,Theme.Accent),Theme.Accent,1.6f);
+    using(var p=new Pen(Theme.Border,2f)){g.DrawLine(p,x+mw/2,y+mh,x+mw/2,y+mh+Px(5));g.DrawLine(p,x+mw/2-Px(7),y+mh+Px(6),x+mw/2+Px(7),y+mh+Px(6));}
+    using(var p=new Pen(Theme.Accent,2f)){float cx=x+mw*1.5f+Px(6);g.DrawLine(p,cx,y+mh,cx,y+mh+Px(5));g.DrawLine(p,cx-Px(7),y+mh+Px(6),cx+Px(7),y+mh+Px(6));}
+    int tx=Px(28),tw=f.ClientSize.Width-Px(56);
+    TextRenderer.DrawText(g,T("듀얼 모니터가 감지되었습니다"),titleFont,new Rectangle(tx,Px(76),tw,Px(30)),Theme.Ink,TextFormatFlags.Left|TextFormatFlags.NoPrefix);
+    TextRenderer.DrawText(g,T("지도를 다른 모니터에 별도 창으로 띄울까요? 게임 화면을 가리지 않고, 지도 키를 누를 때마다 위치가 갱신됩니다."),bodyFont,new Rectangle(tx,Px(110),tw,Px(48)),Theme.Muted,TextFormatFlags.Left|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);};
+   var yes=new ThemeButton{Text=T("다른 모니터에 띄우기"),BackColor=Theme.Accent,ForeColor=Color.White};yes.SetBounds(f.ClientSize.Width-Px(28)-Px(200),f.ClientSize.Height-Px(62),Px(200),Px(38));
+   var no=new ThemeButton{Text=T("나중에"),BackColor=Theme.Field,ForeColor=Theme.Ink};no.SetBounds(yes.Left-Px(12)-Px(110),yes.Top,Px(110),Px(38));
+   Action<bool> close=v=>{if(answered)return;answered=true;f.Close();done(v);};
+   yes.Click+=delegate{close(true);};no.Click+=delegate{close(false);};f.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)close(false);};
+   f.FormClosed+=delegate{if(!answered){answered=true;done(false);}titleFont.Dispose();bodyFont.Dispose();};
+   f.Controls.Add(yes);f.Controls.Add(no);f.Show();f.Activate();return f;
+  }
+  string DetachedNote(){if(!map.Detached||!config.shotPos)return "";
+   var key=((char)config.mapKey).ToString();
+   return map.Canvas.MeShown?T("마지막 위치")+"\t"+shotAt.ToLocalTime().ToString("HH:mm:ss")+"\n"+T("{0} 키를 누를 때마다 새 위치로 갱신됩니다",key):T("위치 대기 중")+"\n"+T("{0} 키를 누르면 현재 위치가 표시됩니다",key);}
+  string PositionNote(string id){
+   if(!config.shotPos)return "";
+   if(FandomMarkers.Transform(id,markerShipped)==null)return T("이 지도는 아직 내 위치 표시를 지원하지 않습니다");
+   if(Reg("MapScreenshotKey")==""||Reg("GameConfigConsent")=="0")return "";
+   try{var f=ControlIni();if(File.Exists(f)&&!EftControl.HasScreenshotKey(File.ReadAllText(f),config.mapKey))return T("내 위치는 타르코프를 한 번 껐다 켜면 나옵니다 · 게임이 켜져 있는 동안에는 BlueAsh가 설정을 바꿀 수 없습니다");}catch{}
+   return "";}
   static string ControlIni(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Control.ini");}
   // Keys on movement axes (W/A/S/D...) live in axisBindings, not keyBindings.
   static HashSet<string> GameAxisKeys(){

@@ -1,2 +1,2 @@
-﻿BlueAsh 2.35.1 — 시세 표시 개선·GP 코인 멈춤 수정·사용 시간 통계 수정 (2026-12-10)
+﻿BlueAsh 2.35.2 — 타르코프 지도 듀얼 모니터(별도 창)·위치 안내·에임랩 DPI 단계·대시보드 업데이트 띠 (2026-12-10)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).
