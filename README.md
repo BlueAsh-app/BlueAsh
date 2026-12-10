@@ -25,9 +25,10 @@
 | 🗺️ **Escape from Tarkov** | In-game map with extracts, quests (with guides and photos), bosses, keys and your floor; draw routes together with friends; item prices with barter/craft value and loot grade; story chapter helper; raid-start, trader-restock and AFK-disconnect alerts. |
 | 🪂 **PUBG** | Plane boarding alert, fixed vehicles and secret rooms on the map, Sound Boost for footsteps (with a distance test), and Aim Lab: recoil analysis, shooting habits, reaction tests and pro player settings. |
 | 🔔 **Phone alerts** | Connect your phone with a QR code for away-from-keyboard, raid, boarding, flea market sale, restock and server alerts. |
-| ✨ **Apply DLSS 5** | Configure DLSS 5 for compatible games and hardware, preview presets, frame limits and performance analysis; changed files can be restored. |
+| ✨ **Apply DLSS 5** | Turn on NVIDIA DLSS 5 per game on RTX 50 cards: official DLSS 5 games get a pointer to their own switch, single-player games with DLSS get the community route (OptiScaler DLSS-NR) in one click. Presets and your own strength settings, a preview before you apply, frame limits, performance analysis, and one-button restore. |
+| 🌐 **Mod translation** | Finds your installed game mods and translates their English menus and descriptions into your language with a translation AI that runs on your own graphics card: free, and nothing is sent anywhere. Games with an official translation (like The Witcher 3) keep their official terms; one button restores the original files. |
 | 🛡️ **PC care** | Windows optimization with a change history you can undo, and Stability Guard, which explains sudden shutdowns, blue screens, graphics driver resets and game crashes in plain words. |
-| 🧩 **More** | Translate supported mod text locally on your own PC, 13 languages, light on resources. |
+| 🧩 **More** | 13 languages, light on resources, automatic updates. |
 
 ## Safe and light
 
@@ -58,12 +59,33 @@ Make footsteps easier to hear without making gunshots louder than the game made 
 
 <img src="https://blueash.app/kofi/pubg-sound.png" alt="Sound Boost presets and frequency graph" width="850">
 
-### Graphics, optimization and stability
+### Apply DLSS 5
 
-<img src="https://blueash.app/kofi/graphics.png" alt="BlueAsh graphics settings showing the game selection screen" width="850">
+Pick a game from the carousel and turn on NVIDIA DLSS 5 for it (RTX 50 series).
+
+- **One click per game** — official DLSS 5 games get a pointer to their in-game switch; single-player games that already have DLSS get the community route (OptiScaler DLSS-NR) installed in one click.
+- **Presets and strength** — Balanced, Realistic and Cinematic, or your own preset with strength, colour, structure and tone.
+- **See it before you apply** — an estimated preview, the live game screen, and a saved shot side by side with a draggable divider.
+- **Safe to undo** — every changed file is backed up and restored with one button. Only the NVIDIA-signed DLSS 5 runtime is used, and anti-cheat games are left out.
+
+<img src="https://blueash.app/kofi/dlss.png" alt="Apply DLSS 5: choosing a game from the carousel" width="850">
+
+### Mod translation
+
+Read your game mods in your own language.
+
+- **Finds your mods** — scans game folders and Vortex install records and lists only mods with text to translate.
+- **Free, on this PC** — a translation AI is downloaded once and runs on your graphics card; no text is sent to a server and nothing costs money.
+- **Official game terms** — games with an official translation, like The Witcher 3, reuse matching official lines, and items and places keep their official names.
+- **Back to the original** — changed files are backed up and restored with one button; files a mod update changed in the meantime are left alone.
+
+<img src="https://blueash.app/kofi/mods.png" alt="Mod translation: The Witcher 3 mods with lines to translate" width="850">
+
+### Optimization and stability
+
 <img src="https://blueash.app/kofi/stability.png" alt="Stability Guard explaining a shutdown with suspected causes and first steps" width="850">
 
-<sub>Screenshots from BlueAsh 2.28–2.34; screens and available features may change.</sub>
+<sub>Screenshots from BlueAsh 2.28–2.35; screens and available features may change.</sub>
 
 ## Get started
 
@@ -78,7 +100,7 @@ Available for Windows 10/11, 64-bit. NVIDIA display controls and graphics featur
 <details>
 <summary>한국어 · Korean</summary>
 
-BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, 지원 게임의 DLSS 5 설정, 모드 번역, Windows 최적화와 PC 안정성 확인도 제공합니다. 게임과 환경에 따라 지원 기능이 다릅니다. 새로 추가된 기능: 친구와 타르코프 지도에 동선 같이 그리기, 시세 카드의 물물교환·제작 이득과 루팅 등급, 배그 에임랩(반동 분석·사격 습관·반응 속도·프로 설정 비교)과 발소리를 키우는 사운드 부스트, 갑자기 꺼짐·블루스크린·게임 충돌 원인을 알려 주는 PC 안정성(스테이블 가드), 상인 재입고·잠수 종료 알림, 건물 안 층 표시.
+BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램입니다. 단축키로 화면 색감과 브라우저 볼륨을 바꾸고, 타르코프 지도·시세·레이드 알림과 배그 지도·탑승 알림을 이용할 수 있습니다. 휴대폰 알림, Windows 최적화와 PC 안정성 확인도 제공합니다. **DLSS 5 적용**: RTX 50에서 게임마다 DLSS 5를 켜고(공식 지원 게임은 켜는 곳 안내, DLSS가 있는 싱글플레이 게임은 OptiScaler DLSS-NR을 클릭 한 번으로), 프리셋·강도 조절·적용 전 미리보기·원본 복구까지 합니다. **모드 번역**: 설치한 모드의 영어 메뉴와 설명을 내 그래픽카드로 도는 번역 AI가 무료로 번역하고(글은 밖으로 나가지 않음), 위쳐 3처럼 공식 번역이 있는 게임은 공식 용어를 그대로 씁니다. 버튼 하나로 원본으로 돌아갑니다. 게임과 환경에 따라 지원 기능이 다릅니다. 새로 추가된 기능: 친구와 타르코프 지도에 동선 같이 그리기, 시세 카드의 물물교환·제작 이득과 루팅 등급, 배그 에임랩(반동 분석·사격 습관·반응 속도·프로 설정 비교)과 발소리를 키우는 사운드 부스트, 갑자기 꺼짐·블루스크린·게임 충돌 원인을 알려 주는 PC 안정성(스테이블 가드), 상인 재입고·잠수 종료 알림, 건물 안 층 표시.
 
 **Windows 경고가 떠도 안심하세요.** BlueAsh는 악성 프로그램이 아닙니다. 코드 서명 인증서는 매년 비용이 들어 아직 서명하지 못해 '알 수 없는 게시자' 경고가 뜨는 것이며, 소스 코드는 모두 공개돼 있습니다(추가 정보 → 실행). 평소 CPU 사용률은 1% 미만이라 게임 프레임에 거의 영향이 없습니다.
 
