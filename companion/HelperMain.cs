@@ -27,7 +27,8 @@ namespace ModePulse {
    CompanionApp app;
    try{app=new CompanionApp(parentId,root);}catch(Exception ex){if(ex.Message=="parent-exit")return 0;throw;}
    try{return app.Run(hidden,page);}
-   catch(Exception ex){MessageBox.Show(ex.Message,I18n.Text("BlueAsh 도우미 오류"));return 1;}
+   // The full error goes to companion-error.log first: BlueAsh's map-crash report only had "exit 0x00000001" before.
+   catch(Exception ex){try{Console.Error.WriteLine(ex);Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);Console.Error.Flush();}catch{}MessageBox.Show(ex.Message,I18n.Text("BlueAsh 도우미 오류"));return 1;}
   }
   // Release check (BlueAsh.exe --selftest): the translations load, every referenced assembly resolves, the map catalog parses.
   static int SelfTest(string root){

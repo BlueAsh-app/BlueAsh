@@ -86,6 +86,12 @@ namespace ModePulse {
    foreach(var b in Json.List(Json.Get(Json.Parse(json),"keyBindings"))){if(!string.Equals(Json.Str(Json.Get(b,"keyName")),"MakeScreenshot",StringComparison.OrdinalIgnoreCase))continue;
     foreach(var v in Json.List(Json.Get(b,"variants"))){var names=Json.List(Json.Get(v,"keyCode"));int code;try{code=names.Count==1?ConvertKey(Json.Str(names[0])):0;}catch{code=0;} /* keys BlueAsh has no name for (Print...) are not the map key */if(code==vk)return true;}}
    return false;}
+  // The keys on MakeScreenshot's second line when they are not the map key alone ("" when empty): BlueAsh never overwrites the player's own key there.
+  public static string OtherScreenshotKey(string json,int vk){
+   foreach(var b in Json.List(Json.Get(Json.Parse(json),"keyBindings"))){if(!string.Equals(Json.Str(Json.Get(b,"keyName")),"MakeScreenshot",StringComparison.OrdinalIgnoreCase))continue;
+    var v=Json.List(Json.Get(b,"variants"));if(v.Count<2)return "";var names=new List<string>();foreach(var n in Json.List(Json.Get(v[1],"keyCode")))names.Add(Json.Str(n));
+    int code;try{code=names.Count==1?ConvertKey(names[0]):0;}catch{code=0;}return code==vk?"":string.Join("+",names);}
+   return "";}
   public static ExitBinding ReadExitBinding(string json){
    var doc=Json.Parse(json);var rows=new List<object>();foreach(var b in Json.List(Json.Get(doc,"keyBindings")))if(string.Equals(Json.Str(Json.Get(b,"keyName")),"WatchTimerAndExits",StringComparison.OrdinalIgnoreCase))rows.Add(b);
    if(rows.Count!=1)throw new Exception(I18n.Text("탈출구 확인 항목이 없거나 중복됨"));

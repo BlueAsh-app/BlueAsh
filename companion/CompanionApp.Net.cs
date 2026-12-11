@@ -134,7 +134,7 @@ namespace ModePulse {
    if(!config.restock||game==IntPtr.Zero)return;
    var m=Quests.CurrentMode(questLogs);if(string.IsNullOrEmpty(m))m="regular";
    if(m!=restockMode){restockMode=m;restockAt.Clear();restockNext=now;}
-   if(restockTask==null&&now>=restockNext){restockNext=now.AddMinutes(5);var loc=ModeSwitchPrice.Language.ApiLocale;restockTask=System.Threading.Tasks.Task.Run(()=>FetchTraders(m,loc));}
+   if(restockTask==null&&now>=restockNext){restockNext=now.AddMinutes(5);var loc=ModeSwitchPrice.Language.ApiLocale;restockTask=System.Threading.Tasks.Task.Run(()=>{var r=FetchTraders(m,loc);FetchTraderFaces(r.Keys);return r;});}
    if(restockTask!=null&&restockTask.IsCompleted){
     if(restockTask.Status==System.Threading.Tasks.TaskStatus.RanToCompletion)foreach(var p in restockTask.Result){restockNames[p.Key]=p.Value.Key;DateTime done;
      // Only a reset still ahead is watched (a time already past, or the one just announced, waits for the next fetch).
@@ -144,41 +144,63 @@ namespace ModePulse {
    foreach(var p in due){restockDone[p.Key]=p.Value;restockAt.Remove(p.Key);}
    restockNext=now.AddMinutes(1); /* the next reset time is published shortly after */
    var names=string.Join(", ",due.Select(p=>{string n;return restockNames.TryGetValue(p.Key,out n)?n:"?";}));
-   if(Input.Idle()>=(uint)(config.idle*1000)&&PhoneSend("tarkov.restock",new[]{names}))return;
-   ShowRestock(game,names);restockUntil=now.AddSeconds(raidPhase=="started"?5:7);}
+   if(Input.Idle()>=(uint)(config.idle*1000)&&PhoneSend("tarkov.restock",new[]{names},due[0].Key))return; /* the first trader's face is the phone notification's icon */
+   ShowRestock(game,names,due.Select(p=>p.Key).ToList());restockUntil=now.AddSeconds(raidPhase=="started"?5:7);}
   // In a raid: a quiet line of text top-right. In the menus (flea market, traders, hideout): a card top-right, "피스키퍼 재입고".
-  void ShowRestock(IntPtr game,string names){
+  void ShowRestock(IntPtr game,string names,IList<string> ids){
    var b=ModeSwitchPrice.Desktop.Bounds(game);if(b.Width<=0)return;if(restockTag==null)restockTag=new ModeSwitchPrice.PriceTag();
    float k=Math.Max(1f,b.Height/1080f);int margin=(int)(24*k);
    if(raidPhase=="started"){restockTag.ShowStack(new[]{I18n.Format("상인 재입고 · {0}",names)},new[]{Color.FromArgb(150,220,160)},new[]{(int)(17*k)},b.Right-margin,b.Y+(int)(56*k));return;}
-   using(var card=RestockCard(I18n.Format("{0} 재입고",names),I18n.Text("상점에 새 물건이 들어왔습니다"),k))restockTag.ShowBitmap(card,b.Right-margin-card.Width,b.Y+margin);}
-  // The card: BlueAsh navy panel, cobalt edge on the left, a shop-bag mark, name in bold and one muted line. Premultiplied ARGB.
-  static Bitmap RestockCard(string title,string note,float k){
+   var faces=ids.Select(TraderFace).Where(i=>i!=null).ToList();
+   try{using(var card=RestockCard(I18n.Format("{0} 재입고",names),I18n.Text("상점에 새 물건이 들어왔습니다"),k,faces))restockTag.ShowBitmap(card,b.Right-margin-card.Width,b.Y+margin);}finally{foreach(var i in faces)i.Dispose();}}
+  // Trader faces (tarkov.dev, the same image server as the item icons): fetched with the reset times on the background task and kept
+  // as png in %LOCALAPPDATA%\BlueAsh\icons\trader-<id>.png, so showing a restock never waits on the network.
+  static string TraderFacePath(string id){return System.IO.Path.Combine(DataDir.Folder,"icons","trader-"+id+".png");}
+  static void FetchTraderFaces(IEnumerable<string> ids){foreach(var id in ids){var p=TraderFacePath(id);if(System.IO.File.Exists(p))continue;
+   try{var png=FandomMarkers.Webp("https://assets.tarkov.dev/"+id+".webp");System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(p));System.IO.File.WriteAllBytes(p+".tmp",png);System.IO.File.Move(p+".tmp",p);}catch{}}}
+  static Image TraderFace(string id){try{var p=TraderFacePath(id);if(!System.IO.File.Exists(p))return null;using(var b=new Bitmap(p))return new Bitmap(b);}catch{return null;}}
+  // The card (shown top-right, so it is laid out from the right): BlueAsh navy panel, cobalt edge on the right, the traders' faces in round frames (overlapping when several; a shop bag
+  // when no face is cached), name in bold and one muted line. Premultiplied ARGB.
+  static Bitmap RestockCard(string title,string note,float k){return RestockCard(title,note,k,null);}
+  static Bitmap RestockCard(string title,string note,float k,IList<Image> faces){
+   int shown=faces==null?0:Math.Min(3,faces.Count);
    using(var tf=BlueAshUi.UiFont.New(I18n.FontName,15f*k,FontStyle.Bold,GraphicsUnit.Pixel))using(var nf=BlueAshUi.UiFont.New(I18n.FontName,12.5f*k,FontStyle.Regular,GraphicsUnit.Pixel)){
-    SizeF ts,ns;using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe)){ts=pg.MeasureString(title,tf);ns=pg.MeasureString(note,nf);}int pad=(int)(16*k),icon=(int)(34*k);
-    int w=pad+icon+(int)(12*k)+(int)Math.Ceiling(Math.Max(ts.Width,ns.Width))+pad,h=(int)Math.Ceiling(Math.Max(icon,ts.Height+ns.Height))+pad*2;int sh=(int)(10*k);
+    SizeF ts,ns;using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe)){pg.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;ts=pg.MeasureString(title,tf,int.MaxValue,StringFormat.GenericTypographic);ns=pg.MeasureString(note,nf,int.MaxValue,StringFormat.GenericTypographic);ts.Width+=1;ns.Width+=1;}int pad=(int)(16*k),icon=(int)(shown>0?46*k:34*k);
+    int step=(int)(icon*0.72f),art=shown>1?icon+step*(shown-1):icon;
+    int w=pad+art+(int)(14*k)+(int)Math.Ceiling(Math.Max(ts.Width,ns.Width))+pad,h=(int)Math.Ceiling(Math.Max(icon,ts.Height+ns.Height))+pad*2;int sh=(int)(10*k);
     var bmp=new Bitmap(w+sh*2,h+sh*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-    using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.Clear(Color.Transparent);
+    using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;g.Clear(Color.Transparent);
      Func<RectangleF,float,System.Drawing.Drawing2D.GraphicsPath> round=(r,rad)=>{var p=new System.Drawing.Drawing2D.GraphicsPath();float d=rad*2;p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;};
      // soft shadow
      for(int i=sh;i>0;i-=2)using(var p=round(new RectangleF(sh-i,sh-i+2*k,w+2*i,h+2*i),12*k+i))using(var br=new SolidBrush(Color.FromArgb(10,0,0,0)))g.FillPath(br,p);
      var box=new RectangleF(sh,sh,w,h);
      using(var p=round(box,12*k)){using(var br=new System.Drawing.Drawing2D.LinearGradientBrush(box,Color.FromArgb(246,20,32,62),Color.FromArgb(246,12,20,42),90f))g.FillPath(br,p);
       using(var pen=new Pen(Color.FromArgb(150,72,104,190),1f*k))g.DrawPath(pen,p);
-      g.SetClip(p);using(var br=new SolidBrush(Color.FromArgb(255,52,92,255)))g.FillRectangle(br,box.X,box.Y,4*k,box.Height);g.ResetClip();}
-     // shop bag: cobalt tile, white bag outline with handle
-     var tile=new RectangleF(box.X+pad,box.Y+(h-icon)/2f,icon,icon);
-     using(var p=round(tile,9*k))using(var br=new SolidBrush(Color.FromArgb(255,40,70,190)))g.FillPath(br,p);
-     using(var pen=new Pen(Color.White,1.8f*k){LineJoin=System.Drawing.Drawing2D.LineJoin.Round,StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round}){
-      float cx=tile.X+icon/2f,cy=tile.Y+icon/2f,bw=icon*0.46f,bh=icon*0.38f;var bag=new RectangleF(cx-bw/2,cy-bh/2+icon*0.08f,bw,bh);
-      using(var bp=round(bag,2.5f*k))g.DrawPath(pen,bp);g.DrawArc(pen,cx-bw*0.27f,bag.Y-bh*0.42f,bw*0.54f,bh*0.8f,180,180);}
-     float tx=tile.Right+12*k,ty=box.Y+(h-(ts.Height+ns.Height))/2f;
-     using(var br=new SolidBrush(Color.White))g.DrawString(title,tf,br,tx,ty);
-     using(var br=new SolidBrush(Color.FromArgb(170,184,210)))g.DrawString(note,nf,br,tx,ty+ts.Height);}
+      g.SetClip(p);using(var br=new SolidBrush(Color.FromArgb(255,52,92,255)))g.FillRectangle(br,box.Right-4*k,box.Y,4*k,box.Height);g.ResetClip();}
+     float ax=box.Right-pad-art,ay=box.Y+(h-icon)/2f; /* right-anchored: faces against the right edge, text reads toward them */
+     if(shown>0){
+      // Faces drawn left to right so the first trader (rightmost, next to the edge) sits on top; each: a dark gap ring (separates the overlap), the photo cropped to a
+      // circle from its top (faces sit high in the portraits), then a thin cobalt ring.
+      for(int i=shown-1;i>=0;i--){var c=new RectangleF(ax+art-icon-i*step,ay,icon,icon);float gap=2.5f*k;
+       using(var br=new SolidBrush(Color.FromArgb(255,14,22,46)))g.FillEllipse(br,c.X-gap,c.Y-gap,c.Width+gap*2,c.Height+gap*2);
+       using(var clip=new System.Drawing.Drawing2D.GraphicsPath()){clip.AddEllipse(c);g.SetClip(clip);var img=faces[i];int side=Math.Min(img.Width,img.Height);
+        using(var br=new SolidBrush(Color.FromArgb(255,28,40,72)))g.FillEllipse(br,c);g.DrawImage(img,c,new RectangleF((img.Width-side)/2f,0,side,side),GraphicsUnit.Pixel);g.ResetClip();}
+       using(var pen=new Pen(Color.FromArgb(230,84,128,255),1.6f*k))g.DrawEllipse(pen,c.X+0.8f*k,c.Y+0.8f*k,c.Width-1.6f*k,c.Height-1.6f*k);}
+     }else{
+      // shop bag: cobalt tile, white bag outline with handle
+      var tile=new RectangleF(ax,ay,icon,icon);
+      using(var p=round(tile,9*k))using(var br=new SolidBrush(Color.FromArgb(255,40,70,190)))g.FillPath(br,p);
+      using(var pen=new Pen(Color.White,1.8f*k){LineJoin=System.Drawing.Drawing2D.LineJoin.Round,StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round}){
+       float cx=tile.X+icon/2f,cy=tile.Y+icon/2f,bw=icon*0.46f,bh=icon*0.38f;var bag=new RectangleF(cx-bw/2,cy-bh/2+icon*0.08f,bw,bh);
+       using(var bp=round(bag,2.5f*k))g.DrawPath(pen,bp);g.DrawArc(pen,cx-bw*0.27f,bag.Y-bh*0.42f,bw*0.54f,bh*0.8f,180,180);}}
+     float tx=ax-14*k,ty=box.Y+(h-(ts.Height+ns.Height))/2f;
+     var typo=StringFormat.GenericTypographic; /* no side padding, so both lines end on the same edge */
+     using(var br=new SolidBrush(Color.White))g.DrawString(title,tf,br,tx-ts.Width,ty,typo);
+     using(var br=new SolidBrush(Color.FromArgb(170,184,210)))g.DrawString(note,nf,br,tx-ns.Width,ty+ts.Height,typo);}
     return bmp;}}
-  bool PhoneSend(string kind,string[] values){
+  bool PhoneSend(string kind,string[] values,string trader=null){
    if(relay.Length==0||phoneCode.Length==0||!phonePaired||phoneSendTask!=null)return false;
-   var body=new Dictionary<string,object>{{"c",phoneCode},{"kind",kind},{"language",Language}};if(values!=null&&values.Length>0)body["values"]=values;
+   var body=new Dictionary<string,object>{{"c",phoneCode},{"kind",kind},{"language",Language}};if(values!=null&&values.Length>0)body["values"]=values;if(!string.IsNullOrEmpty(trader))body["trader"]=trader;
    phoneSendContent=new StringContent(Json.Write(body),Encoding.UTF8,"application/json");
    phoneSendTask=http.PostAsync(relay+"/phone/notify",phoneSendContent);return true;
   }

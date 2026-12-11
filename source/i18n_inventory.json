@@ -628,6 +628,7 @@
     "files": [
       "aim_ui-attachment-isolated.h",
       "aim_ui.h",
+      "game_check.h",
       "sound_page.h"
     ],
     "localized": true,
@@ -5922,6 +5923,7 @@
       "dlss_ui.h",
       "donate_ui.h",
       "feedback_ui.h",
+      "game_check.h",
       "perf_ui.h",
       "price_ui.h",
       "pubg_map_page.h",
@@ -6155,7 +6157,8 @@
   {
     "key": "보내기",
     "files": [
-      "feedback_ui.h"
+      "feedback_ui.h",
+      "source_ask.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -6220,6 +6223,294 @@
     "key": "서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.",
     "files": [
       "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "관리자 권한 필요 · Alt+Tab 후 BlueAsh에서 전환하세요",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "글자 인식 모델을 받지 못했습니다 · 인터넷 연결을 확인하세요",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지도 도우미가 켜지지 않았습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "시세 도우미가 켜지지 않았습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "시세 데이터를 받지 못했습니다 · 인터넷 연결을 확인하세요",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "시세 도우미에 오류가 났습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "글자 인식 모델을 받는 중입니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "시세 도우미가 응답하지 않습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 로그 폴더를 찾지 못했습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "전체화면이라 지도와 시세가 보이지 않습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 로그를 찾지 못했습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사운드 부스트를 적용하지 못했습니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 소리를 기다리는 중입니다",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "인게임 지도",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실시간 시세",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "레이드 시작 알림",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 위 표시",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "비행기 탑승 알림",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지도 표시",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사운드 부스트",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "기능을 확인하는 중…",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "일부 기능 미작동",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "정상 작동 중",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "정상",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "미작동",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "꺼짐",
+    "files": [
+      "game_check.h",
+      "perf_ui.h",
+      "price_ui.h",
+      "sound_boost.h",
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "대기 중",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "확인 중",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "관리자 권한으로 전환",
+    "files": [
+      "game_check.h",
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "전체창모드로 바꾸기",
+    "files": [
+      "game_check.h",
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh 기능 점검",
+    "files": [
+      "game_check.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp",
+      "profiles.h",
+      "tray_menu.h"
+    ],
+    "localized": true,
+    "exclusion": "Profile display key translated at UI sinks"
+  },
+  {
+    "key": "배그",
+    "files": [
+      "game_check.h",
+      "ModeSwitch.cpp",
+      "tray_menu.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "일부 기능이 작동하지 않습니다",
+    "files": [
+      "game_check.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -6465,6 +6756,14 @@
     "exclusion": ""
   },
   {
+    "key": "모니터를 찾지 못했습니다.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "NVIDIA 64비트 드라이버를 찾지 못했습니다.",
     "files": [
       "ModeSwitch.cpp"
@@ -6482,6 +6781,14 @@
   },
   {
     "key": "현재 드라이버는 필요한 NVIDIA 기능을 제공하지 않습니다.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "현재 화면 감마를 읽지 못했습니다.",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -6526,6 +6833,14 @@
       "ModeSwitch.cpp"
     ],
     "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "Windows가 이 값의 화면 감마 변경을 막았습니다. 밝기·대비·감마를 기본값에 더 가깝게 해 주세요.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
     "exclusion": ""
   },
   {
@@ -6868,23 +7183,7 @@
     "exclusion": ""
   },
   {
-    "key": "레이드 시작 알림",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "아이템 시세",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "인게임 지도",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -6901,30 +7200,6 @@
   },
   {
     "key": "관련 사이트",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "비행기 탑승 알림",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "지도 표시",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "사운드 부스트",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -6974,6 +7249,14 @@
   },
   {
     "key": "진단 정보 같이 보내기",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "자동 업데이트 · 게임 중이 아니고 10분 동안 자리를 비웠을 때 설치",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7077,20 +7360,19 @@
     "exclusion": ""
   },
   {
-    "key": "타르코프",
+    "key": "지금 업데이트",
     "files": [
       "ModeSwitch.cpp",
-      "profiles.h",
-      "tray_menu.h"
+      "update_ui.h"
     ],
     "localized": true,
-    "exclusion": "Profile display key translated at UI sinks"
+    "exclusion": ""
   },
   {
-    "key": "배그",
+    "key": "새 버전 ",
     "files": [
       "ModeSwitch.cpp",
-      "tray_menu.h"
+      "update_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -7608,6 +7890,14 @@
   },
   {
     "key": "게임 알림 도움말",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "NVIDIA가 아닌 그래픽카드: 밝기·대비·감마는 Windows로 조정합니다 (선명도·색조는 NVIDIA 전용)",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -8841,17 +9131,6 @@
     "key": "켜짐",
     "files": [
       "perf_ui.h",
-      "tune_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "꺼짐",
-    "files": [
-      "perf_ui.h",
-      "price_ui.h",
-      "sound_boost.h",
       "tune_ui.h"
     ],
     "localized": true,
@@ -10719,7 +10998,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.35.2\r\n알림: ",
+    "key": "BlueAsh 2.36.0\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -12487,6 +12766,86 @@
     "exclusion": ""
   },
   {
+    "key": "고치면 바로 (지금처럼)",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "일주일에 한 번 모아서",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "중요한 수정만",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "상관없음",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 시작할 때 떠서",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "너무 자주 와서",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "괜찮았음",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "업데이트를 어떻게 받고 싶으세요?",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "앞으로 업데이트 방식을 정하는 데 참고합니다. 한 번만 묻고, 답은 익명으로 보냅니다.",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "업데이트가 불편했던 적이 있나요? (선택)",
+    "files": [
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "잘못된 메모리 주소에 접근했습니다 (접근 위반)",
     "files": [
       "stability_core.h"
@@ -14087,6 +14446,46 @@
     "exclusion": ""
   },
   {
+    "key": "타르코프가 관리자 권한으로 실행되도록 설정돼 있습니다",
+    "files": [
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프가 전체화면으로 설정돼 있습니다",
+    "files": [
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이대로 게임을 켜면 지도 키와 시세 클릭이 동작하지 않습니다. 게임을 켜기 전에 BlueAsh도 관리자 권한으로 바꿔 주세요.",
+    "files": [
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 끄면 BlueAsh가 전체창모드로 바꿉니다. 다음 실행부터 지도와 시세가 게임 위에 보입니다.",
+    "files": [
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "전체화면에서는 지도와 시세가 게임 위에 보이지 않습니다. 게임을 켜기 전에 전체창모드로 바꿔 주세요.",
+    "files": [
+      "tarkov_setup.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "사이트를 열지 못했습니다. 기본 브라우저 설정을 확인하세요.",
     "files": [
       "tools_ui.h"
@@ -14847,6 +15246,22 @@
     "exclusion": ""
   },
   {
+    "key": "BlueAsh를 곧 업데이트합니다",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "15초 뒤 새 버전을 설치하고 다시 켭니다. 마우스나 키보드를 움직이면 취소됩니다.",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "로 업데이트했습니다",
     "files": [
       "update_ui.h"
@@ -14871,6 +15286,14 @@
     "exclusion": ""
   },
   {
+    "key": "업데이트 도우미가 갑자기 꺼졌습니다. 백신 프로그램이 막았을 수 있습니다.",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "업데이트가 중간에 멈췄습니다.",
     "files": [
       "update_ui.h"
@@ -14879,7 +15302,7 @@
     "exclusion": ""
   },
   {
-    "key": "기존 프로그램과 설정은 그대로입니다.",
+    "key": "기존 프로그램과 설정은 그대로입니다. '설치 파일로 받기'로 새 버전을 설치해 주세요.",
     "files": [
       "update_ui.h"
     ],
@@ -14887,7 +15310,7 @@
     "exclusion": ""
   },
   {
-    "key": "새 버전 ",
+    "key": "기존 프로그램과 설정은 그대로입니다.",
     "files": [
       "update_ui.h"
     ],
@@ -15119,7 +15542,7 @@
     "exclusion": ""
   },
   {
-    "key": "이번 버전의 바뀐 점 설명이 없습니다.",
+    "key": "자동 업데이트를 켜 두면 게임이 꺼져 있고 10분 동안 입력이 없을 때 알아서 설치합니다. 15초 전에 알리고, 마우스를 움직이면 취소됩니다.",
     "files": [
       "update_ui.h"
     ],
@@ -15127,7 +15550,7 @@
     "exclusion": ""
   },
   {
-    "key": "지금 업데이트",
+    "key": "이번 버전의 바뀐 점 설명이 없습니다.",
     "files": [
       "update_ui.h"
     ],

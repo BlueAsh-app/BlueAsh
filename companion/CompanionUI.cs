@@ -356,7 +356,8 @@ namespace ModePulse {
   // An item's icon as bytes System.Drawing can read: "-icon.jpg", else (newer items have only webp) "-icon.webp" decoded by the
   // Windows WebP codec (WIC, via PresentationCore loaded by reflection so nothing else needs to reference WPF) and re-encoded as png.
   public static byte[] ItemIcon(string id){try{return GetBytes("https://assets.tarkov.dev/"+id+"-icon.jpg");}catch{}
-   var webp=GetBytes("https://assets.tarkov.dev/"+id+"-icon.webp");var pc=System.Reflection.Assembly.Load("PresentationCore, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
+   return Webp("https://assets.tarkov.dev/"+id+"-icon.webp");}
+  public static byte[] Webp(string url){var webp=GetBytes(url);var pc=System.Reflection.Assembly.Load("PresentationCore, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35");
    var dec=pc.GetType("System.Windows.Media.Imaging.BitmapDecoder");var opt=pc.GetType("System.Windows.Media.Imaging.BitmapCreateOptions");var cache=pc.GetType("System.Windows.Media.Imaging.BitmapCacheOption");
    using(var src=new System.IO.MemoryStream(webp))using(var outp=new System.IO.MemoryStream()){
     var d=dec.GetMethod("Create",new[]{typeof(System.IO.Stream),opt,cache}).Invoke(null,new object[]{src,Enum.ToObject(opt,0),Enum.ToObject(cache,1)});
@@ -1525,13 +1526,15 @@ namespace ModePulse {
    list.MouseWheel+=delegate{if(IsHandleCreated)BeginInvoke((Action)(()=>HoverRow(list.PointToClient(MousePosition))));};
    list.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&list.SelectedIndex>=0){Locate(((Entry)list.SelectedItem).Id);e.Handled=true;e.SuppressKeyPress=true;}};
   }
+  // One set: OnResize used to make three new fonts on every resize and never free them (GDI handles pile up while the detached map is dragged).
+  static readonly Font TitleFont=new Font("Malgun Gothic",10.5f,FontStyle.Bold),SearchFont=new Font("Malgun Gothic",10f),EmptyFont=new Font("Malgun Gothic",9f);
   float K{get{return DeviceDpi/96f;}}
   int RemoveWidth{get{return (int)(34*K);}}
   protected override void OnResize(EventArgs e){base.OnResize(e);float k=K;int pad=(int)(10*k),w=Width-2*pad;
-   title.Font=new Font("Malgun Gothic",10.5f*k/k,FontStyle.Bold);title.SetBounds(pad,pad,w,(int)(26*k));
-   search.Font=new Font("Malgun Gothic",10f);search.SetBounds(pad,pad+(int)(30*k),w,(int)(28*k));
+   title.Font=TitleFont;title.SetBounds(pad,pad,w,(int)(26*k));
+   search.Font=SearchFont;search.SetBounds(pad,pad+(int)(30*k),w,(int)(28*k));
    list.ItemHeight=(int)(50*k);found.ItemHeight=(int)(40*k);int top=pad+(int)(66*k);
-   list.SetBounds(pad,top,w,Height-top-pad);empty.SetBounds(pad,top,w,(int)(80*k));empty.Font=new Font("Malgun Gothic",9f);
+   list.SetBounds(pad,top,w,Height-top-pad);empty.SetBounds(pad,top,w,(int)(80*k));empty.Font=EmptyFont;
    found.SetBounds(pad,search.Bottom+2,w,Math.Min(Height-search.Bottom-pad,found.ItemHeight*8+2));base.OnResize(e);}
   // From the quest-places file (keys, map names) and my-keys.json for this mode; mapId puts this map's keys first.
   public void Load(string dataPath,string myKeys,string gameMode,string map){
@@ -1862,12 +1865,12 @@ namespace ModePulse {
   protected override void OnLayout(LayoutEventArgs e){base.OnLayout(e);int s=(int)(34*K);close.SetBounds(Width-s-4,4,s,s);if(close.Font.Size!=11f)close.Font=BlueAshUi.UiFont.New(I18n.FontName,11f);close.BringToFront();body.Padding=new Padding((int)(14*K),(int)(10*K),(int)(8*K),(int)(10*K));}
   Label Line(string text,float size,FontStyle style,Color color,int top=0){var l=new Label{Text=text,AutoSize=true,ForeColor=color,BackColor=Theme.Panel,Font=BlueAshUi.UiFont.New(I18n.FontName,size,style),Margin=new Padding(0,top,0,(int)(2*K)),UseMnemonic=false};l.MaximumSize=new Size(Inner,0);return l;}
   // quests: (quest id, quest data) for each quest on the marker; traders: their trader names; map: this map's id.
-  public void ShowText(string title,string text,string button,Action click){generation++;body.SuspendLayout();foreach(Control c in body.Controls)c.Dispose();body.Controls.Clear();
+  public void ShowText(string title,string text,string button,Action click){generation++;body.SuspendLayout();while(body.Controls.Count>0)body.Controls[0].Dispose();body.Controls.Clear();
    body.Controls.Add(Line(title,12.5f,FontStyle.Bold,Theme.Ink,(int)(2*K)));body.Controls.Add(Line(text,9.5f,FontStyle.Regular,Theme.Muted,(int)(8*K)));
    var b=new ThemeButton{Text=button,AutoSize=false,FlatStyle=FlatStyle.Flat,BackColor=Theme.Accent,ForeColor=Theme.Ink,Cursor=Cursors.Hand,TabStop=false,Font=BlueAshUi.UiFont.New(I18n.FontName,9.5f),Margin=new Padding(0,(int)(10*K),0,0)};b.FlatAppearance.BorderColor=Theme.Accent;b.Size=new Size(Math.Min(Inner,(int)(220*K)),(int)(34*K));b.Click+=delegate{click();};body.Controls.Add(b);
    body.ResumeLayout();Visible=true;BringToFront();}
   public void Show(List<KeyValuePair<string,IDictionary>> quests,List<string> traders,string map,string store){
-   generation++;int gen=generation;body.SuspendLayout();foreach(Control c in body.Controls)c.Dispose();body.Controls.Clear();
+   generation++;int gen=generation;body.SuspendLayout();while(body.Controls.Count>0)body.Controls[0].Dispose();body.Controls.Clear();
    for(int qi=0;qi<quests.Count;qi++){var q=quests[qi].Value;var name=Convert.ToString(q["name"]);
     body.Controls.Add(Line(name,12.5f,FontStyle.Bold,Theme.Ink,qi>0?(int)(18*K):(int)(2*K)));
     var meta=new List<string>();if(traders[qi].Length>0)meta.Add(traders[qi]);int level=q.Contains("level")?Convert.ToInt32(q["level"]):0;if(level>1)meta.Add(I18n.Format("레벨 {0} 이상",level));
@@ -2359,7 +2362,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   public Rectangle CardBounds{get{if(html!=null&&html.Visible)return html.View.Bounds;if(story!=null&&story.Visible)return story.View.Bounds;if(Card.Visible)return Card.Bounds;return Rectangle.Empty;}}
   void CloseCard(){Card.Hide();if(html!=null)html.Hide();if(story!=null)story.Hide();}
   public string MyKeys="";
-  public IntPtr ReturnTo=IntPtr.Zero;Label title=new Label();Panel header=new Panel(),editBar=new Panel();Button editButton;bool binding;
+  public IntPtr ReturnTo=IntPtr.Zero;readonly FlowLayoutPanel toolRow=new FlowLayoutPanel{Dock=DockStyle.Right,AutoSize=true,WrapContents=false,BackColor=HeaderBg,Padding=new Padding(0,5,4,0)};Label title=new Label();Panel header=new Panel(),editBar=new Panel();Button editButton;bool binding;
   readonly Dictionary<string,string> knownConditions=new Dictionary<string,string>();
   // names[i] goes into the picker; conditions[i] (may be empty) pre-fills the condition when that name is picked.
   public void SetSuggestions(string[] names,string[] conditions){
@@ -2385,7 +2388,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    // Header: map title, map/role pickers, fit, edit toggle, close.
    header.Dock=DockStyle.Top;header.BackColor=HeaderBg;header.Height=40;
    title.AutoSize=false;title.AutoEllipsis=true;title.Dock=DockStyle.Fill;title.TextAlign=ContentAlignment.MiddleLeft;title.Padding=new Padding(12,0,0,0);title.Font=BlueAshUi.UiFont.New(I18n.FontName,12f,FontStyle.Bold);title.ForeColor=Theme.Ink;
-   var tools=new FlowLayoutPanel{Dock=DockStyle.Right,AutoSize=true,WrapContents=false,BackColor=HeaderBg,Padding=new Padding(0,5,4,0)};
+   var tools=toolRow;
    Maps.DropDownStyle=ComboBoxStyle.DropDownList;Role.DropDownStyle=ComboBoxStyle.DropDownList;Role.Items.AddRange(new object[]{"PMC","SCAV"});Role.SelectedIndex=0;
    // Owner-drawn so the pickers stay dark (a flat DropDownList still paints a white box).
    foreach(var c in new[]{Maps,Role}){c.FlatStyle=FlatStyle.Flat;c.BackColor=Theme.Field;c.ForeColor=ForeColor;c.Margin=new Padding(3,0,3,0);c.DrawMode=DrawMode.OwnerDrawFixed;
@@ -2421,7 +2424,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    Card.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;Canvas.Controls.Add(Card);
    filterMenu.Closing+=(s,e)=>{if(e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;};
    Canvas.PinClicked+=(s,e)=>{if(e.Pin.Story=="unknown"){var ids=new List<string>(e.Pin.Ref.Split(','));ShowStory(ids,ids[0]);}else ShowQuest(e.Pin);};Card.NeededKeys=q=>Quests.NeededKeys(q,QuestLogs,Store,MyKeys);
-   Controls.Add(Canvas);Controls.Add(KeyList);Controls.Add(State);Controls.Add(editBar);Controls.Add(header);Bind();InitShare();
+   Controls.Add(Canvas);Controls.Add(KeyList);Controls.Add(State);Controls.Add(editBar);Controls.Add(header);Bind();InitShare();Resize+=delegate{FitShape();};
    EventHandler retitle=delegate{title.Text=I18n.Text("지도")+"  ·  "+Maps.SelectedItem+"  ·  "+Role.SelectedItem;};Maps.SelectedIndexChanged+=retitle;Role.SelectedIndexChanged+=retitle;
    FormClosing+=delegate(object s,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideMap();}};
    // Quick exits: Esc always; the map key, Tab and movement keys (W A S D) too unless typing in the editor,
@@ -2435,12 +2438,20 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
     else if(e.KeyCode==Keys.Oemplus||e.KeyCode==Keys.Add){Canvas.ZoomAt(1.2f,new Point(Canvas.Width/2,Canvas.Height/2));e.Handled=true;}
     else if(e.KeyCode==Keys.OemMinus||e.KeyCode==Keys.Subtract){Canvas.ZoomAt(1/1.2f,new Point(Canvas.Width/2,Canvas.Height/2));e.Handled=true;}};
   }
+  // A narrow window (a portrait second monitor) wraps the header buttons onto a second row instead of pushing the map picker
+  // off the left edge, and a tall one puts the key list under the map instead of a 290 px column beside it.
+  void FitShape(){float k=DeviceDpi/96f;int hw=ClientSize.Width-Padding.Horizontal;if(hw<=0)return;
+   toolRow.WrapContents=false;bool wrap=toolRow.GetPreferredSize(Size.Empty).Width>hw;int hh=(int)(40*k);
+   if(wrap){toolRow.AutoSize=false;toolRow.WrapContents=true;toolRow.Dock=DockStyle.Fill;hh=Math.Max(hh,toolRow.GetPreferredSize(new Size(hw,0)).Height+(int)(4*k));}else{toolRow.AutoSize=true;toolRow.Dock=DockStyle.Right;}
+   title.Visible=!wrap;if(header.Height!=hh)header.Height=hh;
+   bool tall=ClientSize.Height>ClientSize.Width*1.15;var dock=tall?DockStyle.Bottom:DockStyle.Right;if(KeyList.Dock!=dock)KeyList.Dock=dock;
+   if(tall){int kh=(int)(ClientSize.Height*0.3);if(KeyList.Height!=kh)KeyList.Height=kh;}else if(KeyList.Width!=(int)(290*k))KeyList.Width=(int)(290*k);}
   // Centre over the game's client area at ~half the screen (82% of its height, map-friendly width).
   public void ShowOver(IntPtr game){
    Rectangle area;RECTI r;var p=new POINTI();
    if(game!=IntPtr.Zero&&GetClientRect(game,out r)&&ClientToScreen(game,ref p)&&r.Right>200)area=new Rectangle(p.X,p.Y,r.Right,r.Bottom);else area=Screen.PrimaryScreen.Bounds;
-   ReturnTo=game;float k=DeviceDpi/96f;header.Height=(int)(40*k);Maps.Width=(int)(200*k);Role.Width=(int)(90*k);State.Height=(int)(48*k);editBar.Height=(int)(132*k);PinName.Width=(int)(260*k);Condition.Width=(int)(260*k);Destination.Width=(int)(150*k);foreach(Control c in header.Controls[1].Controls)if(c is Button){c.Height=(int)(30*k);c.Width=c.Text=="✕"?(int)(40*k):Math.Max((int)(64*k),c.PreferredSize.Width+(int)(12*k));}
-   KeyList.Width=(int)(290*k);
+   ReturnTo=game;float k=DeviceDpi/96f;header.Height=(int)(40*k);Maps.Width=(int)(200*k);Role.Width=(int)(90*k);State.Height=(int)(48*k);editBar.Height=(int)(132*k);PinName.Width=(int)(260*k);Condition.Width=(int)(260*k);Destination.Width=(int)(150*k);foreach(Control c in header.Controls[1].Controls)if(c is Button){c.Height=(int)(30*k);c.Width=c.Text=="✕"?(int)(40*k):FitWidth(c,k);}
+   KeyList.Width=(int)(290*k);FitShape();
    int h=(int)(area.Height*0.82),w=Math.Min((int)(area.Width*0.94),Math.Max((int)(area.Width*0.5),(int)(h*1.15))+KeyList.Width);
    var saved=Detached?Saved():null;
    if(saved!=null){if(!Visible)Bounds=saved.Value;}else if(!Visible||!Detached)Bounds=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);

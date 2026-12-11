@@ -25,4 +25,6 @@ $m.Dispose()
 $ini='{"keyBindings":[{"keyName":"MakeScreenshot","variants":[{"keyCode":["Print"]},{"keyCode":["M"]}]}]}'
 Check ([ModePulse.EftControl]::HasScreenshotKey($ini,77)) 'map key found in MakeScreenshot'
 Check (-not [ModePulse.EftControl]::HasScreenshotKey($ini.Replace('"M"','"N"'),77)) 'missing map key noticed'
+Check ([ModePulse.EftControl]::OtherScreenshotKey($ini.Replace('"M"','"N"'),77) -eq 'N') 'player key in the second slot named'
+Check ([ModePulse.EftControl]::OtherScreenshotKey($ini,77) -eq '') 'map key in the second slot is not "other"'
 if($fail){"FAIL: $fail";exit 1}else{'PASS: detached map window'}

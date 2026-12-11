@@ -33,4 +33,13 @@ $w.Category=[ModeSwitchPrice.Catalog]::CategoryKey('special-equipment');Check ($
 Check ($L::Verdict($w,$false,$true) -eq 'used') 'verdict: flea-banned with a use'
 Check ($L::Verdict($w,$false,$false) -eq 'grade') 'verdict: flea-banned, no use: graded by trader price'
 $w.Banned=$false;$w.Category=[ModeSwitchPrice.Catalog]::CategoryKey('assault-rifles');Check ($L::Verdict($w,$false,$false) -eq 'grade') 'verdict: listed weapon graded by price'
-'PASS: flea fee, net, per-slot grade, ammo offers, hideout discount, grenades, banned verdicts'
+# Ammo packs: trader first (none / quest or loyalty 3+ / open at 1-2), then class = pen/10, hard hitters count as A.
+$b=New-Object ModeSwitchPrice.Item;$b.Box=$true;$b.Pen=62;$b.Damage=75
+function Off($open,$lv){$o=New-Object ModeSwitchPrice.Loot+Offer;$o.Open=$open;$o.Level=$lv;$o}
+Check ($L::AmmoTier($b,$null) -eq [char]'S') 'pack: class 6, no trader = S'
+Check ($L::AmmoTier($b,(Off $false 2)) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 4)) -eq [char]'A') 'pack: class 6 behind a quest or loyalty 4 = A'
+Check ($L::AmmoTier($b,(Off $true 2)) -eq [char]'B') 'pack: class 6 open at loyalty 2 = B'
+$b.Pen=54;Check ($L::AmmoTier($b,$null) -eq [char]'A') 'pack: class 5 = A';$b.Pen=44;Check ($L::AmmoTier($b,$null) -eq [char]'B') 'pack: class 4 = B'
+$b.Pen=2;$b.Damage=265;Check ($L::HeavyHitter($b) -and $L::AmmoTier($b,$null) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 1)) -eq [char]'C') 'pack: hard hitter (RIP) = A, open at loyalty 1 = C'
+$b.Pen=31;$b.Damage=54;Check ($L::AmmoTier($b,(Off $true 1)) -eq [char]'D') 'pack: common round from a trader = D'
+'PASS: flea fee, net, per-slot grade, ammo offers, hideout discount, grenades, banned verdicts, ammo pack tiers'

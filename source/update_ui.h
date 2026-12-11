@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.35.2";
+const wchar_t* appVersion=L"2.36.0";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -97,6 +97,9 @@ std::vector<PatchEntry> parseHistory(const std::string& body){
   if(!line.empty()&&line.back()==L'\r'){line.pop_back();}auto eq=line.find(L'=');if(eq==std::wstring::npos){continue;}auto k=line.substr(0,eq),v=line.substr(eq+1);
   if(k==L"version"){if(versionNumber(v))out.push_back({v,L"",{}});}else if(out.empty()){continue;}else if(k==L"date")out.back().date=v.substr(0,20);else if(k==L"note"&&out.back().notes.size()<20)out.back().notes.push_back(v.substr(0,300));}
  return out;}
+void launchUpdater();
+// Automatic install (user, 2026-12-11): on unless turned off on the update page (UpdateAutoInstall=0).
+bool updateAutoOn(){return regString(configPath,L"UpdateAutoInstall")!=L"0";}
 struct UpdateWatch {
  // info = the last answer that worked (a failed check keeps it, so a short outage does not hide a known update).
  UpdateInfo info;std::wstring error;bool checking=false,checked=false,started=false;SYSTEMTIME checkedAt={};ULONGLONG next=0;HWND page=nullptr;
@@ -130,7 +133,19 @@ struct UpdateWatch {
  void soon(){if(started&&!busy()&&GetTickCount64()-lastCheck>60000)check();}
  // Checking, and not stuck: a check whose answer never came back (no WM_APP+178) must not block every later one.
  bool busy(){return checking&&GetTickCount64()-lastCheck<60000;}
+ // Never during a game or anything full screen, never in game mode: only after 10 minutes without mouse or keyboard input,
+ // then a 15 s notice; any input (or a game starting) cancels it until the next idle stretch. One try per version per run.
+ ULONGLONG autoAt=0;DWORD autoInput=0;std::wstring autoTried;
+ void autoInstall(ULONGLONG now){LASTINPUTINFO li={sizeof(li),0};GetLastInputInfo(&li);
+  if(autoAt){if(li.dwTime!=autoInput||gameBusy()||(active&&fps)||running()){autoAt=0;return;}if(now>=autoAt){autoAt=0;autoTried=info.version;launchUpdater();}return;}
+  if(!updateAutoOn()||aiStarted()||!available()||running()||autoTried==info.version||(active&&fps))return;
+  if(GetTickCount()-li.dwTime<10*60*1000u||gameBusy())return;
+  autoAt=now+15000;autoInput=li.dwTime;notifyNow(i18n::text(L"BlueAsh를 곧 업데이트합니다"),i18n::text(L"15초 뒤 새 버전을 설치하고 다시 켭니다. 마우스나 키보드를 움직이면 취소됩니다."));}
  void poll(){ULONGLONG now=GetTickCount64();
+#ifndef BLUEASH_TT
+  autoInstall(now);
+#endif
+  if(!pendTitle.empty()&&now>=pendNext){pendNext=now+5000;if(!gameBusy()){auto t=pendTitle,x=pendText;pendTitle.clear();pendText.clear();notifyNow(t.c_str(),x.c_str());}}
   if(!started){started=true;next=now+20000;
    // Right after an update the new version says so once; an update that failed after closing BlueAsh says why.
    if(regString(configPath,L"LastVersion")!=appVersion){if(!regString(configPath,L"LastVersion").empty())notify((std::wstring(L"BlueAsh ")+appVersion+i18n::text(L"로 업데이트했습니다")).c_str(),i18n::text(L"바뀐 점은 업데이트 화면에서 볼 수 있습니다."));saveString(configPath,L"LastVersion",appVersion);}
@@ -141,10 +156,20 @@ struct UpdateWatch {
   if(now>=next)check();}
  // While the updater runs: re-read its progress every 100 ms (timer 79 on the main window).
  void tick(){UpdateRun r;if(statusSince&&readRun(r,nullptr,statusSince)){bool changed=r.state!=run.state||r.step!=run.step||r.detail!=run.detail||r.part!=run.part;run=r;if(changed)repaint();}
-  if(!running()){KillTimer(win,79);if(run.state==L"working"){run.state=L"error";if(run.stage.empty())run.stage=L"start";run.step=i18n::text(L"업데이트가 중간에 멈췄습니다.");run.detail=i18n::text(L"기존 프로그램과 설정은 그대로입니다.");}
+  if(!running()){KillTimer(win,79);
+   // The updater writes its last state, then exits: read once more so an exit between the read above and here isn't a "stall".
+   if(statusSince&&readRun(r,nullptr,statusSince))run=r;
+   if(run.state==L"working"){bool mid=run.stage==L"extract"||run.stage==L"write"||run.stage==L"apply";run.state=L"error";if(run.stage.empty())run.stage=L"start";
+    // Gone without a word in the middle of unpacking or copying: almost always an antivirus closing it (BlueAsh is unsigned).
+    run.step=i18n::text(mid?L"업데이트 도우미가 갑자기 꺼졌습니다. 백신 프로그램이 막았을 수 있습니다.":L"업데이트가 중간에 멈췄습니다.");
+    run.detail=i18n::text(mid?L"기존 프로그램과 설정은 그대로입니다. '설치 파일로 받기'로 새 버전을 설치해 주세요.":L"기존 프로그램과 설정은 그대로입니다.");}
    else if(run.state==L"latest"){run={};checked=false;check();}
    if(run.state==L"error"){reportProblem(failKind(run).c_str(),run.step);}repaint();}}
- void notify(const wchar_t* title,const wchar_t* text){
+ // Never over a game (user, 2026-12-11): while Tarkov, PUBG or any full-screen app runs, the alert waits and shows when it closes.
+ std::wstring pendTitle,pendText;ULONGLONG pendNext=0;
+ static bool gameBusy(){QUERY_USER_NOTIFICATION_STATE q;bool full=SHQueryUserNotificationState(&q)==S_OK&&(q==QUNS_RUNNING_D3D_FULL_SCREEN||q==QUNS_BUSY||q==QUNS_PRESENTATION_MODE);return full||tarkovProcess()||pubggame::gamePid()!=0;}
+ void notify(const wchar_t* title,const wchar_t* text){if(gameBusy()){pendTitle=title;pendText=text;pendNext=GetTickCount64()+5000;return;}notifyNow(title,text);}
+ void notifyNow(const wchar_t* title,const wchar_t* text){
   NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;wcsncpy(n.szInfoTitle,title,63);wcsncpy(n.szInfo,text,255);Shell_NotifyIconW(NIM_MODIFY,&n);balloonUpdateAt=GetTickCount64();
  }
  void done(UpdateInfo* u){
@@ -224,7 +249,7 @@ void refreshMark(HDC dc,RECT b,COLORREF c,double deg){if(!painting::token){glyph
 // version than this one (not yet installed) leads with a 새 버전 tag, this install's own version carries 지금 버전.
 // The wheel moves a target and timer 8 eases the list toward it; rows are laid out once per width and data, and only
 // the visible ones are drawn.
-RECT historyBox(){return {36,216,816,542};}
+RECT historyBox(){return {36,216,816,490};}
 struct HistoryRow{int y,h,kind;std::wstring text,date,tag;}; // kind 0 version line, 1 change, 2 divider
 std::vector<HistoryRow> historyRows;int historyKey=-1,historyHeight=0,historyView=300; // historyView: the card height last drawn
 double historyY=0;int historyGoal=0;
@@ -308,12 +333,12 @@ void paintUpdate(HDC dc){historyLink={};
  if(showHistory){paintHistory(dc);return;}
  titleRow(dc,a?i18n::text(L"바뀐 점"):i18n::text(L"업데이트는 이렇게 됩니다"),i18n::text(L"패치 내역 ›"));
 roundBox(dc,historyBox(),well,line,16);
- std::vector<std::wstring> lines=a?w.info.notes:std::vector<std::wstring>{i18n::text(L"30분마다 새 버전을 확인하고, 새 버전이 나오면 알림과 함께 오른쪽 위 업데이트 아이콘에 ! 가 표시됩니다."),i18n::text(L"지금 업데이트를 누르면 이 화면에서 받고 확인한 뒤, 잠깐 꺼졌다가 새 버전으로 다시 켜집니다."),i18n::text(L"설정은 그대로 남고, 바꾸다 실패하면 이전 파일로 되돌립니다.")};
+ std::vector<std::wstring> lines=a?w.info.notes:std::vector<std::wstring>{i18n::text(L"30분마다 새 버전을 확인하고, 새 버전이 나오면 알림과 함께 오른쪽 위 업데이트 아이콘에 ! 가 표시됩니다."),i18n::text(L"지금 업데이트를 누르면 이 화면에서 받고 확인한 뒤, 잠깐 꺼졌다가 새 버전으로 다시 켜집니다."),i18n::text(L"설정은 그대로 남고, 바꾸다 실패하면 이전 파일로 되돌립니다."),i18n::text(L"자동 업데이트를 켜 두면 게임이 꺼져 있고 10분 동안 입력이 없을 때 알아서 설치합니다. 15초 전에 알리고, 마우스를 움직이면 취소됩니다.")};
  if(a&&lines.empty())lines.push_back(i18n::text(L"이번 버전의 바뀐 점 설명이 없습니다."));
- int y=232;for(auto& source:lines){auto line=i18n::text(source);RECT t={78,y,796,530};RECT m=t;auto old=SelectObject(dc,smallFont);
+ int y=232;for(auto& source:lines){auto line=i18n::text(source);RECT t={78,y,796,478};RECT m=t;auto old=SelectObject(dc,smallFont);
   // measured the way textAt wraps it (wrapWords): a plain measure saw one line where two were drawn and the next item overlapped
   {std::wstring wrapped=wrapWords(dc,line,t.right-t.left);DrawTextW(dc,wrapped.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);}SelectObject(dc,old);
-  if(y+(m.bottom-m.top)>530){break;}if(!painting::circle(dc,{59,y+7,67,y+15},blue,CLR_NONE)){HBRUSH b=CreateSolidBrush(blue);RECT dot={60,y+8,66,y+14};FillRect(dc,&dot,b);DeleteObject(b);}
+  if(y+(m.bottom-m.top)>478){break;}if(!painting::circle(dc,{59,y+7,67,y+15},blue,CLR_NONE)){HBRUSH b=CreateSolidBrush(blue);RECT dot={60,y+8,66,y+14};FillRect(dc,&dot,b);DeleteObject(b);}
   textAt(dc,line,t,smallFont,a?ink:muted,DT_LEFT|DT_WORDBREAK);y+=m.bottom-m.top+10;}
 }
 LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
@@ -321,6 +346,7 @@ LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  case WM_CREATE:
   updateWatch.page=h;
   addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,36,556,488,42,217);
+  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,36,502,780,42,218);
   pageButton(h,i18n::text(L"닫기"),696,556,120,214);
   pageButton(h,i18n::text(L"지금 업데이트"),676,556,140,212,true);pageButton(h,i18n::text(L"설치 파일로 받기"),676,556,140,215,true);ShowWindow(GetDlgItem(h,215),SW_HIDE);
   pageButton(h,i18n::text(L"취소"),696,556,120,219);
@@ -341,6 +367,7 @@ LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
    std::wstring url=L"https://blueash.pages.dev/download/BlueAsh-Setup-"+updateWatch.info.version+L".exe?lang="+tag;ShellExecuteW(nullptr,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
   else if(id==212)launchUpdater();else if(id==219)cancelUpdater();else if(id==214)DestroyWindow(h);
   else if(id==217){saveString(configPath,L"UsageStats",featureOn(id)?L"0":L"1");InvalidateRect(GetDlgItem(h,id),nullptr,TRUE);}
+  else if(id==218){saveString(configPath,L"UpdateAutoInstall",updateAutoOn()?L"0":L"1");updateWatch.autoAt=0;InvalidateRect(GetDlgItem(h,id),nullptr,TRUE);}
  }return 0;
  case WM_MOUSEMOVE:{POINT c=cursorIn(h);RECT box=historyBox();
   if(barDrag){historyY=historyGoal=(int)std::lround(std::clamp((c.y-barGrab-trackTop)/(double)std::max(1,trackLen-barLen),0.0,1.0)*historyMax());InvalidateRect(h,&box,FALSE);return 0;}

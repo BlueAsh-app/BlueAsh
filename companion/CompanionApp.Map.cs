@@ -71,6 +71,10 @@ namespace ModePulse {
    // Quest marks only on the PMC map: a Scav run cannot do PMC quests, the marks would only cover the map.
    Story.Use(Path.Combine(store,"story-progress.json"));
    if(config.showQuests&&role!="SCAV"&&Story.ShowGeneral){try{foreach(var pin in Quests.Pins(id,questLogs,store,markerShipped))map.Canvas.Pins.Add(pin);}catch{}}
+   // Story marks show either way, so a hidden quest switch looked like a bug (report #13): say why there are no quest marks.
+   if(role!="SCAV"){string why=!config.showQuests?T("퀘스트 표시가 꺼져 있습니다 · 지도 설정의 '진행 중인 퀘스트 목표'를 켜세요"):!Story.ShowGeneral?T("필터에서 '일반 퀘스트'가 꺼져 있어 퀘스트 위치를 숨겼습니다"):"";
+    if(why.Length==0){try{if(Quests.Active(questLogs,mode).Count==0)why=T("게임 기록에서 진행 중인 퀘스트를 찾지 못했습니다");}catch{}}
+    if(why.Length>0)map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?why:map.Canvas.Info+"\n"+why;}
    // Story chapters (ticked by the player, per mode): PMC map only, like the quest marks.
    map.Canvas.StoryUnknown="";if(role!="SCAV"){try{Story.Apply(map.Canvas,id,markerShipped,Quests.CurrentMode(questLogs),store);}catch{}}
    SetSuggestions(id,role);
@@ -197,7 +201,9 @@ namespace ModePulse {
    if(!config.shotPos)return "";
    if(FandomMarkers.Transform(id,markerShipped)==null)return T("이 지도는 아직 내 위치 표시를 지원하지 않습니다");
    if(Reg("MapScreenshotKey")==""||Reg("GameConfigConsent")=="0")return "";
-   try{var f=ControlIni();if(File.Exists(f)&&!EftControl.HasScreenshotKey(File.ReadAllText(f),config.mapKey))return T("내 위치는 타르코프를 한 번 껐다 켜면 나옵니다 · 게임이 켜져 있는 동안에는 BlueAsh가 설정을 바꿀 수 없습니다");}catch{}
+   try{var f=ControlIni();var ini=File.Exists(f)?File.ReadAllText(f):"";var other=ini.Length>0?EftControl.OtherScreenshotKey(ini,config.mapKey):"";
+    if(other.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return T("게임 설정의 스크린샷 키 두 번째 칸에 {0} 키가 있습니다 · 그 칸을 {1} 키로 바꾸면 내 위치가 나옵니다",other,((char)config.mapKey).ToString());
+    if(ini.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return T("내 위치는 타르코프를 한 번 껐다 켜면 나옵니다 · 게임이 켜져 있는 동안에는 BlueAsh가 설정을 바꿀 수 없습니다");}catch{}
    return "";}
   static string ControlIni(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Control.ini");}
   // Keys on movement axes (W/A/S/D...) live in axisBindings, not keyBindings.

@@ -51,6 +51,9 @@ bool isPubg(DWORD pid){if(!pid)return false;if(testPid())return pid==testPid();H
 // player moved its slider) is ducked again from its current volume.
 const float duckBy=.001f;float duckOrig=-1;
 HRESULT duck(ISimpleAudioVolume* v,bool on){float c=1;if(FAILED(v->GetMasterVolume(&c)))return E_FAIL;
+    // Windows remembers a ducked volume after PUBG closes: a session already at saved*duckBy is ours, its original stays saved
+    // (taking c as the original made the 0.1% permanent after a crash).
+    if(on&&duckOrig<0){float saved=(float)_wtof(regString(configPath,L"SoundBoostVolume").c_str());if(saved>0&&c<=saved*duckBy*1.5f+1e-7f){duckOrig=saved;return S_OK;}}
     if(on){if(duckOrig<0||c>duckOrig*duckBy*1.5f+1e-7f){duckOrig=c;wchar_t b[32];swprintf(b,32,L"%g",c);saveString(configPath,L"SoundBoostVolume",b);}else return S_OK;return v->SetMasterVolume(duckOrig*duckBy,nullptr);}
     float o=duckOrig>=0?duckOrig:(float)_wtof(regString(configPath,L"SoundBoostVolume").c_str());BOOL m=FALSE;
     if(regString(configPath,L"SoundBoostVolume").empty()){v->GetMute(&m);return m?v->SetMute(FALSE,nullptr):S_OK;} /* left by a build that muted */
@@ -73,8 +76,9 @@ int muteGame(bool mute,std::wstring* dev=nullptr,bool apply=true){ // apply fals
                 if(dev&&(dev->empty()||st==AudioSessionStateActive)){LPWSTR id=nullptr;if(SUCCEEDED(d->GetId(&id))&&id){*dev=id;CoTaskMemFree(id);}}}}}
     return found;}
 // After a crash: the mark says PUBG may still be muted by BlueAsh.
-void unduck(){muteGame(false);duckOrig=-1;saveString(configPath,L"SoundBoostVolume",L"");}
-void restoreMark(){if(regString(configPath,L"SoundBoostMuted")!=L"1")return;unduck();saveString(configPath,L"SoundBoostMuted",L"0");}
+// PUBG closed: no session to give the volume back to, so the saved original and the mark stay until PUBG plays again.
+int unduck(){int f=muteGame(false);duckOrig=-1;if(f>0)saveString(configPath,L"SoundBoostVolume",L"");return f;}
+void restoreMark(){if(regString(configPath,L"SoundBoostMuted")!=L"1")return;if(unduck()>0||regString(configPath,L"SoundBoostVolume").empty())saveString(configPath,L"SoundBoostMuted",L"0");}
 
 // ---- process loopback activation (as the old plane-sound alert did it) ---------------------------------------------
 struct LoopParams {int type=1;DWORD pid=0;int mode=0;}; // PROCESS_LOOPBACK, include the process tree
@@ -268,7 +272,9 @@ void (*changed)()=nullptr; // the open page refreshes its status line
 void poll(){static bool first=true;if(first){first=false;restoreMark();} /* a crash left PUBG muted: give its sound back first */
     rec::poll(testPid()?testPid():pubggame::gamePid());
     int before=state;
-    if(!on()){if(running||worker.joinable())stop();state=Off;toastFor=0;failures=0;}
+    if(!on()){if(running||worker.joinable())stop();state=Off;toastFor=0;failures=0;
+        // Boost off and a ducked volume still owed (crash, or PUBG closed first): give it back once PUBG plays (every 3 s).
+        static ULONGLONG owed=0;ULONGLONG t=GetTickCount64();if(t>=owed){owed=t+3000;if(!regString(configPath,L"SoundBoostVolume").empty()&&pubggame::gamePid()&&unduck()>0)saveString(configPath,L"SoundBoostMuted",L"0");}}
     else{DWORD pid=testPid()?testPid():pubggame::gamePid();
         if(!pid){if(running||worker.joinable())stop();state=Waiting;failures=0;toastFor=0;}
         if(pid&&pid!=lastPid){lastPid=pid;failures=0;muteSilenced=false;failedAt=0;if(state==Failed)state=Waiting;} // a new PUBG run starts clean

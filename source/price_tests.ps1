@@ -72,6 +72,13 @@ for($y=270;$y -lt 310;$y++){for($x=560;$x -lt 1440;$x++){if($x -lt 600){Px $x $y
 foreach($g0 in 640,700,760,830,900,980,1050,1120,1200,1290){for($y=278;$y -lt 296;$y++){for($x=$g0;$x -lt $g0+14;$x++){Px $x $y 230 230 230}}}
 $tb=@([ModeSwitchPrice.Core]::TitleBars($px,$fw,$fh))
 Assert ($tb.Count -eq 1 -and $tb[0].X -le 605 -and $tb[0].W -ge 790) ('Title bar across glyphs: '+(($tb|ForEach-Object {''+$_.X+','+$_.W}) -join ' '))
+# 1.3.5: glyphs as tall as the close button (a vertical stroke covers every button row) must not end the bar; the window's
+# black edge line still does, even with a bar-coloured panel left of it.
+$px=New-Object byte[] ($fw*$fh*4)
+for($y=270;$y -lt 310;$y++){for($x=400;$x -lt 1440;$x++){if($x -lt 556){Px $x $y 28 28 28}elseif($x -lt 559){Px $x $y 0 0 0}elseif($x -lt 1405){Px $x $y 30 30 30}elseif($x -lt 1425){if($y -ge 280 -and $y -lt 296){Px $x $y 200 20 20}else{Px $x $y 30 30 30}}else{Px $x $y 90 90 90}}}
+foreach($g0 in 640,760,900,1050,1200,1380){for($y=276;$y -lt 300;$y++){for($x=$g0;$x -lt $g0+3;$x++){Px $x $y 220 220 220}}}
+$tb=@([ModeSwitchPrice.Core]::TitleBars($px,$fw,$fh))
+Assert ($tb.Count -eq 1 -and $tb[0].X -ge 556 -and $tb[0].X -le 565 -and $tb[0].W -ge 820) ('Tall glyphs, black edge: '+(($tb|ForEach-Object {''+$_.X+','+$_.W}) -join ' '))
 if(Test-Path '/tmp/eft-screen.bgra'){
  $bars=[ModeSwitchPrice.Core]::TitleBars([IO.File]::ReadAllBytes('/tmp/eft-screen.bgra'),2048,1151)
  $bars | Format-Table

@@ -14,6 +14,11 @@ int tarkovAdmin(){
     HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);if(!p)return v=GetLastError()==ERROR_ACCESS_DENIED?1:-1;
     v=processElevated(p)?1:0;CloseHandle(p);return v;
 }
+int launcherAdmin(){ // -1 not running, 0 normal, 1 administrator
+    static DWORD pid=0;static int v=-1;tarkovProcess();if(!bsgLauncherPid){pid=0;return v=-1;}if(pid==bsgLauncherPid)return v;pid=bsgLauncherPid;
+    HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);if(!p)return v=GetLastError()==ERROR_ACCESS_DENIED?1:-1;
+    v=processElevated(p)?1:0;CloseHandle(p);return v;
+}
 bool adminMismatch(){return !selfElevated()&&tarkovAdmin()==1;}
 // Switching follows the game: when Tarkov runs as administrator, BlueAsh asks to restart as administrator, every time
 // through the Windows prompt (the user approves each one). The new copy is started with --takeover: it asks the running
@@ -50,7 +55,8 @@ bool updateChecking(){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(null
         FILETIME now;GetSystemTimeAsFileTime(&now);ULONGLONG t=((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime,n=((ULONGLONG)now.dwHighDateTime<<32)|now.dwLowDateTime;
         if(n>t&&n-t<60ULL*10000000&&fileTail(p,512).find(L"state=working")!=std::wstring::npos)return true;}return false;}
 void pollAdmin(){
-    static DWORD tried=0;if(!adminMismatch()||tried==tarkovPid)return;if(updateChecking())return; /* asked again once the updater is done */tried=tarkovPid;reportProblem(L"tarkov-admin");
+    // An elevated BSG launcher means the game it starts will be elevated too: switch now, before the game starts.
+    static DWORD tried=0;bool ahead=!selfElevated()&&!tarkovPid&&launcherAdmin()==1;DWORD key=ahead?bsgLauncherPid:tarkovPid;if((!adminMismatch()&&!ahead)||tried==key)return;if(updateChecking())return; /* asked again once the updater is done */tried=key;reportProblem(L"tarkov-admin");
     if(elevateWithPrompt(true))return;
     balloonAdminAt=GetTickCount64();reportProblem(L"admin-cancel");
     balloon::show(i18n::text(L"관리자 권한 전환이 취소됐습니다"),i18n::text(L"타르코프가 관리자 권한으로 실행 중이라 지도와 시세가 동작하지 않습니다. 이 알림을 누르면 다시 시도합니다."),L"");
@@ -79,7 +85,15 @@ std::wstring diagnosticsText(){
     int a=tarkovAdmin();add(L"Tarkov",a<0?L"not running":a?L"running AS ADMINISTRATOR":L"running");
     if(tarkovPid){HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,tarkovPid);wchar_t path[1024]={};DWORD n=1024;if(p){if(!QueryFullProcessImageNameW(p,0,path,&n))path[0]=0;CloseHandle(p);}add(L"Tarkov path",path[0]?path:L"(hidden)");}
     add(L"Game logs",raidWatch.folder.empty()?L"(not found)":raidWatch.folder+(GetFileAttributesW(raidWatch.folder.c_str())==INVALID_FILE_ATTRIBUTES?L" (missing)":L""));
-    add(L"Graphics.ini",tarkovSetting(L"Graphics.ini",L"\"FullScreenMode\""));add(L"Control.ini map key",tarkovSetting(L"Control.ini",L"\"ToggleMap\""));
+    add(L"Graphics.ini",tarkovSetting(L"Graphics.ini",L"\"FullScreenMode\""));
+    // Tarkov has no map key of its own: "my position" needs BlueAsh's map key in the game's screenshot key (MakeScreenshot).
+    {wchar_t roaming[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,roaming);
+     std::wstring t=fileTail(std::wstring(roaming)+L"\\Battlestate Games\\Escape from Tarkov\\Settings\\Control.ini",262144),keys;size_t at=t.find(L"\"MakeScreenshot\"");
+     if(at!=std::wstring::npos){size_t end=t.find(L"\"keyName\"",at+16);std::wstring part=t.substr(at,end==std::wstring::npos?std::wstring::npos:end-at);
+        for(size_t k=part.find(L"\"keyCode\"");k!=std::wstring::npos;k=part.find(L"\"keyCode\"",k+9)){size_t a=part.find(L'[',k),b=part.find(L']',k);if(a==std::wstring::npos||b==std::wstring::npos||b<a)break;
+            std::wstring v=part.substr(a+1,b-a-1);v.erase(std::remove_if(v.begin(),v.end(),[](wchar_t c){return c==L'"'||c==L' '||c==L'\r'||c==L'\n';}),v.end());keys+=(keys.empty()?L"":L" / ")+(v.empty()?L"-":v);}}
+     add(L"Game screenshot keys",at==std::wstring::npos?(t==L"(none)"?L"(no Control.ini)":L"(not found)"):keys);
+     add(L"BlueAsh map key (wanted in screenshot keys)",regString(configPath,L"MapScreenshotKey").empty()?L"(off)":regString(configPath,L"MapScreenshotKey"));}
     bool helper=companionProcess&&WaitForSingleObject(companionProcess,0)==WAIT_TIMEOUT;
     add(L"Map switch",regString(configPath,L"MapEnabled")==L"0"?L"off":L"on");add(L"Map helper",helper?L"running":L"stopped");
     add(L"Price switch",priceWatch.autoMode?L"on":L"off");add(L"Price worker",std::wstring(priceWatch.running()?L"running":L"stopped")+L" · "+priceWatch.message);

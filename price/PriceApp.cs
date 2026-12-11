@@ -65,6 +65,15 @@ namespace ModeSwitchPrice {
    gameIni=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Game.ini");
   }
   void Status(string s){File.WriteAllText(statusPath,s,new UTF8Encoding(true));}
+  // price-health.txt: one word for BlueAsh's start-up check (game_check.h), not shown as it is: starting, ok, ocr-wait (no reader
+  // yet: the model is downloading), ocr-failed (model download failed and no Windows OCR for the game language), data (no price
+  // table: download failed, no cache), error (the worker stopped).
+  string lastHealth;bool gameOcr;
+  void Health(string s){if(s==lastHealth)return;lastHealth=s;try{File.WriteAllText(Path.Combine(store,"price-health.txt"),s);}catch{}}
+  void CheckHealth(){
+   if(paddle==null&&!gameOcr){Health(paddleOff||string.IsNullOrEmpty(paddleModel)||OcrModels.Status!=null&&OcrModels.Status.StartsWith("failed")?"ocr-failed":"ocr-wait");return;}
+   if(!catalogs.Values.Any(c=>c.Ready)){Health(catalogs.Values.Any(c=>!string.IsNullOrEmpty(c.Error))?"data":"starting");return;}
+   Health("ok");}
   void Pump(){Application.DoEvents();if(parent.HasExited)throw new Exception(P("BlueAsh 종료"));}
   string Ocr(byte[] bytes,OcrEngine engine){if(engine==null)return "";return WinOcr.ReadPumping(engine,bytes,Pump,25).Text;}
   // Titles are read first by BlueAsh's own PaddleOCR model for this language (downloaded once in the background from
@@ -123,7 +132,7 @@ namespace ModeSwitchPrice {
    // Small line over the price, for rounds: can a trader sell them (or which quest opens the offer — gone once that quest is done).
    // Other items get the loot grade instead, in the picture's top-left under the category line (big letter, then what to do).
    string top=null;Color topColor=Color.White;bool isKey=MyKeys.IsKey(item);
-   if(item.Ammo){var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
+   if(item.Ammo&&item.Pen<=0&&item.Damage<=0){var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
     if(o==null){top=P("상인 판매 없음 · 귀한 탄");topColor=Color.FromArgb(196,140,255);}
     else if(o.Open){top=P("상인 구매 가능 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(128,214,140);}
     else{var quest=tq.Name(o.Quest);top=quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 필요 · {0} Lv.{1}",who,o.Level);topColor=Color.FromArgb(236,168,84);}}
@@ -133,6 +142,13 @@ namespace ModeSwitchPrice {
    bool used=q.Length>0||hz.Length>0||recipes[mode].For(ids).Count>0;string verdict=item.Ammo?"":Loot.Verdict(item,isKey,used);
    int gx0=(int)(hit.Left+th*0.4),gb0=(int)(hit.Top+th*(isKey?3.6:2.95));var purple=Color.FromArgb(196,140,255);
    if(item.Id=="59faff1d86f7746c51718c9c")ShowGrade(slot,"S",Color.FromArgb(196,140,255),P("꼭 챙기기"),ps>0?P("칸당 {0}루블",N0(ps)):"",gx0,gb0,th); /* Physical Bitcoin: always S (flea-banned in PvE, its trader price undersells it) */
+   else if((item.Box||item.Ammo)&&(item.Pen>0||item.Damage>0)){ /* rounds and ammo packs: their own tier (trader first, then penetration / hard-hitting), see Loot.AmmoTier */
+    var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);char g=Loot.AmmoTier(item,o);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
+    string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("상인에게 쉽게 구함");
+    var gc=g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);
+    string power=Loot.HeavyHitter(item)?P("고데미지 {0}",item.Damage):P("{0}관통",item.Pen/10)+" ("+P("관통력 {0}",item.Pen)+")";
+    string quest=o==null||o.Open?"":tq.Name(o.Quest);string from=o==null?P("상인 판매 없음"):o.Open?P("{0} Lv.{1}",who,o.Level):quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 · {0} Lv.{1}",who,o.Level);
+    ShowGrade(slot,g.ToString(),gc,word,power+" · "+from,gx0,gb0,th);}
    else if(item.Banned&&item.Category==SpecialEquip)ShowGrade(slot,"!",purple,P("특수 아이템"),P("특수한 효과의 아이템"),gx0,gb0,th); /* Mark of The Unheard, jammers, radio transmitter... */
    else if(verdict=="grenade")ShowGrade(slot,"!",purple,P("비상용 물건"),P("수류탄 · 버리지 말고 챙기기"),gx0,gb0,th);
    else if(verdict=="gear")ShowGrade(slot,"!",purple,P("귀중한 장비"),P("플리마켓 판매 불가 · 버리지 말고 챙기기"),gx0,gb0,th);
@@ -145,7 +161,12 @@ namespace ModeSwitchPrice {
     ShowGrade(slot,g.ToString(),gc,word,item.Banned?P("상인가 칸당 {0}루블",N0(ps)):P("칸당 {0}루블",N0(ps)),gx,gb,th);}
    else slot.Grade.Hide();
    int right=(int)(hit.Right-th*0.45),bottom=(int)(hit.Bottom-th*0.3);
-   if(top!=null)slot.Price.ShowStack(new[]{top,line},new[]{topColor,color},new[]{(int)(th*0.42),(int)(th*0.55)},right,bottom);else slot.Price.ShowAt(line,color,right,bottom,(int)(th*0.55));
+   // The quest lines (left), hideout lines (middle) and price (right) share the bottom of the picture. On a narrow window they used
+   // to run into each other: the price shrinks when it meets the others, the hideout lines move into the free gap and shrink when
+   // they meet the quest lines (down to 70 %); a wide window keeps the full sizes.
+   string[] ql=history.Ready?q:new string[0],hl=history.Ready&&hz!=null?hz.Select(h=>h.Text).ToArray():new string[0];
+   int left=(int)(hit.Left+th*1.35);double pk,hs;int hx;PriceTag.FitBottom(top,line,ql,hl,th,left,right,(hit.Left+hit.Right)/2,out pk,out hs,out hx);
+   if(top!=null)slot.Price.ShowStack(new[]{top,line},new[]{topColor,color},new[]{(int)(th*0.42*pk),(int)(th*0.55*pk)},right,bottom);else slot.Price.ShowAt(line,color,right,bottom,(int)(th*0.55*pk));
    // Keys and keycards: a button at the picture's top-left puts the key on the map (or takes it off): the green
    // "✓ 지도에 등록됨" shows at a glance that this key is already on the map.
    if(isKey)slot.Key.ShowFor(keysPath,mode,item.Id,item.Name,(int)(hit.Left+th*0.4),(int)(hit.Top+th*1.35),(int)(th*0.42));else slot.Key.Hide();
@@ -157,9 +178,9 @@ namespace ModeSwitchPrice {
    // Optional quest/hideout tags follow only after the background history snapshot is ready.
    if(history.Ready){
     // Quest use (left, orange): which quests need this item or key; nothing when none.
-    if(q.Length>0)slot.Quest.ShowLines(q,Color.FromArgb(236,168,84),(int)(hit.Left+th*1.35),(int)(hit.Bottom-th*0.3),(int)(th*0.45));else slot.Quest.Hide();
+    if(q.Length>0)slot.Quest.ShowLines(q,Color.FromArgb(236,168,84),left,bottom,(int)(th*0.45));else slot.Quest.Hide();
     // Hideout upgrades (centre, light blue): "발전기 V2 (3개 필요)".
-    if(hz!=null&&hz.Length>0)slot.Hide.ShowLines(hz.Select(h=>h.Text).ToArray(),hz.Select(h=>h.Now?Color.FromArgb(130,192,236):Color.FromArgb(120,128,140)).ToArray(),(hit.Left+hit.Right)/2,(int)(hit.Bottom-th*0.3),(int)(th*0.45),true);else slot.Hide.Hide();
+    if(hz!=null&&hz.Length>0)slot.Hide.ShowLines(hz.Select(h=>h.Text).ToArray(),hz.Select(h=>h.Now?Color.FromArgb(130,192,236):Color.FromArgb(120,128,140)).ToArray(),hx,bottom,(int)(th*0.45*hs),true);else slot.Hide.Hide();
    }else{slot.Quest.Hide();slot.Hide.Hide();}
    Status(modeLabel+" · "+catalogs[mode].DisplayName(item)+" · "+line+" · tarkov.dev "+item.Updated);
   }
@@ -209,7 +230,7 @@ namespace ModeSwitchPrice {
     else if(profit>0){verdict=craft?P("만들면 {0}루블 이득",N0(profit)):P("교환하면 {0}루블 이득",N0(profit));vc=Color.FromArgb(128,214,140);}
     else{verdict=P("재료가 {0}루블 더 비쌈 · 재료를 파세요",N0(-profit));vc=Color.FromArgb(236,140,96);}
     string sum=rare?(cost>0?P("재료 합계 {0}루블",N0(cost)):null):known?P("재료 합계 {0} → 결과물 {1}루블",N0(cost),N0(gain)):null;if(sum!=null&&banned&&!rare)sum+=" · "+P("플리마켓 금지 물건은 상인 매입가로 계산");
-    rows.Add(new KeyValuePair<double,RecipeButton.Row>(only?double.MaxValue:rare?double.MaxValue/2:known?profit:double.MinValue,new RecipeButton.Row{Only=only,Name=name,Detail=detail,Verdict=verdict,VerdictColor=vc,Sum=sum,InIds=ins.Take(4).ToArray(),InCounts=cnt.Take(4).ToArray(),MoreInputs=Math.Max(0,ins.Count-4),OutId=r.Output.Id,OutCount=r.Output.Count}));}
+    rows.Add(new KeyValuePair<double,RecipeButton.Row>(only?double.MaxValue:rare?double.MaxValue/2:known?profit:double.MinValue,new RecipeButton.Row{Only=only,Name=name,Detail=detail,Verdict=verdict,VerdictColor=vc,Sum=sum,InIds=ins.Take(8).ToArray(),InCounts=cnt.Take(8).ToArray(),MoreInputs=Math.Max(0,ins.Count-8),OutId=r.Output.Id,OutCount=r.Output.Count}));}
    if(rows.Count==0)return null;
    // Every recipe; only when the card would not fit the screen's height are the last ones folded into "외 N개".
    var sorted=rows.OrderByDescending(x=>x.Key).Select(x=>x.Value).ToArray();int maxH=(int)(System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height*0.94);
@@ -338,10 +359,10 @@ namespace ModeSwitchPrice {
   public int Run(){
    try{
     Language.Reload();
-    Status(P("켜는 중 · 글자 인식(OCR)을 준비하고 있습니다."));
+    Health("starting");Status(P("켜는 중 · 글자 인식(OCR)을 준비하고 있습니다."));
     // Titles are read in the game's own text language (Game.ini "Language"), matched against names in that language.
     gameLang=GameLanguage.Api(gameIni);
-    main=WinOcr.Engine(GameLanguage.OcrTag(gameLang));eng=WinOcr.Engine("en");
+    main=WinOcr.Engine(GameLanguage.OcrTag(gameLang));eng=WinOcr.Engine("en");gameOcr=main!=null;
     paddleModel=OcrModels.ModelFor(gameLang);
     OcrModels.Ready(store,paddleModel);
     // Only a language with no BlueAsh model and no Windows OCR is offered for install (ocr-missing.txt -> BlueAsh's one-click
@@ -368,7 +389,8 @@ namespace ModeSwitchPrice {
     for(int i=0;i<3;i++){var p=new PriceTag();var qt=new PriceTag();var ht=new PriceTag();var gt=new PriceTag();p.Linked.Add(qt);p.Linked.Add(ht);p.Linked.Add(gt);slots.Add(new Slot{Price=p,Quest=qt,Hide=ht,Grade=gt,Key=new KeyButton(),Recipe=new RecipeButton()});}
     Loop();
     return 0;
-   }catch(Exception ex){if(!parent.HasExited){LogMiss("error",new[]{ex.Message});Status(P("시세 인식 오류: {0}",Language.Error(ex)));}return parent.HasExited?0:1;}
+   }catch(Exception ex){if(!parent.HasExited){try{Console.Error.WriteLine(ex);Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);Console.Error.Flush();}catch{} /* into price-error.log (last line = what the report quotes): the price-crash report said only "exit 1" */
+     LogMiss("error",new[]{ex.Message});Status(P("시세 인식 오류: {0}",Language.Error(ex)));Health("error");}return parent.HasExited?0:1;}
    finally{foreach(var s in slots)foreach(var t in new Form[]{s.Price,s.Quest,s.Hide,s.Grade,s.Key,s.Recipe})if(t!=null)t.Dispose();}
   }
   void Loop(){
@@ -379,7 +401,7 @@ namespace ModeSwitchPrice {
    Status(P("켜짐 · 아이템을 우클릭 → 조사하면 시세를 띄웁니다."));
    while(true){
     // This loop wakes about 4x/s; the 20 ms mouse sampling happens inside ClickTrigger.Wait.
-    Pump();long now=clock.ElapsedMilliseconds;if(paddle==null)Paddle();
+    Pump();long now=clock.ElapsedMilliseconds;if(paddle==null)Paddle();CheckHealth();
     var historyChanged=new HashSet<string>();foreach(var p in histories)if(p.Value.Poll())historyChanged.Add(p.Key);
     if(now>=nextGame){nextGame=now+250;var was=game;game=Desktop.Game();
      if(game==IntPtr.Zero){var hits=ShownHits();if(hits.Count>0){lost=hits;lostUntil=now+600000;}foreach(var s in slots)if(s.Shown!=null)HideSlot(s);jobs.Clear();trigger.Reset();}

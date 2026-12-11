@@ -107,7 +107,12 @@ try {
  Report 'working' (U 'BlueAsh를 다시 시작하는 중…') 1 (U '잠시 뒤 새 버전으로 다시 켜집니다')
  if(![ModeSwitchUpdateNative]::PostMessage([IntPtr]$Window,32945,[IntPtr]::Zero,[IntPtr]::Zero)){throw (U '프로그램 종료 요청 실패')}
  $parent=Get-Process -Id $ParentId -ErrorAction SilentlyContinue
- if($parent -and !$parent.WaitForExit(20000)){throw (U 'BlueAsh가 닫히지 않아 업데이트를 멈췄습니다. 화면 오류 문구를 확인하세요.')}
+ # Window already gone but the process still finishing (a Windows setting being restored can take a while): wait longer,
+ # then end that leftover process. A window still open means BlueAsh refused: stop as before.
+ if($parent -and !$parent.WaitForExit(20000)){
+  if([ModeSwitchUpdateNative]::FindWindow('ModeSwitch',[NullString]::Value) -ne [IntPtr]::Zero -or !$parent.WaitForExit(20000)){
+   if([ModeSwitchUpdateNative]::FindWindow('ModeSwitch',[NullString]::Value) -eq [IntPtr]::Zero){try{$parent.Kill();[void]$parent.WaitForExit(5000)}catch{}}
+   if(!$parent.HasExited){throw (U 'BlueAsh가 닫히지 않아 업데이트를 멈췄습니다. 화면 오류 문구를 확인하세요.')}}}
  $closed=$true
  $backup=Join-Path $store ('update-backups\'+[DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
  # The BlueAsh window must belong to the exe just installed (not, say, a copy run from elsewhere).

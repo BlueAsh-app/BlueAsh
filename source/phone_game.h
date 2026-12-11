@@ -86,9 +86,9 @@ struct Watch {
 phonegame::Watch phoneGame;
 // Owner's stats: which game BlueAsh is used with, and for how long. Every 30 s (off the UI thread) looks at running games;
 // each of tarkov / pubg / other (a game from the PC's game list) is sent once per UTC day as a fixed name, and the day's
-// minutes (BlueAsh running, each game running while it runs) every 15 min; only with usage stats on. With them off: a bare
+// minutes (BlueAsh running, each game running while it runs) every hour; only with usage stats on. With them off: a bare
 // "off" once a day, no install id (the owner sees how many turned stats off). Never from a test or AI-started copy.
-void reportFeatures(bool tk,bool pg);
+void reportFeatures(bool tk,bool pg);void lastFeature(const wchar_t* f);
 namespace usagetime {
 inline std::wstring today(){SYSTEMTIME st;GetSystemTime(&st);wchar_t b[16];swprintf(b,16,L"%04d-%02d-%02d",st.wYear,st.wMonth,st.wDay);return b;}
 inline bool send(const std::wstring& id,const std::wstring& day,const unsigned s[4]){wchar_t q[160];swprintf(q,160,L"&day=%ls&app=%u&tarkov=%u&pubg=%u&other=%u",day.c_str(),s[0]/60,s[1]/60,s[2]/60,s[3]/60);return relayRequest(L"GET",L"/usage/time?id="+id+q)==200;}
@@ -105,8 +105,8 @@ void reportGames(){static ULONGLONG at=0,last=0,flushAt=0;static int day=0;stati
     if(!usageStats()){last=0;if(offDay!=d){offDay=d;std::thread([]{if(relayRequest(L"GET",L"/usage/off")!=200)offDay=0;}).detach();}return;}
     auto id=installId();if(id.empty())return;if(!gameswitch::scanned&&!gameswitch::scanning)gameswitch::scan(nullptr);
     unsigned add=last?(unsigned)std::min<ULONGLONG>((now-last+500)/1000,90):0;last=now; /* a sleep or a stall counts at most 90 s */
-    bool flush=now>=flushAt;if(flush)flushAt=now+15*60000;if(d!=day){day=d;sent=0;}busy=true;
-    std::thread([id,add,flush]{unsigned long long tk,pg;phonegame::running(tk,pg);reportFeatures(tk!=0,pg!=0);bool other=gameswitch::scanned&&!phonegame::otherGame().name.empty();
+    bool flush=now>=flushAt;if(flush)flushAt=now+60*60000; /* hourly (was 15 min): worker requests on the free plan */if(d!=day){day=d;sent=0;}busy=true;
+    std::thread([id,add,flush]{unsigned long long tk,pg;phonegame::running(tk,pg);reportFeatures(tk!=0,pg!=0);if(tk)lastFeature(L"tarkov");else if(pg)lastFeature(L"pubg");bool other=gameswitch::scanned&&!phonegame::otherGame().name.empty();
         unsigned have=(tk?1u:0u)|(pg?2u:0u)|(other?4u:0u),fresh=have&~sent.fetch_or(have);
         for(int i=0;i<3;i++)if(fresh&(1u<<i)&&relayRequest(L"GET",std::wstring(L"/usage/game?id=")+id+L"&g="+(i==0?L"tarkov":i==1?L"pubg":L"other"))!=200)sent.fetch_and(~(1u<<i)); /* offline: try again in 30 s */
         usagetime::tick(id,add,tk!=0,pg!=0,other,flush);busy=false;}).detach();}
@@ -115,6 +115,10 @@ void usageFeature(const wchar_t* f){static std::mutex m;static std::set<std::wst
     {SYSTEMTIME st;GetSystemTime(&st);int d=st.wYear*10000+st.wMonth*100+st.wDay;std::lock_guard<std::mutex> l(m);if(d!=day){day=d;done.clear();}if(!done.insert(name).second)return;}
     std::thread([id,name]{if(relayRequest(L"GET",L"/usage/game?id="+id+L"&g="+name)!=200){std::lock_guard<std::mutex> l(m);done.erase(name);} /* offline: the next call tries again */}).detach();}
 void phoneLinked(){usageFeature(L"phone");}
+// The last thing used (a page opened or a game played), kept on this PC only; the uninstaller sends it once with
+// --report-uninstall, so the owner can see what people used last before removing BlueAsh. Written only when it changes.
+void lastFeature(const wchar_t* f){static std::mutex m;static std::wstring saved;{std::lock_guard<std::mutex> l(m);if(saved==f)return;saved=f;}
+    SYSTEMTIME st;GetSystemTime(&st);wchar_t d[16];swprintf(d,16,L"%04d-%02d-%02d",st.wYear,st.wMonth,st.wDay);saveString(configPath,L"LastFeature",std::wstring(f)+L"|"+d);}
 // Features switched on while their game runs, DLSS 5 set up for a game, optimization mode: checked with the game report.
 void reportFeatures(bool tk,bool pg){auto on=[](const wchar_t* k,bool def){auto v=regString(configPath,k);return def?v!=L"0":v==L"1";};
     if(tk){if(on(L"MapEnabled",true))usageFeature(L"tarkovmap");if(on(L"PriceAuto",true))usageFeature(L"price");if(on(L"RaidEnabled",false))usageFeature(L"raidalert");}

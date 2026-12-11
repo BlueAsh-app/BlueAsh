@@ -54,7 +54,8 @@ struct TarkovKeys{
     void poll(){
         ULONGLONG now=GetTickCount64();if(now<next)return;next=now+5000;
         std::string moves=narrow(regString(configPath,L"TarkovKeyMoves")),want=narrow(regString(configPath,L"MapScreenshotKey")),added=narrow(regString(configPath,L"MapScreenshotSet")),was=added;
-        if(moves.empty()&&(want==added||regString(configPath,L"GameConfigConsent")==L"0"))return;
+        /* want==added is checked against the file too: the game rewrites Control.ini (key reset, settings change) and the map key was never put back */
+        if(moves.empty()&&((want.empty()&&added.empty())||regString(configPath,L"GameConfigConsent")==L"0"))return;
         if(tarkovProcess())return;
         auto file=path();std::string text;if(!TarkovScreen::read(file,text))return;std::string before=text;
         std::string pending=gamekeys::apply(text,moves,want,added);

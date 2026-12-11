@@ -57,12 +57,14 @@ namespace ModeSwitchPrice {
      // The title text can cross this row: step over short breaks (glyphs, up to 22 sampled px) and stop at a
      // long one (the window edge). Stopping at the first glyph used to keep only the last word ("Commando").
      // The window's edge is a column unlike the bar over the bar's whole height (its border and the black line inside it);
-     // glyphs cover only part of it. Without this stop the walk ran on into a dark inventory panel left of the window, whose
+     // glyphs cover only part of it. Since 1.3.5 the title glyphs are as tall as the close button, so a glyph's vertical stroke
+     // (the ㅣ of 기) covered every row too and cut the title there: an edge is a column with nothing brighter than the bar
+     // (the window's black line); a glyph is brighter. Without this stop the walk ran on into a dark inventory panel left of the window, whose
      // colour is within the bar's tolerance (4K frames sampled at 2048 make the edge only ~3 px wide).
      int rh=0;while(rh<40&&y+rh<h&&Red(b,((y+rh)*w+start+1)*4))rh++; /* left side of the button: its middle has the white X */
      int left=start-5,gap=0;
      for(int xx=start-5;xx>0;xx--){if(Similar(b,(y*w+xx)*4,anchor)){left=xx;gap=0;continue;}
-      bool edge=rh>=4;for(int yy=y+1;edge&&yy<y+rh-1;yy++)if(Similar(b,(yy*w+xx)*4,anchor))edge=false;if(edge)break;
+      bool edge=rh>=4;for(int yy=y+1;edge&&yy<y+rh-1;yy++){int q=(yy*w+xx)*4;if(Similar(b,q,anchor)||b[q]+b[q+1]+b[q+2]>b[anchor]+b[anchor+1]+b[anchor+2]+30)edge=false;}if(edge)break;
       if(++gap>22)break;}
      left--;
      int width=start-left-8;if(width<180||width>w*0.85)continue;
@@ -107,6 +109,12 @@ namespace ModeSwitchPrice {
   public static double PerSlot(Item i,double discount=0){if(i==null||i.Ammo||Grenade(i)||i.Stack>1||i.Slots<=0)return 0;return Sell(i,discount)/i.Slots;}
   // S ≥ 60k, A ≥ 30k, B ≥ 15k, C ≥ 7k roubles per slot, else D (PvE prices, 2026-12: median ~10k).
   public static char Grade(double perSlot){return perSlot>=60000?'S':perSlot>=30000?'A':perSlot>=15000?'B':perSlot>=7000?'C':'D';}
+  // Ammo packs get their own tier, not money per slot (that made every pack look like junk). First whether a trader sells the
+  // round, then how good it is: class = penetration / 10 (armour classes), 6+ S, 5 A, 4 B, and a low-penetration round that hits
+  // very hard (all pellets 150+, e.g. RIP, leg meta) A; class 3 or less C. A trader offer behind a quest or loyalty 3+ drops it one
+  // tier, an open one at loyalty 1-2 two tiers (D at the bottom).
+  public static bool HeavyHitter(Item i){return i!=null&&i.Pen<30&&i.Damage>=150;}
+  public static char AmmoTier(Item i,Offer o){int c=i.Pen/10,b=c>=6?0:c==5?1:HeavyHitter(i)?1:c==4?2:3;int drop=o==null?0:o.Open&&o.Level<=2?2:1;return "SABCD"[Math.Min(4,b+drop)];}
   // Trader offers of a round: the open one with the lowest loyalty level, else the quest-locked one; done = completed quests.
   public sealed class Offer{public string Trader,Quest;public int Level;public bool Open;}
   public static Offer BestOffer(string buy,ICollection<string> done){

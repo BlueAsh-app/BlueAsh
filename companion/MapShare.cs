@@ -38,11 +38,16 @@ namespace ModePulse {
   readonly System.Windows.Forms.Timer idle=new System.Windows.Forms.Timer{Interval=60000};
   static readonly JavaScriptSerializer Js=new JavaScriptSerializer{MaxJsonLength=64<<20};
   static readonly HttpClient Http=new HttpClient{Timeout=TimeSpan.FromSeconds(15)};
-  readonly string file;
+  readonly string file,soloFile;
   // BLUEASH_SHARE_FILE / BLUEASH_SHARE_SERVER: only for source/mapshare-try.ps1 (two windows on a local relay, no game, nothing deployed).
   public MapShareClient():this(Env("BLUEASH_SHARE_FILE",Path.Combine(DataDir.Folder,"map-share.json"))){var s=Env("BLUEASH_SHARE_SERVER","");if(s.Length>0)Server=s.TrimEnd('/');}
   static string Env(string name,string or){var v=Environment.GetEnvironmentVariable(name);return string.IsNullOrEmpty(v)?or:v;}
-  public MapShareClient(string path){file=path;idle.Tick+=delegate{idle.Stop();if(!visible)Disconnect();};Load();}
+  public MapShareClient(string path){file=path;soloFile=Path.Combine(Path.GetDirectoryName(path),Path.GetFileNameWithoutExtension(path)+"-solo.json");idle.Tick+=delegate{idle.Stop();if(!visible)Disconnect();};Load();if(!InRoom)LoadSolo();}
+  // Lines drawn alone (no room) stay on this PC until the player erases them (user request 2026-12-11: notes for raids were lost
+  // when the game or BlueAsh closed). A room's lines live on the relay; these come back after leaving it.
+  void LoadSolo(){try{if(!File.Exists(soloFile))return;foreach(var o in Js.Deserialize<ArrayList>(File.ReadAllText(soloFile,Encoding.UTF8))){var st=ReadStroke(o);if(st==null)continue;st.By=Member;if(!Strokes.Any(x=>x.Id==st.Id))Strokes.Add(st);}}catch{}}
+  void SaveSolo(){if(InRoom)return;try{var list=Strokes.Where(x=>x.By==Member).Select(x=>new Dictionary<string,object>{{"id",x.Id},{"map",x.Map},{"k",x.Kind},{"c",x.Color},{"w",x.Width},{"p",x.P}}).ToList();
+    Directory.CreateDirectory(Path.GetDirectoryName(soloFile));var tmp=soloFile+".tmp";File.WriteAllText(tmp,Js.Serialize(list),new UTF8Encoding(false));if(File.Exists(soloFile))File.Replace(tmp,soloFile,null);else File.Move(tmp,soloFile);}catch{}}
   public bool InRoom{get{return Room.Length>0;}}public bool Online{get{var s=ws;return s!=null&&s.State==WebSocketState.Open;}}
   // Members whose drawings this PC does not show (the eye in the team list). Local only: nothing is sent, others still see them.
   public readonly HashSet<string> Muted=new HashSet<string>();
@@ -78,7 +83,7 @@ namespace ModePulse {
    ReadMembers(L(d,"members"));Save();if(visible)Open(map);}
   // Leaving tells the room (only while connected: the map is open whenever this is pressed); the drawings stay for the others.
   public Task Leave(){return Run(async()=>{if(Online)try{await SendNow("{\"t\":\"leave\"}");}catch{}Forget("");});}
-  void Forget(string why){Disconnect();Room=Member=Secret=Code="";Muted.Clear();Members.Clear();Strokes.Clear();outq.Clear();unsent.Clear();Error=why;Save();Fire();}
+  void Forget(string why){Disconnect();Room=Member=Secret=Code="";Muted.Clear();Members.Clear();Strokes.Clear();outq.Clear();unsent.Clear();Error=why;Save();LoadSolo();Fire();}
   // ---- connection: open while the map window is shown, and a minute after ----
   public void Open(string mapId){visible=true;idle.Stop();SetMap(mapId);if(!InRoom||Server.Length==0)return;wanted=true;if(running!=gen)Loop();}
   public void Hidden(){visible=false;idle.Stop();idle.Start();}
@@ -160,11 +165,11 @@ namespace ModePulse {
    if(p.Count==2){p.Add(Math.Min(10000,p[0]+4));p.Add(p[1]);}return p.ToArray();}
   public SketchStroke Add(string mapId,string kind,IList<PointF> pts){if(mapId.Length==0)return null;var p=Pack(pts);if(p.Length<4)return null;
    var s=new SketchStroke{Id=Guid.NewGuid().ToString("N").Substring(0,16),By=Member,Map=mapId,Kind=kind,Color=Color,Width=2,P=p};Strokes.Add(s);
-   Send(s.Id,Js.Serialize(new Dictionary<string,object>{{"t","add"},{"s",new Dictionary<string,object>{{"id",s.Id},{"map",mapId},{"k",kind},{"w",2},{"p",p}}}}),true);Fire();return s;}
+   Send(s.Id,Js.Serialize(new Dictionary<string,object>{{"t","add"},{"s",new Dictionary<string,object>{{"id",s.Id},{"map",mapId},{"k",kind},{"w",2},{"p",p}}}}),true);SaveSolo();Fire();return s;}
   public void Delete(IEnumerable<string> ids){var mine=new HashSet<string>(Strokes.Where(x=>x.By==Member).Select(x=>x.Id));var list=ids.Where(mine.Contains).Distinct().ToList();if(list.Count==0)return;
-   Strokes.RemoveAll(x=>list.Contains(x.Id));Send("",Js.Serialize(new Dictionary<string,object>{{"t","del"},{"ids",list}}),true);Fire();}
+   Strokes.RemoveAll(x=>list.Contains(x.Id));Send("",Js.Serialize(new Dictionary<string,object>{{"t","del"},{"ids",list}}),true);SaveSolo();Fire();}
   public void Undo(string mapId){for(int i=Strokes.Count-1;i>=0;i--)if(Strokes[i].By==Member&&Strokes[i].Map==mapId){Delete(new[]{Strokes[i].Id});return;}}
-  public void Clear(string mapId,bool all){if(mapId.Length==0)return;Strokes.RemoveAll(x=>x.Map==mapId&&(all||x.By==Member));Send("",Js.Serialize(new Dictionary<string,object>{{"t","clear"},{"map",mapId},{"all",all}}),true);Fire();}
+  public void Clear(string mapId,bool all){if(mapId.Length==0)return;Strokes.RemoveAll(x=>x.Map==mapId&&(all||x.By==Member));Send("",Js.Serialize(new Dictionary<string,object>{{"t","clear"},{"map",mapId},{"all",all}}),true);SaveSolo();Fire();}
   public bool Taken(int color){return Members.Any(m=>m.Id!=Member&&m.Color==color);}
   void SendProfile(){Send("",Js.Serialize(new Dictionary<string,object>{{"t","profile"},{"name",Name},{"color",Color}}),false);}
   public void SetColor(int c){if(c<0||c>=ShareColors.All.Length||c==Color||Taken(c))return;Color=c;foreach(var m in Members)if(m.Id==Member)m.Color=c;Save();if(Online)SendProfile();else if(InRoom)profileDirty=true;Fire();}
@@ -577,6 +582,8 @@ namespace ModePulse {
   public MapShareClient Share;public event EventHandler<KeyLocationEventArgs> ShareMapRequested;
   SketchBar sketchBar;SharePanel sharePanel;Button drawBtn,shareBtn;readonly Timer shareTick=new Timer{Interval=1000};
   public const string DrawHint="우클릭을 누른 채 끌면 그려지고, 가운데 버튼을 짧게 누르면 그 선, 꾹 누르면 내 동선이 모두 지워집니다";readonly ToolTip Tips=new ToolTip();
+  // Button.PreferredSize never drops below the current size (GrowOnly), so it grew on every refresh: measure the text.
+  static int FitWidth(Control c,float k){return Math.Max((int)(64*k),TextRenderer.MeasureText(c.Text,c.Font).Width+(int)(24*k));}
   Control[] ShareButtons(){drawBtn=Flat(I18n.Text("동선 짜기"));Tips.SetToolTip(drawBtn,I18n.Text(DrawHint));shareBtn=Flat(I18n.Text("같이 그리기"));drawBtn.Click+=delegate{SetDraw(!Canvas.DrawMode);};shareBtn.Click+=delegate{ShowSharePanel(!sharePanel.Visible);};return new Control[]{drawBtn,shareBtn};}
   void InitShare(){
    Share=new MapShareClient();Canvas.Share=Share;Canvas.ShareMapName=MapName;
@@ -593,7 +600,7 @@ namespace ModePulse {
   public void ShareMapChanged(){if(Share==null)return;Canvas.ShareMapId=MapId;Canvas.CancelInk();if(Visible)Share.Open(MapId);else Share.SetMap(MapId);ShareRefresh();}
   void ShareRefresh(){if(Share==null)return;int online=Share.Members.Count(m=>m.Online||m.Id==Share.Member);
    shareBtn.Text=Share.InRoom?I18n.Format("같이 그리기 · {0}명",online):I18n.Text("같이 그리기");Tips.SetToolTip(shareBtn,I18n.Text("초대 코드로 친구와 같은 지도에 함께 그립니다"));shareBtn.BackColor=sharePanel.Visible?Theme.Accent:Theme.Field;
-   float k=DeviceDpi/96f;shareBtn.Width=Math.Max((int)(64*k),shareBtn.PreferredSize.Width+(int)(12*k));
+   float k=DeviceDpi/96f;shareBtn.Width=FitWidth(shareBtn,k);
    sketchBar.Rebuild();if(sharePanel.Visible)sharePanel.Refresh_();PlaceShare();Canvas.Invalidate();}
   void PlaceShare(){if(sketchBar==null)return;float k=DeviceDpi/96f;Canvas.BottomReserve=sketchBar.Visible?sketchBar.Height+(int)(16*k):0;var at=Canvas.BarSpot(sketchBar.Size);if(sketchBar.Location!=at){sketchBar.Location=at;Canvas.Invalidate();}Canvas.BarRect=sketchBar.Visible?sketchBar.Bounds:Rectangle.Empty;
    sharePanel.Location=new Point(Math.Max(0,Canvas.Width-sharePanel.Width-(int)(12*k)),(int)(12*k));}
@@ -601,9 +608,9 @@ namespace ModePulse {
    Canvas.DrawMode=on;Canvas.CancelInk();sketchBar.Visible=on;PlaceShare();if(on){if(Canvas.EditMode)SetEditMode(false);sketchBar.Rebuild();PlaceShare();sketchBar.BringToFront();}
    drawBtn.BackColor=on?Theme.Accent:Theme.Field;Canvas.Cursor=Cursors.Default;Canvas.Focus();Canvas.Invalidate();}
   public void ShowSharePanel(bool on){Canvas.RosterHidden=on;if(on){CloseCard();sharePanel.Visible=true;sharePanel.BringToFront();sharePanel.Refresh_();PlaceShare();if(!Share.InRoom)sharePanel.FocusCode();}else{sharePanel.Visible=false;Canvas.Focus();}ShareRefresh();}
-  // Esc steps out of the card, then drawing; Ctrl+Z takes back my last line.
+  // Esc steps out of the card, then drawing; Ctrl+Z takes back my last line (right-drag draws without the bar open, so not only in DrawMode).
   bool ShareKey(KeyEventArgs e){if(Share==null)return false;
-   if(Canvas.DrawMode&&e.Control&&e.KeyCode==Keys.Z&&!Typing){Share.Undo(MapId);e.Handled=true;e.SuppressKeyPress=true;return true;}
+   if(e.Control&&e.KeyCode==Keys.Z&&!Typing&&Visible){Share.Undo(MapId);e.Handled=true;e.SuppressKeyPress=true;return true;}
    if(e.KeyCode!=Keys.Escape)return false;
    if(sharePanel.Visible)ShowSharePanel(false);else if(Canvas.DrawMode)SetDraw(false);else return false;
    e.Handled=true;e.SuppressKeyPress=true;return true;}

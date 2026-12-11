@@ -17,12 +17,12 @@ void stopCompanion();void openCompanion(bool silent);
 // and an auto-started one stops with the game unless the user enabled it permanently (CompanionEnabled).
 bool companionAutoStarted=false;ULONGLONG nextCompanionCheck=0,companionRetryAfter=0;
 // One process snapshot per 3 s, shared by the price worker and map helper checks (tarkovPid: that game process).
-DWORD tarkovPid=0;
+DWORD tarkovPid=0,bsgLauncherPid=0; // bsgLauncherPid: the BSG launcher, so an elevated one is seen before the game starts
 bool tarkovProcess(){
  static ULONGLONG next=0;static bool last=false;ULONGLONG now=GetTickCount64();if(now<next)return last;next=now+3000;
  HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snapshot==INVALID_HANDLE_VALUE)return last=false;
  PROCESSENTRY32W entry={};entry.dwSize=sizeof(entry);bool found=false;
- if(Process32FirstW(snapshot,&entry))do{if(gameId(entry.szExeFile)==3){found=true;tarkovPid=entry.th32ProcessID;}}while(!found&&Process32NextW(snapshot,&entry));
+ bsgLauncherPid=0;if(Process32FirstW(snapshot,&entry))do{if(gameId(entry.szExeFile)==3){found=true;tarkovPid=entry.th32ProcessID;}else if(_wcsicmp(entry.szExeFile,L"BsgLauncher.exe")==0)bsgLauncherPid=entry.th32ProcessID;}while(Process32NextW(snapshot,&entry));
  if(!found){tarkovPid=0;}CloseHandle(snapshot);return last=found;
 }
 // The helpers run without a window: what PowerShell prints when it fails goes to %LOCALAPPDATA%\BlueAsh\<name>-error.log

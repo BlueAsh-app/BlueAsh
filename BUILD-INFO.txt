@@ -1,2 +1,2 @@
-﻿BlueAsh 2.35.2 — 타르코프 지도 듀얼 모니터(별도 창)·위치 안내·에임랩 DPI 단계·대시보드 업데이트 띠 (2026-12-10)
+﻿BlueAsh 2.36.0 — 삭제 통계·AMD 그래픽 화면 조정·업데이트 안정성·배그 사운드 부스트 볼륨 복원 (2026-12-11)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

@@ -4,7 +4,7 @@
 $src=Helper-Source
 $poll=[regex]::Match($src,'(?s)void PollMapRead\(IntPtr foreground\)\{.*?\n  \}').Value;$open=[regex]::Match($src,'(?s)void RequestMapOpen\(IntPtr game\)\{.*?\n  \}').Value
 Assert ($poll -and $open) 'Map opening has a cancellable search-screen check'
-Assert ($open.Contains('if(map.Visible){map.HideMap();return;}')) 'Closing a visible map never waits for screen recognition'
+Assert ($open.Contains('if(map.Visible){if(!map.Detached)map.HideMap();return;}')) 'Closing a visible map never waits for screen recognition (a detached map stays open)'
 Assert ($open.Contains('job.Task=Task.Run(()=>WinOcr.Read(e,bytes))')) 'The screen is read on a pool thread: pending OCR never blocks the helper'
 Assert ($open.Contains('if(raidPhase=="started"&&!ClickTrigger.CursorShown()){LoadMap();map.ShowOver(game);return;}')) 'In a raid without a cursor the map opens at once'
 Assert ($poll.Contains('if(!mapsOn||foreground!=job.Game||map.Visible||DateTime.UtcNow>job.Until)job.Discard=true;')) 'Switching away, disabled maps, an open map or an expired result discard the request'

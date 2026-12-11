@@ -59,6 +59,28 @@ namespace ModeSwitchPrice {
     return bmp;
    }
   }
+  // Width in pixels Render would give the text (same runs, sizes and outline padding), without drawing it: the price, quest and
+  // hideout lines are laid out against each other before any is shown.
+  public static int Measure(string text,int textHeight){
+   if(string.IsNullOrEmpty(text))return 0;float em=Math.Max(12,textHeight);int pad=Math.Max(2,textHeight/9)+2;float x=0;
+   var runs=new System.Collections.Generic.List<string>();foreach(var ch in text){if(runs.Count==0||Hangul(runs[runs.Count-1][0])!=Hangul(ch))runs.Add(ch.ToString());else runs[runs.Count-1]+=ch;}
+   using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone())using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe))using(var latin=new FontFamily(Latin))using(var korean=new FontFamily(Korean)){
+    fmt.FormatFlags|=StringFormatFlags.MeasureTrailingSpaces;
+    foreach(var run in runs){bool k=Hangul(run[0]);using(var font=new Font(k?korean:latin,k?em*0.9f:em,k?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))x+=pg.MeasureString(run,font,PointF.Empty,fmt).Width;}}
+   return (int)Math.Ceiling(x)+2*pad;
+  }
+  // Quest lines from left, hideout lines around centre, price (optional small top line over the line) ending at right, all on one
+  // bottom: the price scale pk shrinks when the price meets the others, the hideout lines move into the free gap and their scale hs
+  // shrinks when they meet the quest lines (each down to 0.7). hx = centre of the hideout lines.
+  public static void FitBottom(string top,string line,string[] ql,string[] hl,int th,int left,int right,int centre,out double pk,out double hs,out int hx){
+   ql=ql??new string[0];hl=hl??new string[0];int gap=(int)(th*0.5),wq=0;foreach(var t in ql)wq=Math.Max(wq,Measure(t,(int)(th*0.45)));int qEnd=wq>0?left+wq+gap:left;
+   Func<double,int> wp=k=>Math.Max(top!=null?Measure(top,(int)(th*0.42*k)):0,Measure(line,(int)(th*0.55*k)));
+   Func<double,int> wh=k=>{int w=0;foreach(var t in hl)w=Math.Max(w,Measure(t,(int)(th*0.45*k)));return w;};
+   double p=1,h=1;
+   for(int guard=0;guard<14;guard++){int pStart=right-wp(p)-gap,need=hl.Length>0?wh(h):0;if(pStart-qEnd>=need)break;
+    bool priceSide=hl.Length==0||centre+need/2>pStart;if(priceSide&&p>0.71)p-=0.05;else if(hl.Length>0&&h>0.71)h-=0.05;else if(p>0.71)p-=0.05;else break;}
+   int hw=wh(h);pk=p;hs=h;hx=Math.Max(qEnd+hw/2,Math.Min(centre,right-wp(p)-gap-hw/2));
+  }
   // A tag that disappears together with this one (the quest lines follow the price).
   public readonly System.Collections.Generic.List<PriceTag> Linked=new System.Collections.Generic.List<PriceTag>();
   protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(!Visible)foreach(var t in Linked)if(t.Visible)t.Hide();}
@@ -303,7 +325,8 @@ namespace ModeSwitchPrice {
    using(var badge=BlueAshUi.UiFont.New(Language.FontName,Math.Max(10,th*0.25f),FontStyle.Bold,GraphicsUnit.Pixel))
    using(var icon=new Font("Segoe MDL2 Assets",f1*0.95f,GraphicsUnit.Pixel))using(var probe=new Bitmap(1,1))using(var pg=Graphics.FromImage(probe)){
     var gt=StringFormat.GenericTypographic;Func<string,Font,float> W=(t,f)=>string.IsNullOrEmpty(t)?0:pg.MeasureString(t,f,PointF.Empty,gt).Width;
-    int maxIn=0;foreach(var r in rows)maxIn=Math.Max(maxIn,Math.Min(4,r.Inputs==null?0:r.Inputs.Length)+(r.MoreInputs>0?1:0));
+    Func<int,int> cols=n=>n>4?(n+1)/2:n; /* 5-8 materials: two rows of up to 4 (a "+N" for the rest read like a bug) */
+    int maxIn=0;foreach(var r in rows)maxIn=Math.Max(maxIn,cols(r.Inputs==null?0:r.Inputs.Length)+(r.MoreInputs>0?1:0));
     float strip=maxIn*(s+ig)+arrow+s;float textW=th*4.5f;
     foreach(var r in rows){textW=Math.Max(textW,Math.Max(Math.Max(W(r.Name,big),(r.Only?W(r.Verdict,big)*(f2*1.05f/f1)*1.12f+f2*2f:W(r.Verdict,small)*1.08f) /* the pill: bold text plus even padding */),Math.Max(W(r.Detail,small),W(r.Sum,small))));}
     textW=Math.Min(textW,th*10f);float inner=Math.Max(strip+th*0.4f+textW,Math.Max(W(title,big)+f1*1.6f,Math.Max(W(more,small),W(note,small))));
@@ -318,20 +341,20 @@ namespace ModeSwitchPrice {
      using(var ab=new SolidBrush(a))using(var ink=new SolidBrush(Color.FromArgb(240,244,250)))using(var dim=new SolidBrush(Color.FromArgb(150,162,184)))using(var tileFill=new SolidBrush(Color.FromArgb(255,26,38,64)))using(var tileEdge=new Pen(Color.FromArgb(120,92,112,150),1f))
      using(var pill=new SolidBrush(Color.FromArgb(225,6,10,20))){
       if(kind==0)Swap(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);else Wrench(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);g.DrawString(title,big,ab,x0+f1*1.45f,y,gt);y+=f1*1.32f+th*0.22f;
-      Action<Image,int,float,float> tile=(img,count,tx,ty)=>{
-       using(var tp=Round(tx,ty,s,s,s*0.14f)){g.FillPath(tileFill,tp);if(img!=null){var st=g.Save();g.SetClip(tp);float k=Math.Min(s/img.Width,s/img.Height);float iw=img.Width*k,ih=img.Height*k;g.DrawImage(img,tx+(s-iw)/2,ty+(s-ih)/2,iw,ih);g.Restore(st);}
-        else g.DrawString("?",big,dim,tx+s/2-W("?",big)/2,ty+s/2-f1*0.6f,gt);g.DrawPath(tileEdge,tp);}
-       if(count>1){var c="×"+count;float cw=W(c,badge)+th*0.12f,ch=badge.Size*1.3f;using(var bp=Round(tx+s-cw-1,ty+s-ch-1,cw,ch,ch*0.4f))g.FillPath(pill,bp);g.DrawString(c,badge,ink,tx+s-cw-1+th*0.06f,ty+s-ch-1+badge.Size*0.12f,gt);}};
+      Action<Image,int,float,float,float> tile=(img,count,tx,ty,z)=>{
+       using(var tp=Round(tx,ty,z,z,z*0.14f)){g.FillPath(tileFill,tp);if(img!=null){var st=g.Save();g.SetClip(tp);float k=Math.Min(z/img.Width,z/img.Height);float iw=img.Width*k,ih=img.Height*k;g.DrawImage(img,tx+(z-iw)/2,ty+(z-ih)/2,iw,ih);g.Restore(st);}
+        else g.DrawString("?",big,dim,tx+z/2-W("?",big)/2,ty+z/2-f1*0.6f,gt);g.DrawPath(tileEdge,tp);}
+       if(count>1){var c="×"+count;float cw=W(c,badge)+th*0.12f,ch=badge.Size*1.3f;using(var bp=Round(tx+z-cw-1,ty+z-ch-1,cw,ch,ch*0.4f))g.FillPath(pill,bp);g.DrawString(c,badge,ink,tx+z-cw-1+th*0.06f,ty+z-ch-1+badge.Size*0.12f,gt);}};
       float tx0=x0+strip+th*0.4f,tw=inner-strip-th*0.4f;
       foreach(var r in rows){
-       float cy=y+(rh-s)/2,x=x0;int n=r.Inputs==null?0:Math.Min(4,r.Inputs.Length);
-       // Inputs right-aligned to the arrow, so every arrow and result sits in one column.
-       float used=n*(s+ig)+(r.MoreInputs>0?s+ig:0);x=x0+(maxIn*(s+ig))-used;
-       for(int i=0;i<n;i++){tile(r.Inputs[i],r.InCounts[i],x,cy);x+=s+ig;}
+       float cy=y+(rh-s)/2,x=x0;int n=r.Inputs==null?0:r.Inputs.Length,nc=cols(n);bool two=n>4;float z=two?Math.Min(s,(rh-ig*3)/2):s,top=two?y+(rh-(2*z+ig))/2:cy;
+       // Inputs right-aligned to the arrow, so every arrow and result sits in one column; two rows share the width of one.
+       float step=z+ig,used=nc*step+(r.MoreInputs>0?s+ig:0);x=x0+(maxIn*(s+ig))-used;
+       for(int i=0;i<n;i++){int row=two&&i>=nc?1:0,col=row==1?i-nc:i;tile(r.Inputs[i],r.InCounts[i],x+col*step,top+row*(z+ig),z);}x+=nc*step;
        if(r.MoreInputs>0){var mt="+"+r.MoreInputs;g.DrawString(mt,big,dim,x+s/2-W(mt,big)/2,cy+s/2-f1*0.6f,gt);x+=s+ig;}
        float ax=x0+maxIn*(s+ig),am=cy+s/2;using(var ap=new Pen(a,Math.Max(2f,th/18f)){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
         float l=ax+arrow*0.18f,rr=ax+arrow*0.78f,hh=arrow*0.24f;g.DrawLine(ap,l,am,rr,am);g.DrawLines(ap,new[]{new PointF(rr-hh,am-hh),new PointF(rr,am),new PointF(rr-hh,am+hh)});}
-       tile(r.Output,r.OutCount,ax+arrow,cy);
+       tile(r.Output,r.OutCount,ax+arrow,cy,s);
        bool has=!string.IsNullOrEmpty(r.Sum);float ty=y+(rh-(f1*1.3f+f2*1.4f*(has?3:2)))/2,ly=ty+f1*1.3f+f2*1.4f;
        g.DrawString(r.Name,big,ink,new RectangleF(tx0,ty,tw,f1*1.35f),ellipsis);
        using(var vb=new SolidBrush(r.VerdictColor))using(var vf=BlueAshUi.UiFont.New(Language.FontName,f2*1.05f,FontStyle.Bold,GraphicsUnit.Pixel)){
