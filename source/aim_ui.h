@@ -917,7 +917,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_CREATE:{page=h;view=0;note.clear();
         HWND big=addSetting(h,L"BUTTON",L"감도 분석 시작",BS_OWNERDRAW|WS_TABSTOP,280,312,240,56,501);SetWindowLongPtrW(big,GWLP_USERDATA,1);
-        pageButton(h,i18n::text(L"이 감도 적용 완료"),536,320,260,502,true);pageButton(h,i18n::text(L"계정 변경"),260,82,148,505);pageButton(h,i18n::text(L"DPI 변경"),656,82,148,506);
+        pageButton(h,i18n::text(L"이 감도 적용 완료"),536,320,260,502,true);pageButton(h,i18n::text(L"계정 변경"),268,56,136,505);pageButton(h,i18n::text(L"DPI 변경"),664,56,136,506); /* centred on the card height, 16 px in from its right edge */
         pageButton(h,i18n::text(L"프로게이머 설정 보기"),36,556,200,504);pageButton(h,i18n::text(L"자세히 보기"),636,556,180,503);
         pageButton(h,L"Steam",224,220,196,511);pageButton(h,L"Kakao",432,220,196,512);input(h,513,24,false);pageButton(h,i18n::text(L"연결"),224,394,404,514,true);pageButton(h,i18n::text(L"연결 없이 진행"),224,444,404,518);
         input(h,521,6,true);for(int i=0;i<4;i++)pageButton(h,std::to_wstring(dpiPresets[i]).c_str(),224+i*102,290,96,522+i);

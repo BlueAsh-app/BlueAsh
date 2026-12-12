@@ -2079,29 +2079,29 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   void Message(string m){
    var parts=m.Split(':');int gen,h;if(parts.Length!=3||parts[0]!="h"||!int.TryParse(parts[1],out gen)||!int.TryParse(parts[2],out h)||gen!=generation)return;
    height=h;Place(h);}
-  string Page(){
+  internal static string Page(){
    var text=new Dictionary<string,object>{{"hint",I18n.Text("클릭하면 사용처를 확인할 수 있습니다.")},{"lock",I18n.Text("잠긴 문 위치")},{"inside",I18n.Text("문 안쪽")},{"loading",I18n.Text("위키 사진을 불러오는 중…")},{"none",I18n.Text("위키에 사진이 없습니다.")},{"failed",I18n.Text("위키를 불러오지 못했습니다.")},{"source",I18n.Text("출처: Escape from Tarkov Wiki (Fandom) · CC BY-SA")}};
    var css=@"*{box-sizing:border-box}html,body{margin:0;background:PANEL;color:INK;font:13.5px/1.42 'FONT','Segoe UI',sans-serif;overflow:hidden;user-select:none}
 #t{border:1px solid BORDER;border-left:3px solid ACCENT;padding:11px 12px 11px 13px;background:PANEL;min-height:100vh;max-height:100vh;overflow:hidden}
 .top{display:flex;gap:10px;align-items:center}.top img{width:44px;height:44px;border-radius:5px;background:FIELD;flex:none}.top b{font-size:14.5px}
 .pl{color:ATEXT;margin-top:6px}.ds{color:MUTED;font-size:12.5px;margin-top:6px;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-.hn{color:ATEXT;font-size:12.5px;margin-top:6px}h2{font-size:12.5px;margin:10px 0 4px;color:INK}.st{color:MUTED;font-size:12px;margin-top:8px}
+.hn{color:ATEXT;font-size:12.5px;margin-top:6px}.hn.on{color:#6ce692;font-weight:700}h2{font-size:12.5px;margin:10px 0 4px;color:INK}.st{color:MUTED;font-size:12px;margin-top:8px}
 .p{margin-top:6px}.p img{display:block;width:100%;max-width:100%;height:auto;margin:0 auto;border-radius:5px}.sk{position:relative;overflow:hidden;border-radius:6px;background:FIELD}.sk:not(.ok){min-height:120px}.sk::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.10) 50%,transparent 75%);transform:translateX(-100%);animation:sk 1.4s ease-in-out infinite}.sk.ok{background:none}.sk.ok::after{display:none}@keyframes sk{to{transform:translateX(100%)}}.sk img{opacity:0;transition:opacity .25s ease-out}.sk.ok img{opacity:1}.p div{color:MUTED;font-size:11.5px;margin-top:2px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .src{color:MUTED;font-size:10.5px;margin-top:8px}";
    css=css.Replace("INK",Hex(Theme.Ink)).Replace("PANEL",Hex(Theme.Panel)).Replace("BORDER",Hex(Theme.Border)).Replace("ACCENT",Hex(Theme.Accent)).Replace("MUTED",Hex(Theme.Muted)).Replace("ATEXT",Hex(Theme.AccentText)).Replace("FIELD",Hex(Theme.Field)).Replace("FONT",I18n.FontName);
    var script=@"const T=TEXT,post=m=>window.chrome.webview.postMessage(m),t=document.getElementById('t');let G=0;
 const el=(n,c,x)=>{const e=document.createElement(n);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const fit=()=>{const ims=[...t.querySelectorAll('.p img')];ims.forEach(i=>i.style.width='100%');if(!ims.length)return;const over=t.scrollHeight-innerHeight;if(over<=0)return;
+const fit=()=>{const ims=[...t.querySelectorAll('.p img')];ims.forEach(i=>i.style.width='100%');if(!ims.length)return;const over=t.scrollHeight-(window.M||innerHeight);if(over<=0)return;
  const ih=ims.reduce((a,i)=>a+i.getBoundingClientRect().height,0);if(ih<=0)return;const r=Math.max(.25,(ih-over-6)/ih);ims.forEach(i=>i.style.width=(r*100)+'%')};
 const size=()=>{fit();if(G)post('h:'+G+':'+Math.ceil(t.getBoundingClientRect().height))};addEventListener('resize',size);
 function show(g,d){G=g;t.replaceChildren();const top=el('div','top'),im=document.createElement('img');im.src='https://assets.tarkov.dev/'+d.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};top.append(im,el('b','',d.name));t.append(top);
- if(d.places)t.append(el('div','pl',d.places));if(d.description)t.append(el('div','ds',d.description));t.append(el('div','hn',T.hint));
+ if(d.places)t.append(el('div','pl',d.places));if(d.description)t.append(el('div','ds',d.description));t.append(el('div',d.on?'hn on':'hn',d.hint||T.hint));
  const w=el('div','');w.id='w';if(d.wiki)w.append(el('div','st',T.loading));t.append(w);size()}
 function desc(g,t){if(g!==G)return;const d=t&&document.querySelector('#t .ds');if(d){d.textContent=t;size()}}
 function pics(g,r){if(g!==G)return;const w=document.getElementById('w');if(!w)return;w.replaceChildren();
  if(r.failed){w.append(el('div','st',T.failed));size();return}if(!r.lock.length&&!r.inside.length){w.append(el('div','st',T.none));size();return}
  [[T.lock,r.lock],[T.inside,r.inside]].forEach(([h,ps])=>{if(!ps.length)return;w.append(el('h2','',h));const grid=el('div','');
-  ps.forEach(x=>{const f=el('div','p'),box=el('div','sk'),im=document.createElement('img');im.src=x.src;if(x.w&&x.h){im.style.aspectRatio=x.w+'/'+x.h;box.style.minHeight='0'}im.onload=()=>{box.classList.add('ok');size()};im.onerror=()=>{f.remove();size()};box.append(im);f.append(box);if(x.caption)f.append(el('div','',x.caption));grid.append(f)});w.append(grid)});
+  ps.forEach(x=>{const f=el('div','p'),box=el('div','sk'),im=document.createElement('img');im.src=x.src;if(x.w&&x.h){im.style.aspectRatio=x.w+'/'+x.h;box.style.minHeight='0'}im.onload=()=>{box.classList.add('ok');size()};let tries=0;im.onerror=()=>{if(tries++<2){setTimeout(()=>{im.src=x.src+(x.src.includes('?')?'&':'?')+'r='+tries},800);return}f.remove();size()};box.append(im);f.append(box);if(x.caption)f.append(el('div','',x.caption));grid.append(f)});w.append(grid)});
  w.append(el('div','src',T.source));size()}";
    script=script.Replace("TEXT",Json(text));
    return "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https://static.wikia.nocookie.net https://assets.tarkov.dev; style-src 'unsafe-inline'; script-src 'unsafe-inline'\"><style>"+css+"</style></head><body><div id=\"t\"></div><script>"+script+"</script></body></html>";

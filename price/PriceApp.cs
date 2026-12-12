@@ -107,10 +107,12 @@ namespace ModeSwitchPrice {
    if(state=="invalid")throw new Exception(P("가격 데이터 모드 불일치"));
    // Currencies: one plain sentence and nothing else (GP coin feeds ~400 barters; that list only cluttered the screen).
    string cur=item.Id=="5d235b4d86f7742e017bc88a"?P("GP 코인은 레프 상인의 특수 재화입니다."):item.Id=="69dd0de23dfe95d9e70b5ebb"?P("타르코인은 타르코프 캐시 크레딧입니다."):null;
-   if(cur!=null){slot.Grade.Hide();slot.Key.Hide();slot.Quest.Hide();slot.Hide.Hide();
+   if(cur!=null){slot.Grade.Hide();slot.Key.Hide();slot.Quest.Hide();slot.Hide.Hide();slot.Recipe.ClearMaterial();slot.Recipe.ClearKey();slot.Recipe.ClearFlare();
     // The barter mark stays; its card only counts the barters (GP coin: 397) instead of listing them.
-    int nb=recipes[mode].For(item.Id).Count(r=>!r.Craft);int th0=hit.Th;
-    if(nb>0)slot.Recipe.ShowFor(true,false,(int)(hit.Right-th0*0.4),(int)(hit.Top+th0*2.2),(int)(th0*0.95),k=>RecipeButton.Card(0,P("물물교환"),new RecipeButton.Row[0],null,P("총 {0}곳에서 물물교환 재료로 사용됩니다",nb),th0));else slot.Recipe.Hide();
+    var bar=recipes[mode].For(item.Id).Where(r=>!r.Craft).ToList();int nb=bar.Count;int th0=hit.Th;
+    // The trader most of these barters belong to (GP coin: Ref), with the face cached from assets.tarkov.dev.
+    string tid=bar.GroupBy(r=>r.Where??"").OrderByDescending(gr=>gr.Count()).Select(gr=>gr.Key).FirstOrDefault()??"";string tname=catalogs[mode].TraderName(tid);
+    if(nb>0)slot.Recipe.ShowFor(true,false,(int)(hit.Right-th0*0.4),RowMid(hit.Top,th0)-(int)(th0*0.95+2)/2,(int)(th0*0.95),k=>tname.Length>0?RecipeButton.InfoCard(Face(tid),P("물물교환"),tname,P("{0}에게서 물물교환 {1}곳에서 사용됩니다",tname,nb),Color.FromArgb(236,168,84),th0):RecipeButton.Card(0,P("물물교환"),new RecipeButton.Row[0],null,P("총 {0}곳에서 물물교환 재료로 사용됩니다",nb),th0));else slot.Recipe.Hide();
     slot.Price.ShowAt(cur,Color.FromArgb(255,214,64),(int)(hit.Right-hit.Th*0.45),(int)(hit.Bottom-hit.Th*0.3),(int)(hit.Th*0.55));Status(catalogs[mode].DisplayName(item)+" · "+cur);return;}
    var modeLabel=mode=="pve"?"PvE":mode=="pvp-season"?P("PvP S · 시즌"):mode=="regular"?"PvP":null;string line;Color color;
    // A range appears only for several items sharing this exact name with clearly different prices.
@@ -140,8 +142,12 @@ namespace ModeSwitchPrice {
    // Grenades and flea-banned weapons/keys are kept; other flea-banned items count if something needs them (quest, hideout,
    // barter, craft), else they are graded by the trader buy-back like anything else (cheap = 버려도 됨).
    bool used=q.Length>0||hz.Length>0||recipes[mode].For(ids).Count>0;string verdict=item.Ammo?"":Loot.Verdict(item,isKey,used);
-   int gx0=(int)(hit.Left+th*0.4),gb0=(int)(hit.Top+th*(isKey?3.6:2.95));var purple=Color.FromArgb(196,140,255);
-   if(item.Id=="59faff1d86f7746c51718c9c")ShowGrade(slot,"S",Color.FromArgb(196,140,255),P("꼭 챙기기"),ps>0?P("칸당 {0}루블",N0(ps)):"",gx0,gb0,th); /* Physical Bitcoin: always S (flea-banned in PvE, its trader price undersells it) */
+   int gx0=(int)(hit.Left+th*0.4),gb0=RowMid(hit.Top,th); /* the grade where it always sat; the right-hand tiles are centred on the same line */var purple=Color.FromArgb(196,140,255);
+   Flare fl;Flares.TryGetValue(item.Id,out fl);
+   if(fl!=null&&fl.Rare)ShowGrade(slot,"SS",Color.FromArgb(255,214,64),P("꼭 챙기기"),P("매우 희귀한 신호탄"),gx0,gb0,th);
+   else if(fl!=null&&(item.Ammo||item.Box))slot.Grade.Hide();
+   else if(Loot.Weapon(item))slot.Grade.Hide(); /* guns: the data size is the stripped gun, a modded one is far bigger - money per slot is meaningless */ /* flare cartridges: the effect tile says what they are, not the ammo tier */
+   else if(item.Id=="59faff1d86f7746c51718c9c")ShowGrade(slot,"S",Color.FromArgb(196,140,255),P("꼭 챙기기"),ps>0?P("칸당 {0}루블",N0(ps)):"",gx0,gb0,th); /* Physical Bitcoin: always S (flea-banned in PvE, its trader price undersells it) */
    else if((item.Box||item.Ammo)&&(item.Pen>0||item.Damage>0)){ /* rounds and ammo packs: their own tier (trader first, then penetration / hard-hitting), see Loot.AmmoTier */
     var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);char g=Loot.AmmoTier(item,o);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
     string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("상인에게 쉽게 구함");
@@ -150,6 +156,9 @@ namespace ModeSwitchPrice {
     string quest=o==null||o.Open?"":tq.Name(o.Quest);string from=o==null?P("상인 판매 없음"):o.Open?P("{0} Lv.{1}",who,o.Level):quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 · {0} Lv.{1}",who,o.Level);
     ShowGrade(slot,g.ToString(),gc,word,power+" · "+from,gx0,gb0,th);}
    else if(item.Banned&&item.Category==SpecialEquip)ShowGrade(slot,"!",purple,P("특수 아이템"),P("특수한 효과의 아이템"),gx0,gb0,th); /* Mark of The Unheard, jammers, radio transmitter... */
+   else if(item.Capacity>0&&Armor.BagTier(item.Capacity,!string.IsNullOrEmpty(item.Buy))!='0'){char g=Armor.Better(Loot.Grade(ps),Armor.BagTier(item.Capacity,!string.IsNullOrEmpty(item.Buy)));ShowGrade(slot,g.ToString(),GradeColor(g),GradeWord(g),P("칸이 매우 많은 가방 ({0}칸) · 상인 판매 없음",item.Capacity),gx0,gb0,th);}
+   else if(item.ArmorClass>=4&&!string.IsNullOrEmpty(item.Material)){bool buyable=!string.IsNullOrEmpty(item.Buy);char g=Armor.Better(ps>0?Loot.Grade(ps):'D',Armor.ClassTier(item.ArmorClass,buyable));
+    string sub=P(buyable?"{0}클래스 · 상인 판매 있음":"{0}클래스 · 상인 판매 없음",item.ArmorClass)+(ps>0?" · "+P("칸당 {0}루블",N0(ps)):"");ShowGrade(slot,g.ToString(),GradeColor(g),GradeWord(g),sub,gx0,gb0,th);}
    else if(verdict=="grenade")ShowGrade(slot,"!",purple,P("비상용 물건"),P("수류탄 · 버리지 말고 챙기기"),gx0,gb0,th);
    else if(verdict=="gear")ShowGrade(slot,"!",purple,P("귀중한 장비"),P("플리마켓 판매 불가 · 버리지 말고 챙기기"),gx0,gb0,th);
    else if(verdict=="used")ShowGrade(slot,"!",Color.FromArgb(104,176,255),P("사용처 있음"),P("퀘스트·은신처·물물교환·제작에 쓰임"),gx0,gb0,th);
@@ -157,9 +166,10 @@ namespace ModeSwitchPrice {
    else if(ps>0){char g=Loot.Grade(ps);string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("버려도 됨");
     var gc=g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);
     // Keys keep their map button in that corner: the grade goes under it.
-    int gx=(int)(hit.Left+th*0.4),gb=(int)(hit.Top+th*(isKey?3.6:2.95));
+    int gx=(int)(hit.Left+th*0.4),gb=gb0;
     ShowGrade(slot,g.ToString(),gc,word,item.Banned?P("상인가 칸당 {0}루블",N0(ps)):P("칸당 {0}루블",N0(ps)),gx,gb,th);}
    else slot.Grade.Hide();
+   ShowMaterial(slot,item,gx0,gb0,th);
    int right=(int)(hit.Right-th*0.45),bottom=(int)(hit.Bottom-th*0.3);
    // The quest lines (left), hideout lines (middle) and price (right) share the bottom of the picture. On a narrow window they used
    // to run into each other: the price shrinks when it meets the others, the hideout lines move into the free gap and shrink when
@@ -169,12 +179,19 @@ namespace ModeSwitchPrice {
    if(top!=null)slot.Price.ShowStack(new[]{top,line},new[]{topColor,color},new[]{(int)(th*0.42*pk),(int)(th*0.55*pk)},right,bottom);else slot.Price.ShowAt(line,color,right,bottom,(int)(th*0.55*pk));
    // Keys and keycards: a button at the picture's top-left puts the key on the map (or takes it off): the green
    // "✓ 지도에 등록됨" shows at a glance that this key is already on the map.
-   if(isKey)slot.Key.ShowFor(keysPath,mode,item.Id,item.Name,(int)(hit.Left+th*0.4),(int)(hit.Top+th*1.35),(int)(th*0.42));else slot.Key.Hide();
+   slot.Key.Hide();
+   if(isKey){var kid=item.Id;var kname=item.Name;var info=KeyInfo(mode,kid);
+    slot.Recipe.SetKey(MyKeys.Has(keysPath,mode,kid),(rect,on)=>KeyTip().ShowFor(rect,kid,kname,info[0],info[1],info[2],info[3]=="1",on?P("✓ 지도에 등록됨 · 클릭하면 등록이 풀립니다"):P("클릭하면 바로 지도에 등록됩니다"),on),
+     ()=>{if(keyTip!=null)keyTip.HideTip();},
+     ()=>{if(MyKeys.Has(keysPath,mode,kid))MyKeys.Remove(keysPath,mode,kid);else MyKeys.Add(keysPath,mode,kid,kname);return MyKeys.Has(keysPath,mode,kid);});}
+   else slot.Recipe.ClearKey();
+   if(fl!=null){var f=fl;slot.Recipe.SetFlare(f.Color,f.Icon,()=>RecipeButton.FlareCard(f.Color,f.Icon,P(f.Title),P(f.Line),P(f.Gun?"SP-81 조명탄총에 넣어서 쏩니다":"손에 들고 바로 쏩니다"),f.Rare?"SS":"",th));}else slot.Recipe.ClearFlare();
    // Barter / craft icons under the weight line (top-right); the card is built only when hovered.
    var rc=recipes[mode];rc.RefreshIfStale(taskAge);var uses=rc.For(ids);
    bool hb=uses.Any(r=>!r.Craft),hc=uses.Any(r=>r.Craft);
    foreach(var r in uses.Take(24)){Icon(r.Output.Id);foreach(var p in r.Inputs)Icon(p.Id);} /* warm the first rows only */
-   if(hb||hc)slot.Recipe.ShowFor(hb,hc,(int)(hit.Right-th*0.4),(int)(hit.Top+th*2.2),(int)(th*0.95),k=>RecipeCard(k==1,uses,mode,disc,th));else slot.Recipe.Hide();
+   if(hb||hc||slot.Recipe.HasMaterial||slot.Recipe.HasKey||slot.Recipe.HasFlare)slot.Recipe.ShowFor(hb,hc,(int)(hit.Right-th*0.4),RowMid(hit.Top,th)-(int)(th*0.95+2)/2,(int)(th*0.95),k=>RecipeCard(k==1,uses,mode,disc,th));else slot.Recipe.Hide();
+   if(isKey)LogMiss("key-tile",new[]{item.Name,"has="+slot.Recipe.HasKey,"visible="+slot.Recipe.Visible,"bounds="+slot.Recipe.Bounds});
    // Optional quest/hideout tags follow only after the background history snapshot is ready.
    if(history.Ready){
     // Quest use (left, orange): which quests need this item or key; nothing when none.
@@ -197,7 +214,52 @@ namespace ModeSwitchPrice {
    return null;
   }
   // The grade mark in the picture's top-left (under the category line, or under the map button on keys), bottom-aligned at bottom.
-  void ShowGrade(Slot slot,string mark,Color c,string word,string sub,int left,int bottom,int th){using(var b=RecipeButton.GradeBadge(mark,c,word,sub,th))slot.Grade.ShowBitmap(b,left,bottom-b.Height);}
+  // Flares with an effect: the tile icon and its card (yellow and white flares have none and get no tile).
+  sealed class Flare{public Color Color;public int Icon;public string Title,Line;public bool Rare,Gun;}
+  static readonly Dictionary<string,Flare> Flares=new Dictionary<string,Flare>{
+   {"6217726288ed9f0845317459",new Flare{Color=Color.FromArgb(108,230,146),Icon=0,Title="플레어 탈출",Line="플레어 탈출구에서 쏘면 탈출할 수 있습니다"}},
+   {"62389aaba63f32501b1b444f",new Flare{Color=Color.FromArgb(108,230,146),Icon=0,Title="플레어 탈출",Line="플레어 탈출구에서 쏘면 탈출할 수 있습니다",Gun=true}},
+   {"62389ba9a63f32501b1b4451",new Flare{Color=Color.FromArgb(255,96,96),Icon=1,Title="보급 호출",Line="하늘에 쏘면 보급품이 떨어집니다",Gun=true}},
+   {"66d97834d2985e11480d5c1e",new Flare{Color=Color.FromArgb(96,168,255),Icon=2,Title="박격포 호출",Line="하늘에 쏘면 하늘에서 박격포가 떨어집니다",Gun=true}},
+   {"62178c4d4ecf221597654e3d",new Flare{Color=Color.FromArgb(255,96,96),Icon=1,Title="보급 호출",Line="하늘에 쏘면 보급품이 떨어집니다"}},
+   {"66d98233302686954b0c6f81",new Flare{Color=Color.FromArgb(96,168,255),Icon=2,Title="박격포 호출",Line="하늘에 쏘면 하늘에서 박격포가 떨어집니다"}},
+   {"635267f063651329f75a4ee8",new Flare{Color=Color.FromArgb(255,214,64),Icon=3,Title="아군 신호",Line="하늘에 쏘면 주변의 보스와 경호원·스캐브가 아군이 됩니다",Rare=true,Gun=true}}};
+  // The map key list's data for one key (quest-places cache): [where it opens, description, wiki page, keycard 1/0].
+  string[] KeyInfo(string mode,string id){
+   try{var root=ModePulse.FandomMarkers.Parsed(ModePulse.Quests.CachePath(store,mode));var keys=root!=null&&root.Contains("keys")?root["keys"] as System.Collections.IDictionary:null;
+    var d=keys!=null&&keys.Contains(id)?keys[id] as System.Collections.IDictionary:null;if(d==null)return new[]{"","","","0"};
+    var names=root.Contains("mapNames")?root["mapNames"] as System.Collections.IDictionary:null;var where=new List<string>();
+    foreach(System.Collections.DictionaryEntry m in (System.Collections.IDictionary)d["maps"]){var n=names!=null&&names.Contains(m.Key)?Convert.ToString(names[m.Key]):Convert.ToString(m.Key);where.Add(n+" "+P("{0}곳",Convert.ToInt32(m.Value)));}
+    return new[]{string.Join(" · ",where),d.Contains("description")?Convert.ToString(d["description"]):"",d.Contains("wiki")?Convert.ToString(d["wiki"]):"",Convert.ToBoolean(d["card"])?"1":"0"};}
+   catch{return new[]{"","","","0"};}
+  }
+  PriceKeyTip keyTip;PriceKeyTip KeyTip(){if(keyTip==null)keyTip=new PriceKeyTip(store);return keyTip;}
+  // The line the grade mark (left) and the hover tiles (right) share: the grade badge middle at its old spot (bottom th*2.95, ~th*1.2 tall).
+  static int RowMid(int top,int th){return (int)(top+th*2.95-(th*1.2f+4)/2);}
+  static Color GradeColor(char g){return g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);}
+  static string GradeWord(char g){return g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("버려도 됨");}
+  static readonly Dictionary<string,string> MatNames=new Dictionary<string,string>{{"Aramid","아라미드"},{"UHMWPE","초고분자량 폴리에틸렌"},{"Titan","티타늄"},{"Combined","복합 재료"},{"Aluminium","알루미늄"},{"ArmoredSteel","강철"},{"Ceramic","세라믹"},{"Glass","유리"}};
+  static string MatName(string id){string k;return MatNames.TryGetValue(id??"",out k)?P(k):id;}
+  // Under the grade: a shield in the material's tier colour; hovering lists all 8 materials best first (this one green).
+  void ShowMaterial(Slot slot,Item item,int left,int gradeBottom,int th){
+   int rank=Armor.Rank(item.Material);if(rank<0){slot.Recipe.ClearMaterial();return;}
+   char tier=Armor.Tier(rank);var c=GradeColor(tier);int n=Armor.Ranked.Length;
+   string sub=rank==0?P("8가지 재질 중 가장 좋습니다"):rank<=2?P("8가지 재질 중 좋은 편입니다"):rank<=4?P("8가지 재질 중 중간입니다"):rank==5?P("8가지 재질 중 좋지 않은 편입니다"):P("8가지 재질 중 가장 좋지 않은 편입니다");
+   var names=new string[n];var wear=new string[n];var rep=new string[n];var wl=new int[n];var rl=new int[n];
+   for(int i=0;i<n;i++){var m=Armor.Ranked[i];names[i]=MatName(m.Id);wear[i]=P(Armor.WearWord(m.Wear));rep[i]=P(Armor.RepairWord(m.Repair));wl[i]=6-Armor.WearLevel(m.Wear);rl[i]=6-Armor.RepairLevel(m.Repair); /* fuller = sturdier / repairs better */}
+   string title=P("{0} 재질 · {1}티어",MatName(item.Material),tier);
+   slot.Recipe.SetMaterial(c,tier.ToString(),()=>RecipeButton.MaterialCard(c,tier.ToString(),title,sub,P("재질 순위"),P("내구성 · 소모 속도"),P("수리 효율 · 최대 내구도 감소"),names,wear,wl,rep,rl,rank,P("아이콘이 많이 찰수록 단단하고 수리해도 덜 줄어듭니다"),th));
+  }
+  // Trader faces (icons\trader-<id>.png, the restock card's cache), else one background download.
+  readonly Dictionary<string,Image> faces=new Dictionary<string,Image>();
+  Image Face(string id){
+   Image img;if(string.IsNullOrEmpty(id))return null;if(faces.TryGetValue(id,out img))return img;var file=Path.Combine(store,"icons","trader-"+id+".png");
+   if(File.Exists(file)){try{using(var ms=new MemoryStream(File.ReadAllBytes(file)))using(var raw=Image.FromStream(ms))img=new Bitmap(raw);faces[id]=img;return img;}catch{}}
+   if(fetching.Add("trader-"+id))System.Threading.Tasks.Task.Run(()=>{try{var png=ModePulse.FandomMarkers.Webp("https://assets.tarkov.dev/"+id+".webp");Directory.CreateDirectory(Path.GetDirectoryName(file));File.WriteAllBytes(file+".tmp",png);File.Move(file+".tmp",file);}catch{return;}
+    var host=slots.Select(x=>x.Recipe).FirstOrDefault(x=>x!=null&&x.IsHandleCreated);if(host!=null)try{host.BeginInvoke((Action)(()=>{foreach(var sl in slots)sl.Recipe.RefreshTip();}));}catch{}});
+   return null;
+  }
+  void ShowGrade(Slot slot,string mark,Color c,string word,string sub,int left,int middle,int th){using(var b=RecipeButton.GradeBadge(mark,c,word,sub,th))slot.Grade.ShowBitmap(b,left,middle-b.Height/2);} /* centred on the tile row so both read as one line */
   // The hover card for one kind: best deals first (what comes out minus what goes in, both valued at what the player would get
   // selling them: flea money in hand after the fee, or the trader buy-back when higher). Unknown prices go last.
   static readonly string SpecialEquip=Catalog.CategoryKey("special-equipment");

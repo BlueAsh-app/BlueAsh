@@ -334,7 +334,7 @@ void optPick(){view=6;loadHw();tuneLoadTab();tuneShimmer();SetDlgItemTextW(page,
     if(!oa.busy){HWND s=GetDlgItem(page,414);checkBox(page,414,optApplied());switchAnims.erase(s);InvalidateRect(s,nullptr,FALSE);}} /* opening the page shows the switch as it is: sliding there read as switching it again */
 void optLayout(){if(view!=6){tuneHideTabs();return;}tuneLayoutTabs();RECT L=optLeft(),R=optRight();bool t0=tuneTab==0;auto show=[&](int id,bool v,int x,int y,int w,int h=40){HWND b=GetDlgItem(page,id);v=v&&t0;if(v)putRaw(b,x,y,w,h);ShowWindow(b,v?SW_SHOW:SW_HIDE);};
     for(int id:{385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,401,402,403,405,410,411,412})ShowWindow(GetDlgItem(page,id),SW_HIDE);
-    show(414,true,L.right-20-64,L.top+12,64,32);ShowWindow(GetDlgItem(page,400),SW_HIDE);
+    show(414,true,L.right-65,L.top+12,64,32); /* the drawn track ends 29 px in from the card edge, like the title on the left */ShowWindow(GetDlgItem(page,400),SW_HIDE);
     if(pcShown||pcChecking){show(404,true,R.right-20-120,R.top+10,120,34);}else{show(404,true,R.left+20,R.top+130,R.right-R.left-40,46);}EnableWindow(GetDlgItem(page,404),!pcChecking);}
 // charge 0..1 (switching 최적화 모드): a band of light passes over the row and a ring winds round the mark - clockwise in
 // cobalt while charging up, back in grey while winding down - then the new mark appears with a short glow.

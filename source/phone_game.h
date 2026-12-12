@@ -35,10 +35,11 @@ inline void running(unsigned long long& tarkov,unsigned long long& pubg){tarkov=
         HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,e.th32ProcessID);unsigned long long t=1;FILETIME c,x,k,u;if(p){if(GetProcessTimes(p,&c,&x,&k,&u))t=fileTimeMs(c);CloseHandle(p);}
         if(!*slot||t<*slot)*slot=t;}
     CloseHandle(snap);}
+inline std::atomic<bool> gameSendFailed{false}; // a /phone/game post that did not reach the relay (offline): resent within a minute, not after 12 h
 inline void post(const std::wstring& path,const std::string& body){auto* job=new std::pair<std::wstring,std::string>(path,body);
-    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(std::pair<std::wstring,std::string>*)p;DWORD st=relayRequest(L"POST",j->first,j->second);if(st==200&&j->first==L"/phone/game")phoneLinked(); /* the relay takes it only from a paired code: owner stats count phone users by install id */delete j;return 0;},job,0,nullptr);if(t)CloseHandle(t);else delete job;}
+    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(std::pair<std::wstring,std::string>*)p;DWORD st=relayRequest(L"POST",j->first,j->second);if(st==200&&j->first==L"/phone/game")phoneLinked();if(j->first==L"/phone/game"&&st!=200&&st!=400)gameSendFailed=true; /* the relay takes it only from a paired code: owner stats count phone users by install id */delete j;return 0;},job,0,nullptr);if(t)CloseHandle(t);else delete job;}
 struct Watch {
-    std::string code;int idle=20;ULONGLONG readAt=0,checkAt=0,sentAt=0;FILETIME stamp={};std::string sent="?";
+    std::string code;int idle=20;ULONGLONG readAt=0,checkAt=0,sentAt=0,retryAt=0;FILETIME stamp={};std::string sent="?";
     // The helper's settings: re-read when the file changes (pairing made, "자리 비움 기준" changed), looked at every 10 s.
     void settings(ULONGLONG now){if(now<readAt){return;}readAt=now+10000;WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(settingsPath().c_str(),GetFileExInfoStandard,&a)){code.clear();return;}
         if(CompareFileTime(&a.ftLastWriteTime,&stamp)==0){return;}stamp=a.ftLastWriteTime;std::string s;FILE* f=_wfopen(settingsPath().c_str(),L"rb");if(f){char b[8192];size_t n;while((n=fread(b,1,sizeof b,f))>0)s.append(b,n);fclose(f);}
@@ -51,6 +52,7 @@ struct Watch {
         OtherGame other;if(gameswitch::scanned)other=otherGame();
         if(!other.name.empty()&&(other.foreground||(!tk&&!pg))){game="other";name=jsonText(other.name);steam=other.steam;since=other.since;}
         else if(tk&&(!pg||tk<=pg)){game="tarkov";since=tk;}else if(pg){game="pubg";since=pg;}
+        if(gameSendFailed&&now>=retryAt){gameSendFailed=false;retryAt=now+60000;sent="?";}
         std::string identity=game+"|"+name+"|"+steam;if(identity==sent&&now-sentAt<12ULL*3600*1000){return;}sent=identity;sentAt=now;
         post(L"/phone/game","{\"c\":\""+code+"\",\"game\":\""+game+"\",\"name\":\""+name+"\",\"steam\":\""+steam+"\",\"since\":"+std::to_string(since)+"}");}
     static unsigned idleMs(){LASTINPUTINFO i={sizeof(i),0};return GetLastInputInfo(&i)?GetTickCount()-i.dwTime:0;}
@@ -60,7 +62,17 @@ struct Watch {
     // off the UI thread 8 s later, when Windows has written its report; the answer comes back as WM_APP+251 (wParam 1 = crash).
     unsigned long long tarkovWas=0;
     void afk(unsigned long long tk){mono::watch(tk!=0);if(tarkovWas&&!tk&&idleMs()>=120000)CreateThread(nullptr,0,[](LPVOID)->DWORD{Sleep(8000);PostMessageW(win,WM_APP+251,crashed()?1:0,0);return 0;},nullptr,0,nullptr);
-        tarkovWas=tk;}
+        if(tarkovWas&&!tk){fleaSummary();}tarkovWas=tk;}
+    // Tarkov closed: the flea earnings of the day (flea-today.json, kept by the map helper) go to the phone as a silent
+    // notification, once per new total (playing twice a day sends the day's running total again only if it grew).
+    std::string fleaSentDay;int fleaSentCount=0;
+    void fleaSummary(){settings(GetTickCount64());if(code.empty())return;auto path=settingsPath();path=path.substr(0,path.find_last_of(L"\\/"))+L"\\flea-today.json";
+        std::string s;FILE* f=_wfopen(path.c_str(),L"rb");if(!f)return;char b[4096];size_t n;while((n=fread(b,1,sizeof b,f))>0)s.append(b,n);fclose(f);
+        SYSTEMTIME t;GetLocalTime(&t);char day[16];snprintf(day,sizeof day,"%04d-%02d-%02d",t.wYear,t.wMonth,t.wDay);
+        std::string total=jsonString(s,"total");int count=jsonInt(s,"count",0);if(jsonString(s,"day")!=day||count<=0||total.empty()||(fleaSentDay==day&&fleaSentCount==count))return;
+        fleaSentDay=day;fleaSentCount=count;total.erase(std::remove_if(total.begin(),total.end(),[](char c){return c=='"'||c=='\\'||(unsigned char)c<32;}),total.end());
+        std::string lang;for(wchar_t c:i18n::languageCode())lang+=(char)c;
+        post(L"/phone/notify","{\"c\":\""+code+"\",\"kind\":\"tarkov.flea.today\",\"values\":[\""+total+"\",\""+std::to_string(count)+"\"],\"language\":\""+lang+"\"}");}
     void afkResult(bool crash){balloon::show(crash?L"타르코프 꺼짐":L"타르코프 연결 끊김",crash?L"타르코프가 오류로 꺼졌습니다. 다시 접속해 주세요.":L"오랫동안 움직임이 없어 타르코프에서 연결을 끊었습니다.",L"EscapeFromTarkov.exe");
         settings(GetTickCount64());if(code.empty())return;std::string lang;for(wchar_t c:i18n::languageCode())lang+=(char)c;
         post(L"/phone/notify","{\"c\":\""+code+"\",\"kind\":\""+(crash?"tarkov.crash":"tarkov.afk.kick")+"\",\"language\":\""+lang+"\"}");}

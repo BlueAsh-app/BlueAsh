@@ -42,4 +42,12 @@ Check ($L::AmmoTier($b,(Off $true 2)) -eq [char]'B') 'pack: class 6 open at loya
 $b.Pen=54;Check ($L::AmmoTier($b,$null) -eq [char]'A') 'pack: class 5 = A';$b.Pen=44;Check ($L::AmmoTier($b,$null) -eq [char]'B') 'pack: class 4 = B'
 $b.Pen=2;$b.Damage=265;Check ($L::HeavyHitter($b) -and $L::AmmoTier($b,$null) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 1)) -eq [char]'C') 'pack: hard hitter (RIP) = A, open at loyalty 1 = C'
 $b.Pen=31;$b.Damage=54;Check ($L::AmmoTier($b,(Off $true 1)) -eq [char]'D') 'pack: common round from a trader = D'
-'PASS: flea fee, net, per-slot grade, ammo offers, hideout discount, grenades, banned verdicts, ammo pack tiers'
+# Armour materials: aramid best, glass worst, ceramic in the bottom two; class 6 no trader = S, sold = A; a 48-slot bag no trader sells = S.
+$A=[ModeSwitchPrice.Armor]
+Check ($A::Rank('Aramid') -eq 0 -and $A::Rank('Glass') -eq 7 -and $A::Rank('Ceramic') -eq 6 -and $A::Rank('x') -eq -1) 'material ranks'
+Check ($A::Tier(0) -eq [char]'S' -and $A::Tier(6) -eq [char]'C' -and $A::Tier(7) -eq [char]'D') 'material tiers'
+Check ($A::Rank('Combined') -lt $A::Rank('Ceramic')) 'combined beats ceramic'
+Check ($A::ClassTier(6,$false) -eq [char]'S' -and $A::ClassTier(6,$true) -eq [char]'A' -and $A::ClassTier(5,$false) -eq [char]'A' -and $A::ClassTier(3,$false) -eq [char]'0') 'armour class tiers'
+Check ($A::BagTier(48,$false) -eq [char]'S' -and $A::BagTier(35,$false) -eq [char]'A' -and $A::BagTier(48,$true) -eq [char]'0' -and $A::BagTier(20,$false) -eq [char]'0') 'bag tiers'
+Check ($A::Better([char]'D',[char]'S') -eq [char]'S' -and $A::Better([char]'A',[char]'0') -eq [char]'A') 'better of two grades'
+'PASS: flea fee, net, per-slot grade, ammo offers, hideout discount, grenades, banned verdicts, ammo pack tiers, armour and bags'

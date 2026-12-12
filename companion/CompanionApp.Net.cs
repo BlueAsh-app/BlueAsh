@@ -198,12 +198,35 @@ namespace ModePulse {
      using(var br=new SolidBrush(Color.White))g.DrawString(title,tf,br,tx-ts.Width,ty,typo);
      using(var br=new SolidBrush(Color.FromArgb(170,184,210)))g.DrawString(note,nf,br,tx-ns.Width,ty+ts.Height,typo);}
     return bmp;}}
+  // Alerts wait their turn: one in flight at a time, the rest queued (a raid start no longer drops while a sale is sending).
+  readonly Queue<Dictionary<string,object>> phoneQueue=new Queue<Dictionary<string,object>>();
   bool PhoneSend(string kind,string[] values,string trader=null){
-   if(relay.Length==0||phoneCode.Length==0||!phonePaired||phoneSendTask!=null)return false;
+   if(relay.Length==0||phoneCode.Length==0||!phonePaired)return false;
    var body=new Dictionary<string,object>{{"c",phoneCode},{"kind",kind},{"language",Language}};if(values!=null&&values.Length>0)body["values"]=values;if(!string.IsNullOrEmpty(trader))body["trader"]=trader;
-   phoneSendContent=new StringContent(Json.Write(body),Encoding.UTF8,"application/json");
-   phoneSendTask=http.PostAsync(relay+"/phone/notify",phoneSendContent);return true;
+   if(phoneQueue.Count<8)phoneQueue.Enqueue(body);PhoneNext();return true;
   }
+  // The phone page's status board (raid in progress, today's flea sales): the latest of each part, posted one at a time.
+  readonly Dictionary<string,object> boardPending=new Dictionary<string,object>();Task<HttpResponseMessage> boardTask;HttpContent boardContent;
+  void PhoneBoard(string part,object value){if(relay.Length==0||phoneCode.Length==0)return;boardPending[part]=value;BoardNext();}
+  void BoardNext(){
+   if(boardTask!=null&&boardTask.IsCompleted){try{boardTask.GetAwaiter().GetResult().Dispose();}catch{}boardTask=null;if(boardContent!=null){boardContent.Dispose();boardContent=null;}}
+   if(boardTask!=null||boardPending.Count==0||!phonePaired)return;
+   var body=new Dictionary<string,object>(boardPending);body["c"]=phoneCode;boardPending.Clear();
+   boardContent=new StringContent(Json.Write(body),Encoding.UTF8,"application/json");boardTask=http.PostAsync(relay+"/phone/board",boardContent);}
+  // Today's flea sales (local day), kept in flea-today.json so a restart of the helper keeps the count.
+  string fleaDay="";int fleaCount;readonly Dictionary<string,long> fleaTotals=new Dictionary<string,long>();
+  void FleaToday(List<FleaSales.Sale> sales){
+   var day=DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);var file=Path.Combine(store,"flea-today.json");
+   if(fleaDay.Length==0){try{var o=Json.Parse(File.ReadAllText(file));if(Json.Str(Json.Get(o,"day"))==day){fleaCount=Convert.ToInt32(Json.Get(o,"count"),CultureInfo.InvariantCulture);var t=Json.Get(o,"totals") as IDictionary<string,object>;if(t!=null)foreach(var kv in t)fleaTotals[kv.Key]=Convert.ToInt64(kv.Value,CultureInfo.InvariantCulture);}}catch{}fleaDay=day;}
+   if(day!=fleaDay){fleaDay=day;fleaCount=0;fleaTotals.Clear();}
+   if(sales.Count==0)return;
+   foreach(var s in sales){fleaCount++;long v;fleaTotals.TryGetValue(s.Currency,out v);fleaTotals[s.Currency]=v+s.Amount;}
+   var total=string.Join(" + ",fleaTotals.Select(p=>Money(p.Value,p.Key))); /* also read by the main app when Tarkov closes */
+   try{File.WriteAllText(file,Json.Write(new Dictionary<string,object>{{"day",fleaDay},{"count",fleaCount},{"totals",fleaTotals},{"total",total}}),new UTF8Encoding(false));}catch{}
+   PhoneBoard("flea",new Dictionary<string,object>{{"day",fleaDay},{"count",fleaCount},{"total",total},{"totals",new Dictionary<string,long>(fleaTotals)}});}
+  void PhoneNext(){if(phoneSendTask!=null||phoneQueue.Count==0)return;
+   phoneSendContent=new StringContent(Json.Write(phoneQueue.Dequeue()),Encoding.UTF8,"application/json");
+   phoneSendTask=http.PostAsync(relay+"/phone/notify",phoneSendContent);}
   void PhonePump(){
    if(phoneStatusTask!=null&&phoneStatusTask.IsCompleted){
     try{using(var r=phoneStatusTask.GetAwaiter().GetResult()){if(r.IsSuccessStatusCode){bool was=phonePaired;phonePaired=Json.Bool(Json.Get(ReadJson(r),"paired"),false);
@@ -216,12 +239,14 @@ namespace ModePulse {
    if(phoneSendTask!=null&&phoneSendTask.IsCompleted){
     try{using(var r=phoneSendTask.GetAwaiter().GetResult()){int code=(int)r.StatusCode;
      if(r.IsSuccessStatusCode)DStatus(T("휴대폰으로 알림을 보냈습니다."));
-     else if(code==410){phonePaired=false;UpdatePhone();DStatus(T("휴대폰 연결이 끊겼습니다 (알림을 껐거나 브라우저 데이터를 지움). 휴대폰 연결을 다시 눌러 주세요."));}
+     else if(code==410){phonePaired=false;phoneQueue.Clear();UpdatePhone();DStatus(T("휴대폰 연결이 끊겼습니다 (알림을 껐거나 브라우저 데이터를 지움). 휴대폰 연결을 다시 눌러 주세요."));}
      else if(code==429)DStatus(T("휴대폰 알림은 1분에 1번까지 보냅니다."));
      else DStatus(T("휴대폰 알림 전송 실패 · 서버 응답 ")+code);
     }}catch{DStatus(T("휴대폰 알림 전송 실패 · 인터넷 연결을 확인하세요."));}
     phoneSendTask=null;if(phoneSendContent!=null){phoneSendContent.Dispose();phoneSendContent=null;}
+    PhoneNext();
    }
+   BoardNext();
   }
   void ClaimPump(){
    if(claimTask!=null&&claimTask.IsCompleted){

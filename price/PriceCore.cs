@@ -77,6 +77,27 @@ namespace ModeSwitchPrice {
   }
  }
  // What an item is worth to carry out: flea fee and money in hand, roubles per grid slot and a loot grade.
+ // Armour materials (tarkov.dev armorMaterials, 2026-12): Wear = destructibility (how fast hits eat durability), Repair = the
+ // middle of min/max repair degradation (max durability lost per repair). Ranked best first by Wear + Repair, both lower = better.
+ public static class Armor {
+  public sealed class Mat{public string Id;public double Wear,Repair;}
+  public static readonly Mat[] Ranked={
+   new Mat{Id="Aramid",Wear=0.1875,Repair=0.05},new Mat{Id="UHMWPE",Wear=0.3375,Repair=0.02},new Mat{Id="Titan",Wear=0.4125,Repair=0.08},new Mat{Id="Combined",Wear=0.375,Repair=0.125},
+   new Mat{Id="Aluminium",Wear=0.45,Repair=0.08},new Mat{Id="ArmoredSteel",Wear=0.525,Repair=0.02},new Mat{Id="Ceramic",Wear=0.6,Repair=0.195},new Mat{Id="Glass",Wear=0.6,Repair=0.325}};
+  public static int Rank(string id){for(int i=0;i<Ranked.Length;i++)if(Ranked[i].Id==id)return i;return -1;}
+  // 1-2 S, 3-4 A, 5-6 B, 7 C, 8 D
+  public static char Tier(int rank){return rank<0?'?':"SSAABBCD"[Math.Min(7,rank)];}
+  public static string WearWord(double w){return w<=0.25?"매우 느림":w<=0.4?"느림":w<=0.5?"보통":w<=0.55?"빠름":"매우 빠름";}
+  // Five-step meters for the card (fuller = worse), the same cut-offs as the words.
+  public static int WearLevel(double w){return w<=0.25?1:w<=0.4?2:w<=0.5?3:w<=0.55?4:5;}
+  public static int RepairLevel(double r){return r<=0.03?1:r<=0.08?2:r<=0.13?3:r<=0.2?4:5;}
+  public static string RepairWord(double r){return r<=0.03?"거의 없음":r<=0.08?"작음":r<=0.13?"보통":r<=0.2?"큼":"매우 큼";}
+  // Armour worth keeping by protection: class 6 S (A when a trader sells it), class 5 A (B), class 4 C; 0 below.
+  public static char ClassTier(int cls,bool buyable){return cls>=6?(buyable?'A':'S'):cls==5?(buyable?'B':'A'):cls==4?'C':'0';}
+  // Backpacks: 40+ slots S, 30+ A when no trader sells one (a big bag you cannot just buy); 0 otherwise.
+  public static char BagTier(int capacity,bool buyable){return buyable?'0':capacity>=40?'S':capacity>=30?'A':'0';}
+  public static char Better(char a,char b){const string o="SABCD";int x=o.IndexOf(a),y=o.IndexOf(b);if(x<0)return b;if(y<0)return a;return x<=y?a:b;}
+ }
  public static class Loot {
   // The game's listing fee (tarkov.dev fleaMarket sellOfferFeeRate = sellRequirementFeeRate = 0.05), for one item listed
   // at price: VO = base value, VR = asking price. shortcut: no Intelligence Center / Hideout Management discount.

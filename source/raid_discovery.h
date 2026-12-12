@@ -19,8 +19,8 @@ inline std::wstring registry(HKEY hive,const std::wstring& path,REGSAM view){
     if(type==REG_EXPAND_SZ){wchar_t expanded[32768];DWORD n=ExpandEnvironmentStringsW(value,expanded,32768);if(!n||n>32768)return L"";return expanded;}
     return value;
 }
-inline std::wstring discover(){
-    // Running game is the best evidence, including custom and moved installs.
+// Running game is the best evidence, including custom and moved installs (Steam and BSG launcher installs can both exist).
+inline std::wstring running(){
     HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
     if(snapshot!=INVALID_HANDLE_VALUE){
         PROCESSENTRY32W entry={};entry.dwSize=sizeof(entry);std::wstring found;
@@ -33,8 +33,12 @@ inline std::wstring discover(){
             if(ok){auto root=parent(std::wstring(path,n));found=logs(root);if(found.empty())found=logs(parent(root));}
             if(!found.empty())break;
         }while(Process32NextW(snapshot,&entry));
-        CloseHandle(snapshot);if(!found.empty())return found;
+        CloseHandle(snapshot);return found;
     }
+    return L"";
+}
+inline std::wstring discover(){
+    {auto found=running();if(!found.empty())return found;}
     // BSG and Steam uninstall entries, both registry views, no drive-wide scan.
     for(HKEY hive:{HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})for(REGSAM view:{KEY_WOW64_64KEY,KEY_WOW64_32KEY})
         for(const wchar_t* name:{L"EscapeFromTarkov",L"Steam App 3932890"}){

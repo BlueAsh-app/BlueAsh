@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 #include <cstdio>
-HWND win=nullptr;const wchar_t* configPath=L"";std::wstring regString(const wchar_t*,const wchar_t*){return L"";}bool saveString(const wchar_t*,const wchar_t*,const std::wstring&){return true;}bool tarkovProcess(){return true;}
+HWND win=nullptr;const wchar_t* configPath=L"";std::wstring regString(const wchar_t*,const wchar_t*){return L"";}bool saveString(const wchar_t*,const wchar_t*,const std::wstring&){return true;}bool tarkovProcess(){return true;}std::wstring mapShotWarn;
 void reportProblem(const wchar_t*){}
 #include "tarkov_screen.h"
 #include "tarkov_keys.h"

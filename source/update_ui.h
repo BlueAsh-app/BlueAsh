@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.36.0";
+const wchar_t* appVersion=L"2.36.1";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -147,10 +147,11 @@ struct UpdateWatch {
 #endif
   if(!pendTitle.empty()&&now>=pendNext){pendNext=now+5000;if(!gameBusy()){auto t=pendTitle,x=pendText;pendTitle.clear();pendText.clear();notifyNow(t.c_str(),x.c_str());}}
   if(!started){started=true;next=now+20000;
-   // Right after an update the new version says so once; an update that failed after closing BlueAsh says why.
+   // Right after an update the new version says so once; an update that failed after closing BlueAsh says why
+   // (not when that very version is what runs now: installed again with the setup file after the failure).
    if(regString(configPath,L"LastVersion")!=appVersion){if(!regString(configPath,L"LastVersion").empty())notify((std::wstring(L"BlueAsh ")+appVersion+i18n::text(L"로 업데이트했습니다")).c_str(),i18n::text(L"바뀐 점은 업데이트 화면에서 볼 수 있습니다."));saveString(configPath,L"LastVersion",appVersion);}
    UpdateRun last;std::wstring locale;WIN32_FILE_ATTRIBUTE_DATA a={};auto p=progressPath();
-   if(readRun(last,&locale)&&locale==i18n::languageCode()&&last.state==L"error"&&GetFileAttributesExW(p.c_str(),GetFileExInfoStandard,&a)){FILETIME t;GetSystemTimeAsFileTime(&t);ULONGLONG age=((((ULONGLONG)t.dwHighDateTime<<32)|t.dwLowDateTime)-(((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime))/10000000ULL;
+   if(readRun(last,&locale)&&locale==i18n::languageCode()&&last.state==L"error"&&last.version!=appVersion&&GetFileAttributesExW(p.c_str(),GetFileExInfoStandard,&a)){FILETIME t;GetSystemTimeAsFileTime(&t);ULONGLONG age=((((ULONGLONG)t.dwHighDateTime<<32)|t.dwLowDateTime)-(((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime))/10000000ULL;
     if(age<600){run=last;reportProblem(failKind(last).c_str(),last.step);notify(i18n::text(L"업데이트하지 못했습니다"),last.step.c_str());}}
    }
   if(now>=next)check();}

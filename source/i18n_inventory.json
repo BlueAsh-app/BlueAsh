@@ -80,7 +80,7 @@
     "exclusion": ""
   },
   {
-    "key": "번개 같은 반응",
+    "key": "최상위 프로급",
     "files": [
       "aim_practice.h"
     ],
@@ -89,6 +89,14 @@
   },
   {
     "key": "프로급",
+    "files": [
+      "aim_practice.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "상위권",
     "files": [
       "aim_practice.h"
     ],
@@ -112,11 +120,17 @@
     "exclusion": ""
   },
   {
-    "key": "보통",
+    "key": "평균 이상",
     "files": [
-      "aim_practice.h",
-      "perf_ui.h",
-      "stability_ui.h"
+      "aim_practice.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "평균",
+    "files": [
+      "aim_practice.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -8827,6 +8841,15 @@
     "exclusion": ""
   },
   {
+    "key": "보통",
+    "files": [
+      "perf_ui.h",
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "낮음",
     "files": [
       "perf_ui.h",
@@ -10974,7 +10997,7 @@
     "exclusion": ""
   },
   {
-    "key": "설치를 찾지 못했습니다. 게임 실행 후 자동 재탐색합니다.",
+    "key": "로그 폴더를 자동으로 찾았습니다.",
     "files": [
       "raid_alert.h"
     ],
@@ -10982,7 +11005,7 @@
     "exclusion": ""
   },
   {
-    "key": "로그 폴더를 자동으로 찾았습니다.",
+    "key": "설치를 찾지 못했습니다. 게임 실행 후 자동 재탐색합니다.",
     "files": [
       "raid_alert.h"
     ],
@@ -10998,7 +11021,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.36.0\r\n알림: ",
+    "key": "BlueAsh 2.36.1\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -14385,6 +14408,22 @@
     "key": "진단 파일을 만들지 못했습니다.",
     "files": [
       "support_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "스크린샷 키 두 번째 칸이 %ls 키입니다 · %ls 키로 바꾸면 내 위치가 나옵니다",
+    "files": [
+      "tarkov_keys.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프를 한 번 껐다 켜야 지도에 내 위치가 나옵니다",
+    "files": [
+      "tarkov_keys.h"
     ],
     "localized": true,
     "exclusion": ""

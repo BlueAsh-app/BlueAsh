@@ -68,10 +68,10 @@ inline RECT sendRect(){return {W-24-130,H-20-38,W-24,H-20};}
 inline RECT skipRect(){return {W-24-130-12-110,H-20-38,W-24-130-12,H-20};}
 // 0-3 often, 10-12 bothered, 20 send, 21 skip
 inline int hit(POINT p){for(int i=0;i<4;i++){RECT r=freqRect(i);if(PtInRect(&r,p))return i;}for(int j=0;j<3;j++){RECT r=painRect(j);if(PtInRect(&r,p))return 10+j;}RECT s=sendRect();if(PtInRect(&s,p))return 20;RECT k=skipRect();return PtInRect(&k,p)?21:-1;}
-inline void send(){if(sending||!usageStats())return;std::wstring a=regString(configPath,L"UpdateSurvey");if(a.empty()||regString(configPath,L"UpdateSurveySent")==a)return;auto id=installId();if(id.empty())return;
+inline void send(){if(sending||!usageStats())return;std::wstring a=regString(configPath,L"UpdateSurvey");if(a.empty()&&regString(configPath,L"UpdateAsked")==L"1"){a=L"skip|";saveString(configPath,L"UpdateSurvey",a);} /* skipped on 2.36.0, before skips were sent */if(a.empty()||regString(configPath,L"UpdateSurveySent")==a)return;auto id=installId();if(id.empty())return;
     auto bar=a.find(L'|');if(bar==std::wstring::npos)return;std::wstring f=a.substr(0,bar),g=a.substr(bar+1);if(!srcask::valid(f)||!(g.empty()||srcask::valid(g)))return;
     sending=true;std::thread([id,f,g,a]{if(relayRequest(L"GET",L"/usage/survey?id="+id+L"&q=update&a="+f+L"&b="+g)==200)saveString(configPath,L"UpdateSurveySent",a);sending=false;}).detach();}
-inline void finish(bool answered){if(answered&&freq>=0)saveString(configPath,L"UpdateSurvey",std::wstring(freqCodes[freq])+L"|"+(pain>=0?painCodes[pain]:L""));saveString(configPath,L"UpdateAsked",L"1");if(card)DestroyWindow(card);send();}
+inline void finish(bool answered){saveString(configPath,L"UpdateSurvey",answered&&freq>=0?std::wstring(freqCodes[freq])+L"|"+(pain>=0?painCodes[pain]:L""):std::wstring(L"skip|")); /* skips are counted too (owner, 2026-12-11) */saveString(configPath,L"UpdateAsked",L"1");if(card)DestroyWindow(card);send();}
 inline void option(HDC dc,RECT c,const wchar_t* t,bool on,bool hot){roundBox(dc,c,on?RGB(28,48,98):hot?RGB(22,36,72):well,on?blue:hot?RGB(70,100,170):line,12);textAt(dc,t,c,font,on?RGB(255,255,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 inline LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){

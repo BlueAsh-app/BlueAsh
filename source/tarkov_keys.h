@@ -51,8 +51,17 @@ struct TarkovKeys{
     ULONGLONG next=0;
     static std::wstring path(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);return std::wstring(d)+L"\\Battlestate Games\\Escape from Tarkov\\Settings\\Control.ini";}
     static std::string narrow(const std::wstring& w){return std::string(w.begin(),w.end());}
+    // The map key must be MakeScreenshot's second binding for "my position". With the game closed BlueAsh adds it here within 5 s, so a
+    // warning is only for what it cannot do: a key of the player's own in that slot, or a game still running since the option was turned on.
+    void warnPoll(){
+        std::wstring w;std::string want=narrow(regString(configPath,L"MapScreenshotKey")),added=narrow(regString(configPath,L"MapScreenshotSet")),t;std::vector<std::string> shot;
+        if(!want.empty()&&regString(configPath,L"MapEnabled")!=L"0"&&regString(configPath,L"GameConfigConsent")!=L"0"&&TarkovScreen::read(path(),t)&&gamekeys::get(t,"MakeScreenshot",1,shot)&&std::find(shot.begin(),shot.end(),want)==shot.end()){
+            if(!shot.empty()&&shot[0]!=added){std::wstring o(shot[0].begin(),shot[0].end()),m(want.begin(),want.end());wchar_t b[256];swprintf(b,256,i18n::text(L"스크린샷 키 두 번째 칸이 %ls 키입니다 · %ls 키로 바꾸면 내 위치가 나옵니다"),o.c_str(),m.c_str());w=b;}
+            else if(tarkovProcess())w=i18n::text(L"타르코프를 한 번 껐다 켜야 지도에 내 위치가 나옵니다");}
+        if(w!=mapShotWarn){mapShotWarn=w;if(HWND row=GetDlgItem(win,39))InvalidateRect(row,nullptr,FALSE);}
+    }
     void poll(){
-        ULONGLONG now=GetTickCount64();if(now<next)return;next=now+5000;
+        ULONGLONG now=GetTickCount64();if(now<next)return;next=now+5000;warnPoll();
         std::string moves=narrow(regString(configPath,L"TarkovKeyMoves")),want=narrow(regString(configPath,L"MapScreenshotKey")),added=narrow(regString(configPath,L"MapScreenshotSet")),was=added;
         /* want==added is checked against the file too: the game rewrites Control.ini (key reset, settings change) and the map key was never put back */
         if(moves.empty()&&((want.empty()&&added.empty())||regString(configPath,L"GameConfigConsent")==L"0"))return;

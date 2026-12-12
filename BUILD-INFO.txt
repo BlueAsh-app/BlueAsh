@@ -1,2 +1,2 @@
-﻿BlueAsh 2.36.0 — 삭제 통계·AMD 그래픽 화면 조정·업데이트 안정성·배그 사운드 부스트 볼륨 복원 (2026-12-11)
+﻿BlueAsh 2.36.1 — BSG 런처·스팀 로그 폴더 자동 전환·업데이트 실패 오알림·열쇠 위치 툴팁 (2026-12-12)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

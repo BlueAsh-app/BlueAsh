@@ -802,9 +802,11 @@ bool pubgNew(){return aimLabNew()||soundNew();}
 namespace soundboost{bool on();} // sound_boost.h comes later (after the PUBG modules it uses)
 int textWidth(HDC dc,HFONT f,const wchar_t* s){SIZE z={};HGDIOBJ o=SelectObject(dc,f);GetTextExtentPoint32W(dc,s,lstrlenW(s),&z);SelectObject(dc,o);return z.cx;}
 void newBadge(HDC dc,int x,int cy){RECT b={x,cy-9,x+38,cy+9};roundBox(dc,b,RGB(255,86,118),RGB(255,120,146),9);textAt(dc,L"NEW",b,smallerFont(smallBold,2),RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+// Set by TarkovKeys: why the map key is not in the game's screenshot keys (no "my position"), shown in amber on the 인게임 지도 row.
+std::wstring mapShotWarn;
 void drawRow(HDC dc,RECT r,int id,const std::wstring& value,int pill){
     bool dashboardRow=id==63||id==64;const wchar_t* title=dashboardRow?i18n::text(id==63?L"타르코프":L"배그"):featureTitle(id);
-    const wchar_t* note=dashboardRow?featureTitle(id==63?33:47):featureNote(id);RECT t={r.left+18,r.top,r.right-(pill>=0?84:96),r.bottom};
+    const wchar_t* note=dashboardRow?featureTitle(id==63?33:47):featureNote(id);bool warn=id==39&&!mapShotWarn.empty();if(warn)note=mapShotWarn.c_str();RECT t={r.left+18,r.top,r.right-(pill>=0?84:96),r.bottom};
     int mid=(r.top+r.bottom)/2;
     if(dashboardRow){RECT tile={r.left+10,mid-28,r.left+66,mid+28};int game=id==63?0:1;
         if(!painting::art(dc,tile,gameart::get(game),16,gameart::anchor[game])){roundBox(dc,tile,tint,tint,14);RECT pad=tile;InflateRect(&pad,-12,-12);if(!painting::gamepad(dc,pad,blue,2.f))glyph(dc,0xE7FC,tile,tileFont,blue);}t.left=r.left+82;}
@@ -813,7 +815,7 @@ void drawRow(HDC dc,RECT r,int id,const std::wstring& value,int pill){
     {int kind=-1;COLORREF col=0;switch(id){case 33:kind=0;col=RGB(255,186,82);break;case 37:kind=1;col=RGB(70,208,146);break;case 39:kind=2;col=RGB(92,170,255);break;case 46:kind=3;col=RGB(172,138,255);break;
         case 47:kind=0;col=RGB(255,186,82);break;case 48:kind=2;col=RGB(92,170,255);break;case 79:kind=4;col=RGB(255,104,134);break;case 93:kind=5;col=RGB(64,206,214);break;}
      if(kind>=0&&painting::token){RECT tile={r.left+14,mid-20,r.left+54,mid+20};painting::feature(dc,tile,kind,col,rowFill);t.left=r.left+70;}}
-    if(note&&r.bottom-r.top>=50){RECT a=t;a.top=dashboardRow?mid-26:a.top+9;a.bottom=a.top+24;textAt(dc,title,a,dashboardRow?sectionFont:boldFont,ink);if(((id==79&&aimLabNew())||(id==93&&soundNew())))newBadge(dc,a.left+std::min(textWidth(dc,boldFont,title),(int)(a.right-a.left)-46)+10,(a.top+a.bottom)/2);a.top=a.bottom+2;a.bottom=dashboardRow?a.top+26:r.bottom-8;textAt(dc,note,a,smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    if(note&&r.bottom-r.top>=50){RECT a=t;a.top=dashboardRow?mid-26:a.top+9;a.bottom=a.top+24;textAt(dc,title,a,dashboardRow?sectionFont:boldFont,ink);if(((id==79&&aimLabNew())||(id==93&&soundNew())))newBadge(dc,a.left+std::min(textWidth(dc,boldFont,title),(int)(a.right-a.left)-46)+10,(a.top+a.bottom)/2);a.top=a.bottom+2;a.bottom=dashboardRow?a.top+26:r.bottom-8;textAt(dc,note,a,smallFont,warn?RGB(255,186,82):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
     else textAt(dc,title,t,smallFont,ink);
     int cy=(r.top+r.bottom)/2;
     // Toggles are a switch (cobalt track, knob right when on); rows that open something end in "value  >".
@@ -872,9 +874,11 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         // The language pill: white, cobalt while the mouse is on it (or its list is open).
         if(id==82)k=on?RGB(110,150,255):RGB(236,240,250);
         if(id==82){roundBox(dc,r,on?well:panel,line,r.bottom-r.top);std::wstring code=i18n::languageCode();for(auto& c:code)c=towupper(c);
-            textAt(dc,code,{r.left+14,r.top,r.right-26,r.bottom},boldFont,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            /* the code and its chevron as one group, centred in the pill */
+            SIZE cs={};{auto of=SelectObject(dc,boldFont);GetTextExtentPoint32W(dc,code.c_str(),(int)code.size(),&cs);SelectObject(dc,of);}int gx=r.left+((r.right-r.left)-(int)cs.cx-18)/2;
+            textAt(dc,code,{gx,r.top,gx+cs.cx+4,r.bottom},boldFont,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
             if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen p(painting::color(k),1.6f);p.SetStartCap(Gdiplus::LineCapRound);p.SetEndCap(Gdiplus::LineCapRound);
-                float x=(float)r.right-20,y=(float)(r.top+r.bottom)/2;g.DrawLine(&p,x-4,y-2,x,y+2);g.DrawLine(&p,x,y+2,x+4,y-2);}return;}
+                float x=(float)(gx+cs.cx+14),y=(float)(r.top+r.bottom)/2;g.DrawLine(&p,x-4,y-2,x,y+2);g.DrawLine(&p,x,y+2,x+4,y-2);}return;}
         softBox(dc,r,id==84?RGB(196,43,52):well,id==84?RGB(196,43,52):line,std::max(mh,mp),12);k=painting::mixColor(RGB(170,178,196),RGB(242,246,255),std::max(mh,mp));
         if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen p(painting::color(id==84?painting::mixColor(k,RGB(255,255,255),std::max(mh,mp)):k),1.5f);p.SetStartCap(Gdiplus::LineCapRound);p.SetEndCap(Gdiplus::LineCapRound);
             float cx=(float)(r.left+r.right)/2,cy=(float)(r.top+r.bottom)/2;if(id==83)g.DrawLine(&p,cx-6,cy,cx+6,cy);else if(id==85){if(IsZoomed(win)){g.DrawRectangle(&p,cx-5,cy-3,8.f,8.f);g.DrawLine(&p,cx-2,cy-6,cx+6,cy-6);g.DrawLine(&p,cx+6,cy-6,cx+6,cy+2);}else g.DrawRectangle(&p,cx-5,cy-5,10.f,10.f);}else{g.DrawLine(&p,cx-5,cy-5,cx+5,cy+5);g.DrawLine(&p,cx+5,cy-5,cx-5,cy+5);}}
@@ -946,8 +950,8 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         if(!drawn)glyph(dc,id==1?0xE7F6:0xE7FC,art,iconBig,ic);
         int right=c.right-20;
         if(selected){std::wstring use=i18n::text(L"사용 중");SIZE ts={};auto of=SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,use.c_str(),(int)use.size(),&ts);SelectObject(dc,of);
-            RECT pill={c.right-18-(ts.cx+52),c.top+16,c.right-18,c.top+46};roundBox(dc,pill,RGB(24,54,130),RGB(56,100,214),30);
-            textAt(dc,use,{pill.left+14,pill.top,pill.right-34,pill.bottom},smallFont,RGB(176,204,255));int kx=pill.right-19,ky=(pill.top+pill.bottom)/2;
+            RECT pill={c.right-18-(ts.cx+56),c.top+16,c.right-18,c.top+46}; /* 14 px inside on both ends */roundBox(dc,pill,RGB(24,54,130),RGB(56,100,214),30);
+            textAt(dc,use,{pill.left+14,pill.top,pill.right-38,pill.bottom},smallFont,RGB(176,204,255));int kx=pill.right-23,ky=(pill.top+pill.bottom)/2;
             painting::circle(dc,{kx-9,ky-9,kx+9,ky+9},RGB(255,255,255),CLR_NONE);painting::circle(dc,{kx-4,ky-4,kx+4,ky+4},blue,CLR_NONE);right=pill.left-8;}
         else{int cx=c.right-30,cy=c.top+30;painting::circle(dc,{cx-11,cy-11,cx+11,cy+11},CLR_NONE,hover?ink:muted,1.8f);right=cx-20;}
         int x=c.left+124;COLORREF note=selected?RGB(196,210,238):muted;
@@ -1512,7 +1516,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.36.0")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.36.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1527,7 +1531,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.0",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

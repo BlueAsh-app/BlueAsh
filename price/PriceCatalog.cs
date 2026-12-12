@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 namespace ModeSwitchPrice {
  // PriceMax is set only on a merged entry (several items sharing one display name) whose prices differ.
- public class Item { public string Id{get;set;} public string Name{get;set;} public bool Banned{get;set;} public double? Price{get;set;} public double? PriceMax{get;set;} public double? Offers{get;set;} public string Updated{get;set;} public string Mode{get;set;} public string Category{get;set;} public string Ids{get;set;} public bool Grid{get;set;} public double? TraderPrice{get;set;} public string TraderId{get;set;}
+ public class Item { public int Capacity{get;set;} public int ArmorClass{get;set;} public string Material{get;set;} public bool Plate{get;set;} public bool Key{get;set;} /* Key: tarkov.dev type "keys" (keys and keycards; their handbook leaf is often a map name) */ /* backpack slots; armour class and material (plates, armour, helmets) */ public string Id{get;set;} public string Name{get;set;} public bool Banned{get;set;} public double? Price{get;set;} public double? PriceMax{get;set;} public double? Offers{get;set;} public string Updated{get;set;} public string Mode{get;set;} public string Category{get;set;} public string Ids{get;set;} public bool Grid{get;set;} public double? TraderPrice{get;set;} public string TraderId{get;set;}
   // Flea base value (fee), grid size, stack size, rounds of ammo, and trader offers "trader|level|unlock quest;..." (empty quest = no quest).
   public double Base{get;set;} public int Slots{get;set;} public int Stack{get;set;} public bool Ammo{get;set;} public string Buy{get;set;}
   // A weapon preset (modded gun): the ids of the parts it is built from, comma separated; empty for other items.
@@ -67,11 +67,13 @@ namespace ModeSwitchPrice {
     var key=v.Contains("name")?Convert.ToString(v["name"]):null;var name=key!=null&&names.Contains(key)?Convert.ToString(names[key]):null;
     if(string.IsNullOrEmpty(name)&&key!=null&&!hexName.IsMatch(key))name=key;if(string.IsNullOrEmpty(name))continue;
     var types=v.Contains("types")?v["types"] as IEnumerable:null;if(types==null)continue;
-    bool banned=false,ammo=false,grenade=false,box=false;foreach(var t in types){if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;if("ammoBox".Equals(t))box=true;}ammo&=!grenade;string tid;
+    bool banned=false,ammo=false,grenade=false,box=false,plate=false,keyType=false;foreach(var t in types){if("armorPlate".Equals(t))plate=true;if("keys".Equals(t))keyType=true;if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;if("ammoBox".Equals(t))box=true;}ammo&=!grenade;string tid;
     if(box){var inside=v.Contains("containsItems")?v["containsItems"] as IEnumerable:null;if(inside!=null)foreach(var c in inside){var ci=c as IDictionary;if(ci!=null&&ci["item"]!=null){boxRound[id]=Convert.ToString(ci["item"]);break;}}}
+    var allProps=v.Contains("properties")?v["properties"] as IDictionary:null;int cap=0,cls=0;string mat="";
+    if(allProps!=null){if("ItemPropertiesBackpack".Equals(allProps["propertiesType"]))cap=(int)(Number(allProps,"capacity")??0);if(allProps.Contains("material")&&allProps["material"]!=null){mat=Convert.ToString(allProps["material"]);cls=(int)(Number(allProps,"class")??0);}}
     int pen=0,dmg=0;var props=ammo&&v.Contains("properties")?v["properties"] as IDictionary:null;if(props!=null){pen=(int)(Number(props,"penetrationPower")??0);dmg=(int)((Number(props,"damage")??0)*Math.Max(1,Number(props,"projectileCount")??1));}
     result.Add(new Item{Id=id,Name=name,Banned=banned,Price=Number(v,"lastLowPrice"),Offers=Number(v,"lastOfferCount"),Updated=v.Contains("updated")?Convert.ToString(v["updated"]):"",Mode=mode,Category=Leaf(v,handbook),Grid=v.Contains("hasGrid")&&true.Equals(v["hasGrid"]),TraderPrice=BestTrader(v,out tid),TraderId=tid,
-     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v),Parts=PresetParts(v),Pen=pen,Damage=dmg,Box=box});
+     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v),Parts=PresetParts(v),Pen=pen,Damage=dmg,Box=box,Capacity=cap,ArmorClass=cls,Material=mat,Plate=plate,Key=keyType});
    }
    var byId=new Dictionary<string,Item>();foreach(var r in result)byId[r.Id]=r;
    foreach(var r in result){string rid;Item round;if(r.Box&&boxRound.TryGetValue(r.Id,out rid)&&byId.TryGetValue(rid,out round)){r.Pen=round.Pen;r.Damage=round.Damage;if(!string.IsNullOrEmpty(round.Buy))r.Buy=string.IsNullOrEmpty(r.Buy)?round.Buy:r.Buy+";"+round.Buy;}}
@@ -106,7 +108,7 @@ namespace ModeSwitchPrice {
     if(live){if(min==null||r.Price<min)min=r.Price;if(max==null||r.Price>max)max=r.Price;}
    }
    return new Item{Id=same[0].Id,Name=same[0].Name,Banned=banned,Price=min,PriceMax=max.HasValue&&min.HasValue&&max.Value>min.Value*1.15?max:null,
-    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy,Parts=same[0].Parts,Pen=same[0].Pen,Damage=same[0].Damage,Box=same[0].Box};
+    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy,Parts=same[0].Parts,Pen=same[0].Pen,Damage=same[0].Damage,Box=same[0].Box,Capacity=same[0].Capacity,ArmorClass=same[0].ArmorClass,Material=same[0].Material,Plate=same[0].Plate,Key=same[0].Key};
   }
   static Snapshot Build(IList<Item> rows,DateTime time){
    var groups=new Dictionary<string,List<Item>>();
@@ -180,19 +182,19 @@ namespace ModeSwitchPrice {
    try{
     if(OwnDisplay&&File.Exists(displayPath))try{displayNames=new JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Deserialize<Dictionary<string,string>>(File.ReadAllText(displayPath,Encoding.UTF8));}catch{}
     if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);
-    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5"&&head[0]!="v6"&&head[0]!="v7")||head[1]!=Mode)return false;
+    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5"&&head[0]!="v6"&&head[0]!="v7"&&head[0]!="v8"&&head[0]!="v9")||head[1]!=Mode)return false;
     var rows=new List<Item>();
     for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');if(f.Length<7)continue;rows.Add(new Item{Id=f[0],Name=f[1],Banned=f[2]=="1",Price=Opt(f[3]),Offers=Opt(f[4]),Updated=f[5],Mode=Mode,Category=f[6],Grid=f.Length>7&&f[7]=="1",TraderPrice=f.Length>8?Opt(f[8]):null,TraderId=f.Length>9?f[9]:"",
-     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:"",Parts=f.Length>15?f[15]:"",Pen=f.Length>16?(int)(Opt(f[16])??0):0,Damage=f.Length>17?(int)(Opt(f[17])??0):0,Box=f.Length>18&&f[18]=="1"});}
-    if(rows.Count<1)return false;Load(rows,head[0]!="v7"?DateTime.MinValue /* older caches lack the ammo columns: refreshed at once */:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
+     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:"",Parts=f.Length>15?f[15]:"",Pen=f.Length>16?(int)(Opt(f[16])??0):0,Damage=f.Length>17?(int)(Opt(f[17])??0):0,Box=f.Length>18&&f[18]=="1",Capacity=f.Length>19?(int)(Opt(f[19])??0):0,ArmorClass=f.Length>20?(int)(Opt(f[20])??0):0,Material=f.Length>21?f[21]:"",Plate=f.Length>22&&f[22]=="1",Key=f.Length>23&&f[23]=="1"});}
+    if(rows.Count<1)return false;Load(rows,head[0]!="v9"?DateTime.MinValue /* older caches lack the armour and backpack columns: refreshed at once */:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
    }catch{return false;}
   }
   static double? Opt(string s){double d;return double.TryParse(s,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out d)?d:(double?)null;}
   static string Cell(string s){return (s??"").Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');}
   static string Num(double? d){return d.HasValue?d.Value.ToString("R",System.Globalization.CultureInfo.InvariantCulture):"";}
   void SaveCache(IList<Item> rows,DateTime time){
-   var sb=new StringBuilder();sb.Append("v7\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
-   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\t').Append(Cell(r.Parts)).Append('\t').Append(r.Pen).Append('\t').Append(r.Damage).Append('\t').Append(r.Box?"1":"0").Append('\n');
+   var sb=new StringBuilder();sb.Append("v9\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\t').Append(Cell(r.Parts)).Append('\t').Append(r.Pen).Append('\t').Append(r.Damage).Append('\t').Append(r.Box?"1":"0").Append('\t').Append(r.Capacity).Append('\t').Append(r.ArmorClass).Append('\t').Append(Cell(r.Material)).Append('\t').Append(r.Plate?"1":"0").Append('\t').Append(r.Key?"1":"0").Append('\n');
    var temp=cachePath+".tmp";File.WriteAllText(temp,sb.ToString(),new UTF8Encoding(false));if(File.Exists(cachePath))File.Replace(temp,cachePath,null);else File.Move(temp,cachePath);
   }
 
@@ -436,7 +438,7 @@ namespace ModeSwitchPrice {
  public static class MyKeys {
   static readonly System.Web.Script.Serialization.JavaScriptSerializer js=new System.Web.Script.Serialization.JavaScriptSerializer();
   static readonly object gate=new object();
-  public static bool IsKey(Item item){return item!=null&&item.Category!=null&&item.Category.IndexOf("key",StringComparison.OrdinalIgnoreCase)>=0;}
+  public static bool IsKey(Item item){return item!=null&&(item.Key||item.Category!=null&&item.Category.IndexOf("key",StringComparison.OrdinalIgnoreCase)>=0);}
   // my-keys.json (mode -> key id -> name) is shared with the map's key list (CompanionUI KeyPanel), which reloads
   // when the file changes: the inspect window's "지도에 열쇠 등록" button and the list stay the same list.
   static Dictionary<string,object> Read(string path){try{var root=File.Exists(path)?js.Deserialize<Dictionary<string,object>>(File.ReadAllText(path)):null;return root??new Dictionary<string,object>();}catch{return new Dictionary<string,object>();}}

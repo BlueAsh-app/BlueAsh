@@ -90,7 +90,8 @@ void reactInput(long dx,long dy,USHORT buttons){double t=now();
     if(!(buttons&RI_MOUSE_LEFT_BUTTON_DOWN))return;
     if(rx.step==1&&opt.test==1){rx.step=4;rx.stepAt=t;return;} // too early
     if(rx.step!=2||!rx.shownAt)return;
-    if(opt.test==1){rx.last=(t-rx.shownAt)*1000;rx.ms.push_back(rx.last);rx.step=3;rx.stepAt=t;return;}
+    if(opt.test==1){double ms=(t-rx.shownAt)*1000;if(ms<100){rx.step=4;rx.stepAt=t;return;} /* faster than a human can react: a guess, that round again */
+        rx.last=ms;rx.ms.push_back(rx.last);rx.step=3;rx.stepAt=t;return;}
     bool hit=std::hypot(tYaw-rx.aimX,tPitch-rx.aimY)<=opt.radius;bursts.push_back({tYaw,tPitch,t,hit});
     if(hit){rx.last=(t-rx.shownAt)*1000;rx.ms.push_back(rx.last);targetUp=false;rx.step=3;rx.stepAt=t;}else rx.misses++;}
 #ifdef BLUEASH_TT
@@ -134,7 +135,9 @@ void paintDiag(HDC dc,int W,int H,HFONT big,HFONT small,const std::function<void
         say(s,H*3/5+H/12+H/28,small,m>0?RGB(96,210,150):RGB(240,180,90));}
     say(i18n::text(L"Esc: 닫기"),H-H/18,small,RGB(110,124,154));}
 // The reaction tests' cards, in the same look as the analysis (glass cards, cobalt, white).
-const wchar_t* gradeOf(double ms,int test){double k=test==1?1:2.1;return i18n::text(ms<170*k?L"번개 같은 반응":ms<200*k?L"프로급":ms<240*k?L"매우 빠름":ms<280*k?L"빠름":ms<330*k?L"보통":L"조금 느림");}
+// Strict on purpose (owner, 2026-12-12: 프로급 came too easily): times run from the frame being drawn to the raw click, a few ms
+// before the monitor shows it, so they read faster than browser tests; pro players average about 150-170 ms here.
+const wchar_t* gradeOf(double ms,int test){double k=test==1?1:2.1;return i18n::text(ms<150*k?L"최상위 프로급":ms<170*k?L"프로급":ms<190*k?L"상위권":ms<215*k?L"매우 빠름":ms<240*k?L"빠름":ms<270*k?L"평균 이상":ms<310*k?L"평균":L"조금 느림");}
 void glass(Gdiplus::Graphics& g,RECT r,int round);double easeOut(double u);Gdiplus::Color argb(int a,COLORREF c);
 void reactCards(Gdiplus::Graphics& g,HDC dc,int W,int H,double t,HFONT big,HFONT mid,HFONT small){
     static HFONT huge=nullptr;static int hugeH=0;if(hugeH!=H){if(huge)DeleteObject(huge);hugeH=H;huge=CreateFontW(-std::max(48,H/9),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,i18n::fontFamily());}

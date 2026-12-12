@@ -123,7 +123,7 @@ namespace ModePulse {
    }else Input.Watch(new int[0]);
    if(warmAt!=null&&DateTime.UtcNow>=warmAt.Value){warmAt=null;if(mapsOn){try{map.Warm();}catch{}}}
    // Flea market sales from the game's log (every 3 s): sent to the phone together, at most once a minute (the relay's limit).
-   if(now>=fleaNext){fleaNext=now.AddSeconds(3);foreach(var sale in FleaSales.Poll(questLogs)){fleaPending.Add(sale);if(fleaSince==null)fleaSince=now;}
+   if(now>=fleaNext){fleaNext=now.AddSeconds(3);var sold=FleaSales.Poll(questLogs).ToList();FleaToday(sold);foreach(var sale in sold){fleaPending.Add(sale);if(fleaSince==null)fleaSince=now;}
     if(!phonePaired){fleaPending.Clear();fleaSince=null;}
     if(fleaPending.Count>0&&(now-fleaSince.Value).TotalSeconds>=10&&now>=fleaSentAt.AddSeconds(61)){var names=FleaNames();
      var first=fleaPending[0];string name;if(!names.TryGetValue(first.Item,out name))name="?";bool sent;
@@ -151,12 +151,18 @@ namespace ModePulse {
     }}catch(Exception ex){DStatus(Message(ex));}noticeTask=null;}
   }
   // raid-state.txt from BlueAsh.exe: pid, map, role, raid id, phase, serial, tick, entered tick.
+  string boardSent="";
   void RaidState(string[] state,DateTime now){
    if(state.Length<7||state[0]!=parentId.ToString(CultureInfo.InvariantCulture))return;
    var serial=state[0]+":"+state[5];var raid=state[3];var phase=state[4];raidPhase=phase;
    if(serial!=lastSerial||(raid.Length>0&&raid!=lastRaid)||phase=="ended"){ResetRaid();pendingNotice=null;lastSerial=serial;lastRaid=raid;}
    var mapName=state[1];if(mapName=="factory4_night")mapName="factory4_day";if(mapName=="sandbox_high")mapName="sandbox";
    var found=CatalogRow(r=>S(r,"id")==mapName);if(found!=null)map.Maps.SelectedItem=S(found,"displayName");
+   // The phone's raid card: phase and map when either changes; the start from the main app's tick when the raid began (line 8).
+   var boardPhase=phase=="loading"||phase=="started"?phase:"none";var boardMap=found!=null?S(found,"displayName"):"";
+   if(boardPhase+"|"+boardMap!=boardSent){boardSent=boardPhase+"|"+boardMap;long entered=0;if(state.Length>7)long.TryParse(state[7],out entered);
+    long since=boardPhase=="started"?DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-(entered>0?Math.Max(0,(long)Input.GetTickCount64()-entered):0):0;
+    PhoneBoard("raid",new Dictionary<string,object>{{"phase",boardPhase},{"map",boardPhase=="none"?"":boardMap},{"since",since}});}
    if(state[2]=="PMC"||state[2]=="SCAV")map.Role.SelectedItem=state[2];else map.State.Text=T("역할 미확정 · PMC/SCAV 직접 선택 필요");
    var schedule=RaidExits.Schedule(state,(long)Input.GetTickCount64(),autoExitKey);
    if(schedule!=null){autoExitKey=schedule.Key;if(mapsOn){autoExits=schedule;autoQuiet=0;lastFrame.Clear();}}

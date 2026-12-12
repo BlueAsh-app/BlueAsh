@@ -63,7 +63,7 @@ LRESULT CALLBACK donateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         bool one=donateSingle();int y=one?-58:0;donatePlate={36,134+y,316,414+y};
         if(one){ // One page for any amount (Ko-fi): QR card on the left, a short pitch with three reasons on the right.
             donatePlate={36,40,316,320};
-            HWND head=pageLabel(h,i18n::text(L"BlueAsh를 응원해 주세요"),436,48,380,34,0);SendMessageW(head,WM_SETFONT,(WPARAM)cardFont,TRUE);
+            HWND head=pageLabel(h,i18n::text(L"BlueAsh를 응원해 주세요"),436,55,380,34,0); /* centred on the cup disc (y 72) */SendMessageW(head,WM_SETFONT,(WPARAM)cardFont,TRUE);
             pageLabel(h,i18n::text(L"찍으면 Ko-fi 후원 페이지가 열립니다. 금액은 원하는 만큼 정하고 응원 메시지도 남길 수 있습니다. 카드나 페이팔로 결제합니다."),364,116,452,72,0);
             const wchar_t* reasons[]={L"서버 비용에 씁니다 · 지도 데이터와 휴대폰 알림 서버",L"새 기능과 지원 게임을 늘리는 데 씁니다",L"남겨 주신 응원 메시지는 모두 읽습니다"};
             for(int i=0;i<3;i++)pageLabel(h,i18n::text(reasons[i]),404,208+i*44,412,28,0);
