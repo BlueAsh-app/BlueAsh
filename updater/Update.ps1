@@ -127,15 +127,20 @@ try {
  $script:stage='launch'
  Report 'working' (U '새 버전이 잘 켜지는지 확인하는 중…') 1
  $new=Start-Process -FilePath (Join-Path $Install 'BlueAsh.exe') -WorkingDirectory $Install -PassThru
- $alive=$false;$until=[DateTime]::UtcNow.AddSeconds(30)
- while([DateTime]::UtcNow -lt $until){Start-Sleep -Milliseconds 500
-  if(Test-NewWindow){Start-Sleep -Seconds 5;$alive=Test-NewWindow;break}}
+ # 30 s for a window, up to 90 s while the new process is still starting (an antivirus scan of the new exe can hold it).
+ $alive=$false;$start=[DateTime]::UtcNow;$why=''
+ while(([DateTime]::UtcNow-$start).TotalSeconds -lt 90){Start-Sleep -Milliseconds 500
+  if(Test-NewWindow){Start-Sleep -Seconds 5;$alive=Test-NewWindow;if(!$alive){$why='window closed'};break}
+  if(([DateTime]::UtcNow-$start).TotalSeconds -ge 30 -and $new.HasExited){break}}
  if(!$alive){
+  if(!$why){$why=$(if($new.HasExited){'exit 0x{0:X8}' -f $new.ExitCode}else{'no window'})}
+  $others=@(Get-Process BlueAsh -ErrorAction SilentlyContinue|Where-Object{$_.Id -ne $new.Id}).Count;if($others){$why+=" · other BlueAsh $others"}
   try{if(!$new.HasExited){$new.Kill();[void]$new.WaitForExit(5000)}}catch{}
-  foreach($p in Get-Process BlueAsh -ErrorAction SilentlyContinue){try{if($p.Path -and $p.Path -ieq (Join-Path $Install 'BlueAsh.exe')){$p.Kill();[void]$p.WaitForExit(5000)}}catch{}}
+  # PathOf, not .Path: an elevated new copy has no readable .Path and was left running, so the restore found the exe in use.
+  foreach($p in Get-Process BlueAsh -ErrorAction SilentlyContinue){try{$pp=[ModeSwitchUpdateNative]::PathOf([uint32]$p.Id);if($pp -and $pp -ieq (Join-Path $Install 'BlueAsh.exe')){$p.Kill();[void]$p.WaitForExit(5000)}}catch{}}
   if(!(Test-Path -LiteralPath (Join-Path $Install 'BlueAsh.exe'))){$script:stage='antivirus'}
   $restored=Restore-UpdatePlan $changed
-  throw (U $(if($restored){'새 버전이 정상적으로 켜지지 않아 이전 버전으로 되돌렸습니다.'}else{'새 버전이 켜지지 않았고 이전 버전 복구도 일부 실패했습니다. 백업 위치: {0}'}) @($backup))
+  throw ((U $(if($restored){'새 버전이 정상적으로 켜지지 않아 이전 버전으로 되돌렸습니다.'}else{'새 버전이 켜지지 않았고 이전 버전 복구도 일부 실패했습니다. 백업 위치: {0}'}) @($backup))+" ($why)")
  }
  # Installed with the setup program (installer/BlueAsh.iss, same AppId): Control Panel reads the version from the setup's
  # uninstall entry, so it follows the update. Only an entry that points at this install folder is touched.

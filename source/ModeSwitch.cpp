@@ -1512,11 +1512,18 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
             if(CreateProcessW(target.c_str(),&line[0],nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return 0;}}}
     HANDLE mutex=CreateMutexW(nullptr,TRUE,L"Local\\ModeSwitch-DisplayAudio-v1");
     if(!mutex)return 1;
+    // An older copy still running (another install folder, or an older version left in the tray) used to stop the new one
+    // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
+    if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
+        auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.36.2")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+            if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
+            DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.36.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.36.2")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1531,7 +1538,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.2",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

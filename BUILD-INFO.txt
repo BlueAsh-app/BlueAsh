@@ -1,2 +1,2 @@
-﻿BlueAsh 2.36.1 — BSG 런처·스팀 로그 폴더 자동 전환·업데이트 실패 오알림·열쇠 위치 툴팁 (2026-12-12)
+﻿BlueAsh 2.36.2 — 업데이트 실패(다른 BlueAsh가 켜져 있을 때) 해결 (2026-12-12)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).
