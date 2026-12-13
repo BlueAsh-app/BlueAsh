@@ -92,7 +92,7 @@ namespace ModePulse {
   void BuildMapWindow(){
    map=new MapWindow();
    foreach(var name in catalog.Select(r=>S(r,"displayName")).Distinct())map.Maps.Items.Add(name);map.Maps.SelectedIndex=0;
-   map.MapKey=config.mapKey;map.SavedBounds=config.mapBounds;map.SetDetached(config.mapDetached);map.BoundsSaved+=delegate{config.mapBounds=map.SavedBounds;try{config.Save(settingsPath);}catch{}};
+   map.MapKey=config.mapKey;map.SavedBounds=config.mapBounds;map.PopupBounds=config.mapPopup;map.SetDetached(config.mapDetached);map.SetFull(config.mapFull,false);map.BoundsSaved+=delegate{config.mapBounds=map.SavedBounds;config.mapPopup=map.PopupBounds;config.mapFull=map.Full;try{config.Save(settingsPath);}catch{}};
    map.Canvas.FullscreenFix+=delegate{var w=FindWindow("ModeSwitch",null);if(w!=IntPtr.Zero)PostMessage(w,0x8000+208,IntPtr.Zero,IntPtr.Zero);};
    // Map markers (exits, transits, PMC spawns, bosses, cultists) from the Fandom interactive maps: the snapshot shipped
    // in maps/markers.json, replaced by a copy refreshed at most daily in the background. The user's own pin edits

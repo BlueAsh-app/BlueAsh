@@ -1098,6 +1098,8 @@ namespace ModePulse {
   // floor name under the dot ("나 · 1층"), and for a floor drawn beside the outer map the same spot on the outer map (ghost ring)
   public string MeFloor,MePlace;public bool MeGhost;public float MeGhostX,MeGhostY;
   public float Zoom=1,PanX,PanY;
+  // Below 1 the whole map shrinks inside the window, leaving room for the boss box, the team list and the banners over it.
+  public const float MinZoom=0.5f;
   // Edit mode: click empty map = new pin, drag a pin = move it, right-click a pin = delete. Dirty tells the
   // helper script to save; SelectionChanged lets the window bind its editor fields to Selected.
   public bool EditMode,Dirty;public Pin Selected;public event EventHandler SelectionChanged;
@@ -1133,13 +1135,13 @@ namespace ModePulse {
   new float Scale{get{return MapImage==null?1:Math.Min((float)Width/MapImage.Width,(float)Height/MapImage.Height)*Zoom;}}
   PointF Origin{get{return MapImage==null?PointF.Empty:new PointF((Width-MapImage.Width*Scale)/2+PanX,(Height-MapImage.Height*Scale)/2+PanY);}}
   // Premultiplied ARGB is GDI+'s fastest source format for scaled blits.
-  public void LoadMap(string path){var previous=MapImage;using(var original=Image.FromFile(path)){var b=new Bitmap(original.Width,original.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);using(var g=Graphics.FromImage(b))g.DrawImage(original,0,0,original.Width,original.Height);MapImage=b;}if(previous!=null)previous.Dispose();if(cache!=null){cache.Dispose();cache=null;}Zoom=1;PanX=PanY=0;Invalidate();}
+  public void LoadMap(string path){var previous=MapImage;using(var original=Image.FromFile(path)){var b=new Bitmap(original.Width,original.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);using(var g=Graphics.FromImage(b))g.DrawImage(original,0,0,original.Width,original.Height);MapImage=b;}if(previous!=null)previous.Dispose();if(cache!=null){cache.Dispose();cache=null;}Zoom=Math.Min(1,Zoom);PanX=PanY=0;Invalidate();}
   public void ResetView(){Zoom=1;PanX=PanY=0;Invalidate();}
   // Fast bilinear while dragging/zooming, one high-quality redraw 150 ms after movement stops.
   void Moved(){moving=true;settle.Stop();settle.Start();Invalidate();}
   // Zoom about a point (cursor or centre) so the spot under it stays put.
   public void ZoomAt(float factor,Point at){
-   if(MapImage==null)return;float z=Math.Max(1,Math.Min(8,Zoom*factor));if(z==Zoom)return;var o=Origin;float s=Scale;
+   if(MapImage==null)return;float z=Math.Max(MinZoom,Math.Min(8,Zoom*factor));if((Zoom<1&&z>1)||(Zoom>1&&z<1))z=1; /* stop at "fit" on the way */if(z==Zoom)return;var o=Origin;float s=Scale;
    float mx=(at.X-o.X)/s,my=(at.Y-o.Y)/s;Zoom=z;float s2=Scale;
    float baseX=(Width-MapImage.Width*s2)/2,baseY=(Height-MapImage.Height*s2)/2;PanX=at.X-mx*s2-baseX;PanY=at.Y-my*s2-baseY;Moved();
   }
@@ -2263,19 +2265,34 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   // Detached (map settings "지도를 별도 창으로"): an ordinary window that stays where the player put it (a second monitor),
   // not on top, never taking focus from the game; the map key then refreshes it instead of opening and closing it.
   public bool Detached{get;private set;}public string SavedBounds="";public event EventHandler BoundsSaved;
-  public void SetDetached(bool on){if(Detached==on)return;Detached=on;TopMost=!on;ShowInTaskbar=on;Padding=new Padding(on?5:1);if(on)ReturnTo=IntPtr.Zero;}
+  public void SetDetached(bool on){if(Detached==on)return;Detached=on;TopMost=!on;ShowInTaskbar=on;normalBounds=Rectangle.Empty;if(on)ReturnTo=IntPtr.Zero;}
+  // The map over the game has its own saved spot and size (PopupBounds). Full screen (header button, F11, double-click on the
+  // header) covers the game's area, or the monitor the window is on, and is remembered; leaving it restores the last size.
+  public string PopupBounds="";public bool Full{get;private set;}Rectangle normalBounds,gameArea,moveStart;Button fullButton;
+  public void SetFull(bool on,bool save=true){if(Full==on)return;CloseCard();if(on&&Visible)normalBounds=Bounds;Full=on;Padding=new Padding(on?0:5);fullButton.BackColor=on?Theme.Accent:Theme.Field;
+   if(Visible)Bounds=on?FullArea():normalBounds.IsEmpty?NormalBounds():normalBounds;if(save)SaveBounds();}
+  Rectangle FullArea(){if(!Detached)return gameArea;var r=normalBounds.IsEmpty?NormalBounds():normalBounds;return Screen.FromRectangle(r).Bounds;}
+  void SaveBounds(){var h=BoundsSaved;if(h!=null)h(this,EventArgs.Empty);}
+  // Where the window goes when not full screen: the saved spot, else centred over the game at ~half the screen.
+  Rectangle NormalBounds(){var a=gameArea;var saved=Detached?Saved():SavedPopup();if(saved!=null)return saved.Value;
+   int h=(int)(a.Height*0.82),w=Math.Min((int)(a.Width*0.94),Math.Max((int)(a.Width*0.5),(int)(h*1.15))+(int)(290*DeviceDpi/96f));return new Rectangle(a.X+(a.Width-w)/2,a.Y+(a.Height-h)/2,w,h);}
+  // Only while it still lies over the game (another monitor or resolution since: centred again).
+  Rectangle? SavedPopup(){var r=Parse(PopupBounds);if(r==null)return null;var i=Rectangle.Intersect(gameArea,r.Value);return i.Width>=200&&i.Height>=150?r:null;}
   protected override bool ShowWithoutActivation{get{return Detached;}}
-  // The 5 px rim of the detached window resizes it like a normal window (the header still moves it).
+  // The 5 px rim resizes the window like a normal one (the header still moves it); near a corner it resizes both ways.
   protected override void WndProc(ref Message m){
-   if(m.Msg==0x84&&Detached&&WindowState==FormWindowState.Normal){var p=PointToClient(new Point((short)(m.LParam.ToInt64()&0xFFFF),(short)((m.LParam.ToInt64()>>16)&0xFFFF)));int e=6;
-    bool l=p.X<e,r=p.X>=ClientSize.Width-e,t=p.Y<e,b=p.Y>=ClientSize.Height-e;
+   if(m.Msg==0x84&&!Full&&WindowState==FormWindowState.Normal){var p=PointToClient(new Point((short)(m.LParam.ToInt64()&0xFFFF),(short)((m.LParam.ToInt64()>>16)&0xFFFF)));int e=6;
+    bool l=p.X<e,r=p.X>=ClientSize.Width-e,t=p.Y<e,b=p.Y>=ClientSize.Height-e;int c=20;
+    if(t||b){l=p.X<c;r=p.X>=ClientSize.Width-c;}else if(l||r){t=p.Y<c;b=p.Y>=ClientSize.Height-c;}
     if(t&&l){m.Result=new IntPtr(13);return;}if(t&&r){m.Result=new IntPtr(14);return;}if(b&&l){m.Result=new IntPtr(16);return;}if(b&&r){m.Result=new IntPtr(17);return;}
     if(l){m.Result=new IntPtr(10);return;}if(r){m.Result=new IntPtr(11);return;}if(t){m.Result=new IntPtr(12);return;}if(b){m.Result=new IntPtr(15);return;}}
    base.WndProc(ref m);}
-  protected override void OnResizeEnd(EventArgs e){base.OnResizeEnd(e);if(Detached&&WindowState==FormWindowState.Normal){SavedBounds=Bounds.X+","+Bounds.Y+","+Bounds.Width+","+Bounds.Height;var h=BoundsSaved;if(h!=null)h(this,EventArgs.Empty);}}
+  protected override void OnResizeBegin(EventArgs e){moveStart=Bounds;base.OnResizeBegin(e);}
+  protected override void OnResizeEnd(EventArgs e){base.OnResizeEnd(e);if(Full||WindowState!=FormWindowState.Normal||Bounds==moveStart)return;
+   var s=Bounds.X+","+Bounds.Y+","+Bounds.Width+","+Bounds.Height;if(Detached)SavedBounds=s;else PopupBounds=s;SaveBounds();}
   // The saved spot, if it still lies on a connected monitor (a monitor unplugged since: placed over the game again).
-  Rectangle? Saved(){var p=(SavedBounds??"").Split(',');int x,y,w,h;if(p.Length!=4||!int.TryParse(p[0],out x)||!int.TryParse(p[1],out y)||!int.TryParse(p[2],out w)||!int.TryParse(p[3],out h)||w<400||h<300)return null;
-   var r=new Rectangle(x,y,w,h);foreach(var s in Screen.AllScreens){var i=Rectangle.Intersect(s.WorkingArea,r);if(i.Width>=200&&i.Height>=150)return r;}return null;}
+  static Rectangle? Parse(string text){var p=(text??"").Split(',');int x,y,w,h;if(p.Length!=4||!int.TryParse(p[0],out x)||!int.TryParse(p[1],out y)||!int.TryParse(p[2],out w)||!int.TryParse(p[3],out h)||w<400||h<300)return null;return new Rectangle(x,y,w,h);}
+  Rectangle? Saved(){var v=Parse(SavedBounds);if(v==null)return null;var r=v.Value;foreach(var s in Screen.AllScreens){var i=Rectangle.Intersect(s.WorkingArea,r);if(i.Width>=200&&i.Height>=150)return r;}return null;}
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr pid);
@@ -2384,7 +2401,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   Button Flat(string text){var b=new ThemeButton{Text=text,FlatStyle=FlatStyle.Flat,BackColor=Theme.Field,ForeColor=Theme.Ink,Cursor=Cursors.Hand,TabStop=false};b.FlatAppearance.BorderColor=Line;b.FlatAppearance.MouseOverBackColor=Theme.Hover;b.FlatAppearance.MouseDownBackColor=Theme.Accent;return b;}
   public MapWindow(){
    Text=I18n.Text("BlueAsh · 지도");FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;ShowInTaskbar=false;TopMost=true;KeyPreview=true;
-   BackColor=Line;Padding=new Padding(1);Font=BlueAshUi.UiFont.New(I18n.FontName,10f);ForeColor=Theme.Ink;Size=new Size(1150,820);
+   BackColor=Line;Padding=new Padding(5);MinimumSize=new Size(400,300);Font=BlueAshUi.UiFont.New(I18n.FontName,10f);ForeColor=Theme.Ink;Size=new Size(1150,820);
    // Header: map title, map/role pickers, fit, edit toggle, close.
    header.Dock=DockStyle.Top;header.BackColor=HeaderBg;header.Height=40;
    title.AutoSize=false;title.AutoEllipsis=true;title.Dock=DockStyle.Fill;title.TextAlign=ContentAlignment.MiddleLeft;title.Padding=new Padding(12,0,0,0);title.Font=BlueAshUi.UiFont.New(I18n.FontName,12f,FontStyle.Bold);title.ForeColor=Theme.Ink;
@@ -2396,11 +2413,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
      using(var b=new SolidBrush(sel?Theme.Hover:Theme.Field))e.Graphics.FillRectangle(b,e.Bounds);
      if(e.Index>=0)TextRenderer.DrawText(e.Graphics,box.Items[e.Index].ToString(),box.Font,e.Bounds,box.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.EndEllipsis);};}
    Maps.Width=200;Role.Width=80;
-   var filters=Flat(I18n.Text("필터"));filters.Click+=delegate{OpenFilters(filters);};var fit=Flat(I18n.Text("맞춤"));fit.Click+=delegate{Canvas.ResetView();};var edit=Flat(I18n.Text("편집"));editButton=edit;edit.Click+=delegate{SetEditMode(!editBar.Visible);};
+   var filters=Flat(I18n.Text("필터"));filters.Click+=delegate{OpenFilters(filters);};var fit=Flat(I18n.Text("맞춤"));fit.Click+=delegate{Canvas.ResetView();};fullButton=Flat(I18n.Text("전체화면"));fullButton.Click+=delegate{SetFull(!Full);Canvas.Focus();};var edit=Flat(I18n.Text("편집"));editButton=edit;edit.Click+=delegate{SetEditMode(!editBar.Visible);};
    var close=new ThemeButton{Text="✕",FlatStyle=FlatStyle.Flat,BackColor=CloseBg,ForeColor=Theme.Ink,TabStop=false,Cursor=Cursors.Hand};close.FlatAppearance.BorderSize=0;close.FlatAppearance.MouseOverBackColor=Theme.AccentHover;close.Click+=delegate{HideMap();};
-   tools.Controls.AddRange(new Control[]{Maps,Role});tools.Controls.AddRange(ShareButtons());tools.Controls.AddRange(new Control[]{filters,fit,edit,close});header.Controls.Add(title);header.Controls.Add(tools);
+   tools.Controls.AddRange(new Control[]{Maps,Role});tools.Controls.AddRange(ShareButtons());tools.Controls.AddRange(new Control[]{filters,fit,fullButton,edit,close});header.Controls.Add(title);header.Controls.Add(tools);
    // Drag the panel by its header like a game window.
-   MouseEventHandler grab=(s,e)=>{if(e.Button==MouseButtons.Left){ReleaseCapture();SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}};header.MouseDown+=grab;title.MouseDown+=grab;
+   MouseEventHandler grab=(s,e)=>{if(e.Button!=MouseButtons.Left)return;if(e.Clicks>1){SetFull(!Full);return;}if(!Full){ReleaseCapture();SendMessage(Handle,0xA1,new IntPtr(2),IntPtr.Zero);}};header.MouseDown+=grab;title.MouseDown+=grab;
    // Pin editing tools stay hidden until "편집".
    editBar.Dock=DockStyle.Bottom;editBar.BackColor=HeaderBg;editBar.Visible=false;
    var row=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true,BackColor=HeaderBg,Padding=new Padding(8,6,8,0)};
@@ -2432,7 +2449,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    // Esc steps back one layer: the quest card, then the map. The map key closes everything; it is
    // handled by the helper's key watcher (also when the map has focus), so it is not handled here as well.
    KeyDown+=delegate(object s,KeyEventArgs e){if(ShareKey(e))return;bool typing=Typing;
-    if(e.KeyCode==Keys.Escape&&CardOpen){CloseCard();Canvas.Focus();e.Handled=true;e.SuppressKeyPress=true;}
+    if(e.KeyCode==Keys.F11&&MapKey!=(int)Keys.F11){SetFull(!Full);e.Handled=true;e.SuppressKeyPress=true;}
+    else if(e.KeyCode==Keys.Escape&&CardOpen){CloseCard();Canvas.Focus();e.Handled=true;e.SuppressKeyPress=true;}
+    else if(Detached&&Full&&e.KeyCode==Keys.Escape){SetFull(false);e.Handled=true;e.SuppressKeyPress=true;}
     else if(!Detached&&(e.KeyCode==Keys.Escape||(!typing&&(e.KeyCode==Keys.Tab||e.KeyCode==Keys.W||e.KeyCode==Keys.A||e.KeyCode==Keys.S||e.KeyCode==Keys.D)))){HideMap();e.Handled=true;e.SuppressKeyPress=true;}
     else if(!typing&&(int)e.KeyCode==MapKey){e.Handled=true;e.SuppressKeyPress=true;}
     else if(e.KeyCode==Keys.Oemplus||e.KeyCode==Keys.Add){Canvas.ZoomAt(1.2f,new Point(Canvas.Width/2,Canvas.Height/2));e.Handled=true;}
@@ -2446,15 +2465,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    title.Visible=!wrap;if(header.Height!=hh)header.Height=hh;
    bool tall=ClientSize.Height>ClientSize.Width*1.15;var dock=tall?DockStyle.Bottom:DockStyle.Right;if(KeyList.Dock!=dock)KeyList.Dock=dock;
    if(tall){int kh=(int)(ClientSize.Height*0.3);if(KeyList.Height!=kh)KeyList.Height=kh;}else if(KeyList.Width!=(int)(290*k))KeyList.Width=(int)(290*k);}
-  // Centre over the game's client area at ~half the screen (82% of its height, map-friendly width).
+  // Over the game's client area: full screen, at the saved spot, or centred (NormalBounds).
   public void ShowOver(IntPtr game){
    Rectangle area;RECTI r;var p=new POINTI();
    if(game!=IntPtr.Zero&&GetClientRect(game,out r)&&ClientToScreen(game,ref p)&&r.Right>200)area=new Rectangle(p.X,p.Y,r.Right,r.Bottom);else area=Screen.PrimaryScreen.Bounds;
    ReturnTo=game;float k=DeviceDpi/96f;header.Height=(int)(40*k);Maps.Width=(int)(200*k);Role.Width=(int)(90*k);State.Height=(int)(48*k);editBar.Height=(int)(132*k);PinName.Width=(int)(260*k);Condition.Width=(int)(260*k);Destination.Width=(int)(150*k);foreach(Control c in header.Controls[1].Controls)if(c is Button){c.Height=(int)(30*k);c.Width=c.Text=="✕"?(int)(40*k):FitWidth(c,k);}
    KeyList.Width=(int)(290*k);FitShape();
-   int h=(int)(area.Height*0.82),w=Math.Min((int)(area.Width*0.94),Math.Max((int)(area.Width*0.5),(int)(h*1.15))+KeyList.Width);
-   var saved=Detached?Saved():null;
-   if(saved!=null){if(!Visible)Bounds=saved.Value;}else if(!Visible||!Detached)Bounds=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
+   gameArea=area;if(!Visible){normalBounds=NormalBounds();Bounds=Full?FullArea():normalBounds;}
    if(Detached){ReturnTo=IntPtr.Zero;if(!Visible)Show();return;} /* no focus: the game keeps the mouse and keyboard */
    if(!Visible)Show();TakeFocus();Canvas.Focus();
   }
