@@ -961,14 +961,14 @@ namespace ModePulse {
   public static string ProgressFile="";static string readFile;
   static readonly Dictionary<string,HashSet<string>> done=new Dictionary<string,HashSet<string>>();
   // Spoiler level of the branch tab: hide (default), hint, guide, all.
-  public static string Spoiler="hide",Only="";public static bool ShowGeneral=true,ShowStory=true,ShowActive=true,ShowNext=true,HideDone=true,OpenOnly,BranchOnly;
+  public static string Spoiler="hide",Only="";public static bool SideOpen=true,ShowGeneral=true,ShowStory=true,ShowActive=true,ShowNext=true,HideDone=true,OpenOnly,BranchOnly;
   public static void Use(string file){if(file==readFile)return;readFile=file;ProgressFile=file;done.Clear();if(!System.IO.File.Exists(file))return;
    try{var root=(IDictionary)js.DeserializeObject(System.IO.File.ReadAllText(file));var p=root["progress"] as IDictionary;if(p!=null)foreach(DictionaryEntry e in p){var set=new HashSet<string>();foreach(var id in (IEnumerable)e.Value)set.Add(Convert.ToString(id));done[Convert.ToString(e.Key)]=set;}
     var sp=Str(root,"spoiler");if(sp=="hide"||sp=="hint"||sp=="guide"||sp=="all")Spoiler=sp;Only=Str(root,"chapter");if(Only.Length>0&&Find(Only)==null&&Chapters.Count>0)Only="";
     var f=root["filters"] as IDictionary;Func<string,bool,bool> b=(k,d)=>f!=null&&f.Contains(k)?Convert.ToBoolean(f[k]):d;
-    ShowGeneral=b("general",true);ShowStory=b("story",true);ShowActive=b("active",true);ShowNext=b("next",true);HideDone=b("hideDone",true);OpenOnly=b("openOnly",false);BranchOnly=b("branchOnly",false);}catch{}}
+    SideOpen=b("sideOpen",true);ShowGeneral=b("general",true);ShowStory=b("story",true);ShowActive=b("active",true);ShowNext=b("next",true);HideDone=b("hideDone",true);OpenOnly=b("openOnly",false);BranchOnly=b("branchOnly",false);}catch{}}
   public static void Save(){if(ProgressFile.Length==0)return;var p=new Dictionary<string,object>();foreach(var kv in done)p[kv.Key]=new List<string>(kv.Value);
-   var root=new Dictionary<string,object>{{"progress",p},{"spoiler",Spoiler},{"chapter",Only},{"filters",new Dictionary<string,object>{{"general",ShowGeneral},{"story",ShowStory},{"active",ShowActive},{"next",ShowNext},{"hideDone",HideDone},{"openOnly",OpenOnly},{"branchOnly",BranchOnly}}}};
+   var root=new Dictionary<string,object>{{"progress",p},{"spoiler",Spoiler},{"chapter",Only},{"filters",new Dictionary<string,object>{{"sideOpen",SideOpen},{"general",ShowGeneral},{"story",ShowStory},{"active",ShowActive},{"next",ShowNext},{"hideDone",HideDone},{"openOnly",OpenOnly},{"branchOnly",BranchOnly}}}};
    try{var tmp=ProgressFile+".tmp";System.IO.File.WriteAllText(tmp,js.Serialize(root));if(System.IO.File.Exists(ProgressFile))System.IO.File.Replace(tmp,ProgressFile,null);else System.IO.File.Move(tmp,ProgressFile);}catch{}}
   // The log's session mode (pve, pvp-season, regular); unknown counts as PvP.
   public static string ModeKey(string mode){return string.IsNullOrEmpty(mode)?"regular":mode;}
@@ -1155,15 +1155,21 @@ namespace ModePulse {
    return box.Bottom;
   }
   // Active quests on this map with no spot (Quests.SideQuests): a list under the boss box; a row opens its card (PinClicked).
-  public List<Pin> SideQuests=new List<Pin>();readonly List<KeyValuePair<RectangleF,Pin>> sideRows=new List<KeyValuePair<RectangleF,Pin>>();Pin sideHover;
+  public List<Pin> SideQuests=new List<Pin>();readonly List<KeyValuePair<RectangleF,Pin>> sideRows=new List<KeyValuePair<RectangleF,Pin>>();Pin sideHover;RectangleF sideHead;bool sideHeadHover;
   Pin SideAt(Point at){foreach(var r in sideRows)if(r.Key.Contains(at))return r.Value;return null;}
-  void DrawSide(Graphics g,float top){sideRows.Clear();if(SideQuests.Count==0)return;
-   float k=DeviceDpi/96f,pad=8*k,x0=10,w=300*k,line=tipFont.GetHeight(g),rowH=line*2+8*k,head=tipBold.GetHeight(g)+6*k;
-   int n=Math.Max(1,Math.Min(SideQuests.Count,(int)((Height-top-80*k-head-pad*2)/rowH)));int rest=SideQuests.Count-n;if(rest>0&&n>1){n--;rest++;}
-   var box=new RectangleF(x0,top,w,pad*2+head+n*rowH+(rest>0?line+4*k:0));
+  // The title row folds the list to one line (Story.SideOpen, saved with the filters).
+  public bool SideHeadAt(Point at){return sideHead.Contains(at);}
+  void DrawSide(Graphics g,float top){sideRows.Clear();sideHead=RectangleF.Empty;if(SideQuests.Count==0)return;
+   float k=DeviceDpi/96f,pad=8*k,x0=10,w=300*k,line=tipFont.GetHeight(g),rowH=line*2+8*k,head=tipBold.GetHeight(g)+6*k;bool open=Story.SideOpen;
+   // Open, the list takes at most about 40% of the map height; the rest is "and N more".
+   int n=open?Math.Max(1,Math.Min(SideQuests.Count,(int)(Math.Min(Height-top-80*k,Height*0.4f)/rowH))):0;int rest=SideQuests.Count-n;if(open&&rest>0&&n>1){n--;rest++;}
+   var box=new RectangleF(x0,top,w,open?pad*2+head+n*rowH+(rest>0?line+4*k:0):pad*2+head-6*k);
    Theme.Round(g,box,10,Color.FromArgb(215,14,18,26),Color.FromArgb(120,90,110,150),1f);
+   sideHead=new RectangleF(box.X+4*k,box.Y+3*k,box.Width-8*k,pad*2+head-12*k);if(sideHeadHover)Theme.Round(g,sideHead,8,Color.FromArgb(40,120,150,210),Color.FromArgb(0,0,0,0),1f);
+   {float cx=box.Right-pad-6*k,cy=box.Y+pad+tipBold.GetHeight(g)/2;using(var pen=new Pen(Color.FromArgb(220,190,200,218),1.6f*k){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+    if(open)g.DrawLines(pen,new[]{new PointF(cx-4*k,cy-2*k),new PointF(cx,cy+2*k),new PointF(cx+4*k,cy-2*k)});else g.DrawLines(pen,new[]{new PointF(cx-2*k,cy-4*k),new PointF(cx+2*k,cy),new PointF(cx-2*k,cy+4*k)});}
    using(var ink=new SolidBrush(Color.FromArgb(240,240,244,252)))using(var dim=new SolidBrush(Color.FromArgb(220,170,182,204)))using(var sf=new StringFormat(StringFormatFlags.NoWrap){Trimming=StringTrimming.EllipsisCharacter})using(var mid=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
-    g.DrawString(I18n.Format("위치 없는 퀘스트 {0}개",SideQuests.Count),tipBold,ink,box.X+pad,box.Y+pad);float y=box.Y+pad+head;
+    g.DrawString(I18n.Format("위치 없는 퀘스트 {0}개",SideQuests.Count),tipBold,ink,box.X+pad,box.Y+pad);float y=box.Y+pad+head;if(!open)return;
     for(int i=0;i<n;i++){var p=SideQuests[i];var row=new RectangleF(box.X+4*k,y,box.Width-8*k,rowH);sideRows.Add(new KeyValuePair<RectangleF,Pin>(row,p));
      if(p==sideHover)Theme.Round(g,row,8,Color.FromArgb(55,24,160,255),Color.FromArgb(0,0,0,0),1f);
      float r=9*k,cx=row.X+pad+r-4*k,cy=y+rowH/2;using(var b=new SolidBrush(QuestBlue))g.FillEllipse(b,cx-r,cy-r,2*r,2*r);using(var rim=new Pen(Color.White,1.4f))g.DrawEllipse(rim,cx-r,cy-r,2*r,2*r);
@@ -1443,7 +1449,7 @@ namespace ModePulse {
     using(var b=new SolidBrush(color))g.DrawString(shown[i].Key,shown[i].Value,b,new RectangleF(x+pad+2,cy,maxW,sizes[i].Height));cy+=sizes[i].Height;}  }
   void Select(Pin p){Selected=p;var h=SelectionChanged;if(h!=null)h(this,EventArgs.Empty);Invalidate();}
   protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);Focus();}
-  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(hover!=null||sideHover!=null){hover=null;sideHover=null;Invalidate();}}
+  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);if(hover!=null||sideHover!=null||sideHeadHover){hover=null;sideHover=null;sideHeadHover=false;Invalidate();}}
   protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(MapImage==null)return;if(ShareDown(e))return;
    if(EditMode){
     var hit=PinAt(e.Location);
@@ -1461,12 +1467,14 @@ namespace ModePulse {
    if(dragging==null&&!drag&&ShareMove(e))return;
    if(dragging!=null){var o=Origin;float s=Scale;dragging.X=Math.Max(0,Math.Min(1,(e.X-o.X)/(MapImage.Width*s)));dragging.Y=Math.Max(0,Math.Min(1,(e.Y-o.Y)/(MapImage.Height*s)));Invalidate();return;}
    if(drag){PanX+=e.X-last.X;PanY+=e.Y-last.Y;last=e.Location;Moved();return;}
+   bool shh=SideHeadAt(e.Location);if(shh!=sideHeadHover){sideHeadHover=shh;Invalidate();}if(shh){if(hover!=null){hover=null;Invalidate();}Cursor=Cursors.Hand;return;}
    var sh=SideAt(e.Location);if(sh!=sideHover){sideHover=sh;Invalidate();}if(sh!=null){if(hover!=null){hover=null;Invalidate();}Cursor=Cursors.Hand;return;}
    var h=PinAt(e.Location);if(h!=hover||(h!=null&&e.Location!=hoverAt)){hover=h;hoverAt=e.Location;Invalidate();}
    Cursor=(h!=null&&(h.Kind=="quest"||h.Kind=="story")||storyChip.Contains(e.Location))&&!EditMode?Cursors.Hand:Cursors.Default;
   }
   protected override void OnMouseUp(MouseEventArgs e){if(ShareUp(e)){base.OnMouseUp(e);return;}if(dragging!=null){dragging=null;Dirty=true;}
    bool still=Math.Abs(e.X-downAt.X)<5&&Math.Abs(e.Y-downAt.Y)<5;
+   if(drag&&downPin==null&&still&&SideHeadAt(e.Location)&&SideHeadAt(downAt)){Story.SideOpen=!Story.SideOpen;Story.Save();Invalidate();}
    if(drag&&downPin==null&&still&&storyChip.Contains(e.Location)&&storyChip.Contains(downAt))downPin=new Pin{Kind="story",Ref=StoryUnknown,Story="unknown"};
    bool click=drag&&downPin!=null&&(downPin.Kind=="quest"||downPin.Kind=="story")&&still&&(downPin.Story=="unknown"||PinAt(e.Location)==downPin||SideAt(e.Location)==downPin);var hit=downPin;downPin=null;
    drag=false;Capture=false;base.OnMouseUp(e);if(click){var c=PinClicked;if(c!=null)c(this,new PinEventArgs(hit));}}

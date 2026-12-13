@@ -94,6 +94,12 @@ It is a new program without a code-signing certificate, so Windows SmartScreen a
 It never sends your game account, password, chat or game screen. It sends only **anonymous usage statistics** such as an install number, the version and the features used, and you can turn that off in Settings. The privacy page has the details.
 </details>
 
+<details>
+<summary><b>Where do I report a bug or send a suggestion?</b></summary>
+
+Click the **bug icon**, the third of the **four icons at the bottom left** of the BlueAsh window (coffee · gear · bug · power). It opens "Send feedback" for both bug reports and ideas, with up to 3 pictures. Leave "diagnostic info" on and the error log BlueAsh kept is sent with it, so the cause is found much faster. Leave a contact and you get an answer by email.
+</details>
+
 ## Safe and light
 
 - **Where do I get the real BlueAsh?** Only from [blueash.app](https://blueash.app) or this repository's [Releases](https://github.com/BlueAsh-app/BlueAsh/releases). A copy from anywhere else may have been modified. Official BlueAsh never reads game memory, so a version that claims live positions or real loot is not ours.
@@ -227,6 +233,12 @@ BlueAsh는 게임을 더 편하게 만들어 주는 무료 Windows 프로그램�
 <summary><b>내 정보를 가져가나요?</b></summary>
 
 게임 계정, 비밀번호, 채팅, 게임 화면은 보내지 않습니다. 보내는 것은 설치 번호·버전·쓴 기능 같은 **익명 사용 통계**뿐이며, 설정에서 끌 수 있습니다. 자세한 내용은 개인정보 안내에 적어 두었습니다.
+</details>
+
+<details>
+<summary><b>버그 제보나 건의는 어디서 하나요?</b></summary>
+
+BlueAsh 창 **왼쪽 아래 아이콘 4개**(커피 · 톱니바퀴 · 벌레 · 전원) 중 세 번째 **벌레 아이콘**을 누르면 ‘문제·건의 보내기’ 화면이 열립니다. 버그 제보와 기능 건의 모두 여기서 보내실 수 있고, 사진 3장까지 첨부할 수 있습니다. ‘진단 정보’를 켜 두면 BlueAsh가 기록한 오류 정보가 함께 전달되어 원인을 훨씬 빨리 찾을 수 있습니다. 연락처를 남기시면 메일로 답장해 드립니다.
 </details>
 
 **공식 다운로드는 두 곳뿐입니다.** [blueash.app](https://blueash.app)과 이 저장소의 [Releases](https://github.com/BlueAsh-app/BlueAsh/releases)에서만 받으세요. 다른 곳에서 받은 BlueAsh는 누군가 고친 것일 수 있습니다. 공식 BlueAsh는 게임 메모리를 읽지 않으므로, 실시간 위치나 실제 드랍템을 보여 준다는 버전은 공식이 아닙니다.

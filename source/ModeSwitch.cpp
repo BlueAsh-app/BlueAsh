@@ -323,7 +323,7 @@ COLORREF bg=RGB(7,12,27),panel=RGB(13,22,44),ink=RGB(247,249,255),muted=RGB(158,
 bool active=false,fps=false,gammaTouched=false,ready=false,trayPresent=false,hotkeyEnabled=true,hotkeyRegistered=false,startHidden=false,closeToTray=true;
 int dashLabelRight=414; // dashboard: where the 디스플레이 / 브라우저 볼륨 labels end (sized to the longest translation)
 bool languageRestart=false,languageToSettings=true;HWND languageBox=nullptr; // languageToSettings: reopen on 설정 (its drop-down) or on the dashboard (top-right pill)
-MaintenanceState maintenance;HWND maintenanceMenu=nullptr;bool securityNotice=false;ULONGLONG noticeBellAt=0;int bellCount(); /* maintenance_ui.h */
+MaintenanceState maintenance;HWND maintenanceMenu=nullptr;bool securityNotice=false;ULONGLONG noticeBellAt=0;int bellCount();bool bellUnseen();bool replyNew(); /* maintenance_ui.h */
 int mainPage=0,selectedGame=0;bool pubgJoinOn=true,pubgMapOn=true;
 // Set by the update check (update_ui.h): a newer version exists; the sidebar and tray show it. balloonUpdateAt = when the "new version" notice went up.
 bool updateReady=false;ULONGLONG balloonUpdateAt=0,balloonStabilityAt=0;std::wstring updateVersion;
@@ -618,7 +618,7 @@ int modeTab=0;
 // One icon from Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10), centred in r.
 void glyph(HDC dc,wchar_t g,RECT r,HFONT f,COLORREF c){wchar_t s[2]={g,0};textAt(dc,s,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 // Vector strokes stay antialiased while the bell rotates; the halo fades to transparent at its edge.
-void noticeBell(HDC dc,RECT r,COLORREF c,double deg,bool alert,int badge=0){if(!painting::token){glyph(dc,0xEA8F,r,footFont,c);return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;auto state=g.Save();g.TranslateTransform(cx,cy-7.f);g.RotateTransform((float)deg);Gdiplus::Pen pen(painting::color(c),1.7f);painting::roundCaps(pen);Gdiplus::GraphicsPath bell;bell.AddBezier(-7.f,13.f,-5.8f,11.f,-5.8f,10.f,-5.8f,6.f);bell.AddBezier(-5.8f,6.f,-5.8f,1.8f,-3.4f,0.f,0.f,0.f);bell.AddBezier(0.f,0.f,3.4f,0.f,5.8f,1.8f,5.8f,6.f);bell.AddBezier(5.8f,6.f,5.8f,10.f,5.8f,11.f,7.f,13.f);bell.AddLine(7.f,13.f,-7.f,13.f);g.DrawPath(&pen,&bell);g.DrawArc(&pen,-2.2f,13.f,4.4f,3.f,0.f,180.f);g.Restore(state);if(alert){double p=(1.0+std::sin(GetTickCount64()*6.283185307179586/1250.0))/2.0;float x=r.right-(badge>0?12.f:8.f),y=r.top+(badge>0?11.f:8.f),rad=badge>0?9.5f+(float)p*2.5f:6.5f+(float)p*2.f; /* with a number the light breathes around its circle */Gdiplus::GraphicsPath halo;halo.AddEllipse(x-rad,y-rad,rad*2,rad*2);Gdiplus::PathGradientBrush glow(&halo);glow.SetCenterColor(Gdiplus::Color((BYTE)(150+105*p),255,45,55));Gdiplus::Color edge(0,255,45,55);INT count=1;glow.SetSurroundColors(&edge,&count);g.FillPath(&glow,&halo);if(badge>0){Gdiplus::SolidBrush red(Gdiplus::Color(255,(BYTE)(226+29*p),(BYTE)(58+34*p),(BYTE)(76+30*p)));float rr=8.3f+0.7f*(float)p;g.FillEllipse(&red,x-rr,y-rr,rr*2,rr*2);Gdiplus::Pen ring(Gdiplus::Color(255,13,22,44),1.6f);g.DrawEllipse(&ring,x-rr,y-rr,rr*2,rr*2);wchar_t num[4];swprintf(num,4,badge>9?L"9+":L"%d",badge);Gdiplus::FontFamily fam(L"Segoe UI");Gdiplus::Font nf(&fam,badge>9?9.f:11.f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);Gdiplus::StringFormat sf;sf.SetAlignment(Gdiplus::StringAlignmentCenter);sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);Gdiplus::SolidBrush white(Gdiplus::Color(255,255,255,255));g.DrawString(num,-1,&nf,Gdiplus::RectF(x-rr,y-rr+0.5f,rr*2,rr*2),&sf,&white);return;}Gdiplus::SolidBrush core(Gdiplus::Color((BYTE)(170+85*p),255,(BYTE)(45+40*p),(BYTE)(55+35*p)));float size=3.f+(float)p;g.FillEllipse(&core,x-size,y-size,size*2,size*2);}}
+void noticeBell(HDC dc,RECT r,COLORREF c,double deg,bool alert,int badge=0,bool gold=false){ /* gold = an answer to this PC's report is waiting */if(!painting::token){glyph(dc,0xEA8F,r,footFont,c);return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;auto state=g.Save();g.TranslateTransform(cx,cy-7.f);g.RotateTransform((float)deg);Gdiplus::Pen pen(painting::color(c),1.7f);painting::roundCaps(pen);Gdiplus::GraphicsPath bell;bell.AddBezier(-7.f,13.f,-5.8f,11.f,-5.8f,10.f,-5.8f,6.f);bell.AddBezier(-5.8f,6.f,-5.8f,1.8f,-3.4f,0.f,0.f,0.f);bell.AddBezier(0.f,0.f,3.4f,0.f,5.8f,1.8f,5.8f,6.f);bell.AddBezier(5.8f,6.f,5.8f,10.f,5.8f,11.f,7.f,13.f);bell.AddLine(7.f,13.f,-7.f,13.f);g.DrawPath(&pen,&bell);g.DrawArc(&pen,-2.2f,13.f,4.4f,3.f,0.f,180.f);g.Restore(state);if(alert){double p=(1.0+std::sin(GetTickCount64()*6.283185307179586/1250.0))/2.0;float x=r.right-(badge>0?12.f:8.f),y=r.top+(badge>0?11.f:8.f),rad=badge>0?9.5f+(float)p*2.5f:6.5f+(float)p*2.f; /* with a number the light breathes around its circle */Gdiplus::GraphicsPath halo;halo.AddEllipse(x-rad,y-rad,rad*2,rad*2);Gdiplus::PathGradientBrush glow(&halo);glow.SetCenterColor(gold?Gdiplus::Color((BYTE)(150+105*p),255,188,60):Gdiplus::Color((BYTE)(150+105*p),255,45,55));Gdiplus::Color edge=gold?Gdiplus::Color(0,255,188,60):Gdiplus::Color(0,255,45,55);INT count=1;glow.SetSurroundColors(&edge,&count);g.FillPath(&glow,&halo);if(badge>0){Gdiplus::SolidBrush red(gold?Gdiplus::Color(255,255,(BYTE)(190+22*p),(BYTE)(70+30*p)):Gdiplus::Color(255,(BYTE)(226+29*p),(BYTE)(58+34*p),(BYTE)(76+30*p)));float rr=8.3f+0.7f*(float)p;g.FillEllipse(&red,x-rr,y-rr,rr*2,rr*2);Gdiplus::Pen ring(Gdiplus::Color(255,13,22,44),1.6f);g.DrawEllipse(&ring,x-rr,y-rr,rr*2,rr*2);wchar_t num[4];swprintf(num,4,badge>9?L"9+":L"%d",badge);Gdiplus::FontFamily fam(L"Segoe UI");Gdiplus::Font nf(&fam,badge>9?9.f:11.f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);Gdiplus::StringFormat sf;sf.SetAlignment(Gdiplus::StringAlignmentCenter);sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);Gdiplus::SolidBrush white(gold?Gdiplus::Color(255,46,32,6):Gdiplus::Color(255,255,255,255));g.DrawString(num,-1,&nf,Gdiplus::RectF(x-rr,y-rr+0.5f,rr*2,rr*2),&sf,&white);return;}Gdiplus::SolidBrush core(Gdiplus::Color((BYTE)(170+85*p),255,(BYTE)(45+40*p),(BYTE)(55+35*p)));float size=3.f+(float)p;g.FillEllipse(&core,x-size,y-size,size*2,size*2);}}
 // Sidebar icons per menu id: home, sliders, gamepad, bell, download, power.
 wchar_t navGlyph(int id){return id==79?0xE7B7:id==89?0xE9D9:id==88?0xE945:id==86?0xE7F4:id==40?0xE80F:id==32?0xE9E9:id==41?0xE7FC:id==44?0xEA8F:id==38?0xE896:id==31?0xE7E8:id==50?0xE713:0;}
 HWND tips=nullptr; // one dark tooltip for the footer icons and the icon buttons (iconButton)
@@ -626,9 +626,9 @@ void footerTooltips(){
  INITCOMMONCONTROLSEX init={sizeof(init),ICC_WIN95_CLASSES};if(!InitCommonControlsEx(&init))return;
  HWND tip=tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,L"",WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,win,nullptr,GetModuleHandleW(nullptr),nullptr);if(!tip)return;
  if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){using ThemeFn=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);FARPROC address=GetProcAddress(ux,"SetWindowTheme");ThemeFn theme=nullptr;memcpy(&theme,&address,sizeof(theme));if(theme)theme(tip,L"",L"");FreeLibrary(ux);}
- SendMessageW(tip,WM_SETFONT,(WPARAM)smallFont,FALSE);SendMessageW(tip,TTM_SETTIPBKCOLOR,panel,0);SendMessageW(tip,TTM_SETTIPTEXTCOLOR,ink,0);SendMessageW(tip,TTM_SETMAXTIPWIDTH,0,320);SendMessageW(tip,TTM_SETDELAYTIME,TTDT_INITIAL,400);
+ SendMessageW(tip,WM_SETFONT,(WPARAM)smallFont,FALSE);SendMessageW(tip,TTM_SETTIPBKCOLOR,panel,0);SendMessageW(tip,TTM_SETTIPTEXTCOLOR,ink,0);SendMessageW(tip,TTM_SETMAXTIPWIDTH,0,320);SendMessageW(tip,TTM_SETDELAYTIME,TTDT_INITIAL,250);
  // This app keeps the existing common-controls version; its tooltip accepts the V2 structure on both v5 and v6.
- for(int id:{81,50,74,31}){TOOLINFOW tool={};tool.cbSize=TTTOOLINFOW_V2_SIZE;tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tool.hwnd=win;tool.uId=(UINT_PTR)GetDlgItem(win,id);tool.lpszText=(LPWSTR)i18n::text(id==81?L"커피 한 잔 후원":id==50?L"설정":id==74?L"버그 제보":L"완전 종료");SendMessageW(tip,TTM_ADDTOOLW,0,(LPARAM)&tool);}
+ for(int id:{81,50,74,31}){TOOLINFOW tool={};tool.cbSize=TTTOOLINFOW_V2_SIZE;tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tool.hwnd=win;tool.uId=(UINT_PTR)GetDlgItem(win,id);tool.lpszText=(LPWSTR)i18n::text(id==81?L"커피 한 잔 후원":id==50?L"설정":id==74?L"문제·건의 보내기 (버그 제보)":L"완전 종료");SendMessageW(tip,TTM_ADDTOOLW,0,(LPARAM)&tool);}
 }
 // A page button whose label may not fit in every language: drawn as an icon, with the label beside it only when it fits;
 // the label is always its tooltip (kept in step with SetWindowText in buttonProc).
@@ -867,7 +867,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
             Gdiplus::GraphicsPath tray;tray.AddLine(cx-8.f,cy+2.f,cx-8.f,cy+5.5f);tray.AddArc(cx-8.f,cy+3.5f,4.f,4.f,180.f,-90.f);tray.AddLine(cx-6.f,cy+7.5f,cx+6.f,cy+7.5f);tray.AddArc(cx+4.f,cy+3.5f,4.f,4.f,90.f,-90.f);tray.AddLine(cx+8.f,cy+5.5f,cx+8.f,cy+2.f);g.DrawPath(&pen,&tray);}
          else glyph(dc,0xE896,r,iconFont,k);}
         if(updateReady){RECT disc={r.right-15,r.top+3,r.right-1,r.top+17};if(!painting::circle(dc,disc,blue,CLR_NONE)||!painting::exclaim(dc,disc,RGB(255,255,255))){textAt(dc,L"!",disc,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}return;}
-    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=maintenance.current==1||securityNotice;if(maintenanceMenu)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount());return;}
+    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=maintenance.current==1||bellUnseen();if(maintenanceMenu)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount(),replyNew());return;}
     if(home&&(id>=82&&id<=85)){
         // Window controls drawn by BlueAsh (no Windows title bar): language pill "KO ⌄", minimize, close.
         bool on=hover||pressed||(id==82&&languageMenu);COLORREF k=on?RGB(242,246,255):RGB(170,178,196);
@@ -1030,6 +1030,7 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "game_art.h"
 #include "help_ui.h"
 #include "source_ask.h"
+#include "uninstall_ask.h"
 #include "lang_menu.h"
 #include "maintenance_ui.h"
 #include "tray_menu.h"
@@ -1441,6 +1442,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+182:raidWatch.deployed((unsigned)wp,(int)lp);return 0;
     case WM_APP+183:donateWatch.remember(wp);return 0;
     case WM_APP+184:maintenanceDone((int)(wp&255)-1,(int)lp,(int)(wp>>8)-1);return 0;
+    case WM_APP+187:{std::unique_ptr<std::wstring> t((std::wstring*)lp);replyArrived(*t);return 0;}
     case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;
         if(IsWindow(gameswitch::notify)&&GetDlgItem(gameswitch::notify,60)){addGameRows(gameswitch::notify);}return 0;}
     case WM_APP+186:{std::unique_ptr<std::wstring> id((std::wstring*)lp);gameswitch::changed(*id);return 0;}
@@ -1490,9 +1492,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     if(wcsstr(command,L"--dlss-restore-all"))return dlssui::restoreAll();
     if(wcsstr(command,L"--sound-restore")){CoInitializeEx(nullptr,COINIT_MULTITHREADED);soundboost::restoreMark();return 0;} // the uninstaller: PUBG unmuted if a crash left it muted
     // The uninstaller: one anonymous "removed" count with the last thing used (phone_game.h lastFeature), only with usage stats on.
+#ifdef BLUEASH_TT
+    if(wcsstr(command,L"--ask-test")){if(auto e=getenv("BLUEASH_TT_PICK"))unask::pick=atoi(e);painting::initialize();panelBrush=CreateSolidBrush(panel);return unask::ask().size();} /* test copy: the uninstall card alone, nothing sent */
+#endif
     if(wcsstr(command,L"--report-uninstall")){if(usageStats()&&regString(configPath,L"InstallId").size()==32){auto l=regString(configPath,L"LastFeature");size_t bar=l.find(L'|');
         std::wstring f=l.substr(0,bar),d=bar==std::wstring::npos?L"":l.substr(bar+1);
-        relayRequest(L"GET",L"/usage/uninstall?id="+installId()+L"&v="+appVersion+L"&last="+urlPart(f)+L"&d="+urlPart(d),std::string(),nullptr,6000);}return 0;}
+        // the uninstaller's optional question: reason=ban|broken|antivirus|unneeded|other (the relay checks the word)
+        std::wstring why;if(const wchar_t* r=wcsstr(command,L"reason=")){for(r+=7;*r>=L'a'&&*r<=L'z'&&why.size()<16;++r)why+=*r;}
+        else if(!wcsstr(command,L"--silent")){ /* the card needs the app's font, GDI+ and panel colour, set up further down for a normal start */
+            HMODULE self=GetModuleHandleW(nullptr);int loaded=0;for(int id:{401,402}){HRSRC res=FindResourceW(self,MAKEINTRESOURCEW(id),RT_RCDATA);if(!res)continue;DWORD size=SizeofResource(self,res);void* data=LockResource(LoadResource(self,res));DWORD count=0;if(data&&size&&AddFontMemResourceEx(data,size,nullptr,&count)&&count)loaded++;}i18n::customFont=loaded==2;
+            painting::initialize();panelBrush=CreateSolidBrush(panel);why=unask::ask();}
+        relayRequest(L"GET",L"/usage/uninstall?id="+installId()+L"&v="+appVersion+L"&last="+urlPart(f)+L"&d="+urlPart(d)+(why.empty()?L"":L"&r="+why),std::string(),nullptr,6000);}return 0;}
     startHidden=wcsstr(command,L"--tray")!=nullptr;
     // Restarted as administrator (support_ui.h): let the old copy close first.
     if(const wchar_t* r=wcsstr(command,L"--replace ")){if(HANDLE old=OpenProcess(SYNCHRONIZE,FALSE,wcstoul(r+10,nullptr,10))){WaitForSingleObject(old,15000);CloseHandle(old);}}
@@ -1516,14 +1526,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
     if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
         auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
-        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.36.2")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.36.3")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
             if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
             DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.36.2")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.36.3")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1538,7 +1548,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.2",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.3",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

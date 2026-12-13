@@ -6121,7 +6121,7 @@
     "exclusion": ""
   },
   {
-    "key": "답장 받을 곳 (선택) · 디스코드 아이디나 이메일",
+    "key": "답장 받을 곳 (선택) · 디스코드나 이메일, 비워 두면 BlueAsh 알림 종으로 답해 드립니다",
     "files": [
       "feedback_ui.h"
     ],
@@ -6675,6 +6675,22 @@
     "files": [
       "lang_menu.h",
       "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "문의하신 내용에 대한 답변",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보내신 문의:",
+    "files": [
+      "maintenance_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -7358,7 +7374,7 @@
     "exclusion": ""
   },
   {
-    "key": "버그 제보",
+    "key": "문제·건의 보내기 (버그 제보)",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7838,6 +7854,14 @@
   },
   {
     "key": "언어",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "버그 제보",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -11021,7 +11045,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.36.2\r\n알림: ",
+    "key": "BlueAsh 2.36.3\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -12759,7 +12783,8 @@
   {
     "key": "기타",
     "files": [
-      "source_ask.h"
+      "source_ask.h",
+      "uninstall_ask.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -12783,7 +12808,8 @@
   {
     "key": "건너뛰기",
     "files": [
-      "source_ask.h"
+      "source_ask.h",
+      "uninstall_ask.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -15248,6 +15274,62 @@
     "key": "이 모니터가 그 주사율을 받지 않아 바꾸지 않았습니다.",
     "files": [
       "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 계정 제재가 걱정돼서",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지도·시세 같은 기능이 제대로 안 돼서",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "백신·Windows 경고가 떠서",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "필요한 기능이 없어서",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh를 삭제하시는 이유가 있을까요?",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "선택하면 익명으로 보내져 BlueAsh를 고치는 데 쓰입니다. 건너뛰어도 됩니다.",
+    "files": [
+      "uninstall_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보내고 삭제",
+    "files": [
+      "uninstall_ask.h"
     ],
     "localized": true,
     "exclusion": ""

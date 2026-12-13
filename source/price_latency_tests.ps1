@@ -6,7 +6,7 @@ function Assert($ok,$why){if(!$ok){throw $why}}
 $src=Price-Source
 $show=[regex]::Match($src,'(?s)void ShowPrice\(Hit hit,Slot slot\)\{.*?\n  \}').Value
 Assert ($show) 'ShowPrice exists'
-$price=$show.IndexOf('slot.Price.ShowAt(');$key=$show.IndexOf('slot.Key.ShowFor(');$ready=$show.IndexOf('if(history.Ready){');$done=$show.IndexOf('history.Completed')
+$price=$show.IndexOf('slot.Price.ShowAt(');$key=$show.IndexOf('slot.Recipe.SetKey(');$ready=$show.IndexOf('if(history.Ready){');$done=$show.IndexOf('history.Completed')
 Assert ($price -gt 0 -and $key -gt $price -and $ready -gt $key) 'Price, then key button, before any quest history use'
 # Each read of history.Completed is behind history.Ready: inline (history.Ready?…history.Completed…) or in the if(history.Ready){ block.
 $rest=[regex]::Replace($show,'history\.Ready(\?|&&)[^;]*?history\.Completed','');$late=$rest.IndexOf('history.Completed')

@@ -62,7 +62,7 @@ namespace ModePulse {
    // Top-left box: every boss this mode's game data lists on this map, with its chance (also ones the map has no marker for).
    map.Canvas.Info="";try{map.Canvas.Info=Quests.BossSummary(id,questLogs,store,map.Canvas.Pins);}catch{}
    // Active quests missing from the quest data (new event quests): say so instead of showing nothing.
-   map.Canvas.SideQuests=new List<Pin>();if(config.showQuests&&role!="SCAV"){try{map.Canvas.SideQuests=Quests.SideQuests(id,questLogs,store);}catch{}}
+   map.Canvas.SideQuests=new List<Pin>();if(config.showQuests&&role!="SCAV"&&Story.ShowGeneral){try{map.Canvas.SideQuests=Quests.SideQuests(id,questLogs,store);}catch{}}
    if(config.showQuests&&role!="SCAV"){try{int n=Quests.Unlisted(questLogs,store);if(n>0){var line=T("진행 중 퀘스트 {0}개는 아직 위치 데이터가 없습니다 (이벤트 퀘스트 등)",n);map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:map.Canvas.Info+"\n"+line;}}catch{}}
    if(config.showKeys){try{foreach(var pin in Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json")))map.Canvas.Pins.Add(pin);}catch{}}
    // The key list beside the map (add / remove there; its Changed event redraws the map).
@@ -202,8 +202,8 @@ namespace ModePulse {
    if(FandomMarkers.Transform(id,markerShipped)==null)return T("이 지도는 아직 내 위치 표시를 지원하지 않습니다");
    if(Reg("MapScreenshotKey")==""||Reg("GameConfigConsent")=="0")return "";
    try{var f=ControlIni();var ini=File.Exists(f)?File.ReadAllText(f):"";var other=ini.Length>0?EftControl.OtherScreenshotKey(ini,config.mapKey):"";
-    if(other.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return T("게임 설정의 스크린샷 키 두 번째 칸에 {0} 키가 있습니다 · 그 칸을 {1} 키로 바꾸면 내 위치가 나옵니다",other,((char)config.mapKey).ToString());
-    if(ini.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return T("내 위치는 타르코프를 한 번 껐다 켜면 나옵니다 · 게임이 켜져 있는 동안에는 BlueAsh가 설정을 바꿀 수 없습니다");}catch{}
+    if(other.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 {0} 키가 있습니다. 그 칸을 {1} 키로 바꾸면 내 위치가 표시됩니다.",other,((char)config.mapKey).ToString());
+    if(ini.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 지도 키({0})가 아직 배치되지 않았습니다. 타르코프를 다시 켜면 BlueAsh가 자동으로 배치해 드립니다. 그 전에는 위치가 표시되지 않습니다.",((char)config.mapKey).ToString());}catch{}
    return "";}
   static string ControlIni(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Control.ini");}
   // Keys on movement axes (W/A/S/D...) live in axisBindings, not keyBindings.

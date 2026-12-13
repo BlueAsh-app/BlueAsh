@@ -131,8 +131,14 @@ void phoneLinked(){usageFeature(L"phone");}
 // --report-uninstall, so the owner can see what people used last before removing BlueAsh. Written only when it changes.
 void lastFeature(const wchar_t* f){static std::mutex m;static std::wstring saved;{std::lock_guard<std::mutex> l(m);if(saved==f)return;saved=f;}
     SYSTEMTIME st;GetSystemTime(&st);wchar_t d[16];swprintf(d,16,L"%04d-%02d-%02d",st.wYear,st.wMonth,st.wDay);saveString(configPath,L"LastFeature",std::wstring(f)+L"|"+d);}
+// Today's price inspect outcomes (price/PriceApp.cs Outcome: price-day.txt "date shown nowindow unread"): one flag per kind,
+// so the owner sees how many players got a price and how many inspected without one (no window found / name not read).
+void reportPriceDay(){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local)))return;
+    FILE* f=_wfopen((std::wstring(local)+dataSub()+L"\\price-day.txt").c_str(),L"rb");if(!f)return;char d[16]={};int n[3]={};int got=fscanf(f,"%15s %d %d %d",d,&n[0],&n[1],&n[2]);fclose(f);if(got!=4)return;
+    SYSTEMTIME st;GetSystemTime(&st);char today[16];snprintf(today,16,"%04d-%02d-%02d",st.wYear,st.wMonth,st.wDay);if(strcmp(d,today))return;
+    const wchar_t* kinds[3]={L"priceok",L"pricenowin",L"priceunread"};for(int i=0;i<3;i++)if(n[i])usageFeature(kinds[i]);}
 // Features switched on while their game runs, DLSS 5 set up for a game, optimization mode: checked with the game report.
-void reportFeatures(bool tk,bool pg){auto on=[](const wchar_t* k,bool def){auto v=regString(configPath,k);return def?v!=L"0":v==L"1";};
+void reportFeatures(bool tk,bool pg){auto on=[](const wchar_t* k,bool def){auto v=regString(configPath,k);return def?v!=L"0":v==L"1";};if(tk)reportPriceDay();
     if(tk){if(on(L"MapEnabled",true))usageFeature(L"tarkovmap");if(on(L"PriceAuto",true))usageFeature(L"price");if(on(L"RaidEnabled",false))usageFeature(L"raidalert");}
     if(pg){if(on(L"PubgJoinEnabled",true))usageFeature(L"pubgboard");if(on(L"PubgMapLabels",true))usageFeature(L"pubgmap");if(on(L"SoundBoost",false))usageFeature(L"soundboost");}
     if(on(L"OptMode",false))usageFeature(L"optimize");

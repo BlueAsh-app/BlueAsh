@@ -53,6 +53,11 @@ namespace ModePulse {
   public readonly HashSet<string> Muted=new HashSet<string>();
   public bool IsHidden(string member){return member!=Member&&Muted.Contains(member);}
   public void ToggleHidden(string member){if(member==Member)return;if(!Muted.Remove(member))Muted.Add(member);Save();Fire();}
+  // The helper pumps with DoEvents instead of Application.Run, so outside of it the window's thread has no synchronization context
+  // and an await would go on in the thread pool: the room's messages then changed these lists while the map was being painted
+  // (a white box with a red X until BlueAsh restarts). Everything that awaits starts here, so it always comes back to the window's thread.
+  public SynchronizationContext Ui;
+  T OnUi<T>(Func<T> start){if(Ui==null)return start();var was=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(Ui);try{return start();}finally{SynchronizationContext.SetSynchronizationContext(was);}}
   void Fire(){var h=Changed;if(h!=null)h(this,EventArgs.Empty);}
   // ---- saved room ----
   static string S(IDictionary d,string k){return d!=null&&d.Contains(k)&&d[k]!=null?Convert.ToString(d[k]):"";}
@@ -71,7 +76,8 @@ namespace ModePulse {
    try{r=await Http.PostAsync(Server+path,new StringContent(Js.Serialize(body),Encoding.UTF8,"application/json"));}catch{throw new ShareError("network");}
    string text="";try{text=await r.Content.ReadAsStringAsync();}catch{}Dictionary<string,object> d=null;try{d=Js.Deserialize<Dictionary<string,object>>(text);}catch{}
    if(!r.IsSuccessStatusCode)throw new ShareError(d!=null&&d.ContainsKey("error")?Convert.ToString(d["error"]):((int)r.StatusCode).ToString());return d??new Dictionary<string,object>();}
-  async Task Run(Func<Task> work){if(Busy)return;Busy=true;Error="";Fire();try{await work();}catch(ShareError e){Error=e.Code;}catch(Exception){Error="network";}Busy=false;Fire();}
+  Task Run(Func<Task> work){return OnUi(()=>RunCore(work));}
+  async Task RunCore(Func<Task> work){if(Busy)return;Busy=true;Error="";Fire();try{await work();}catch(ShareError e){Error=e.Code;}catch(Exception){Error="network";}Busy=false;Fire();}
   public Task Create(){return Run(async()=>{var d=await Post("/map/room",new Dictionary<string,object>{{"name",Name},{"color",Color}});Enter(d);await InviteCore();});}
   public Task Invite(){return Run(InviteCore);}
   async Task InviteCore(){var d=await Post("/map/invite",new Dictionary<string,object>{{"room",Room},{"member",Member},{"secret",Secret}});Code=S(d,"code");CodeUntil=DateTime.UtcNow.AddMinutes(10);
@@ -90,7 +96,8 @@ namespace ModePulse {
   public void SetMap(string mapId){mapId=mapId??"";if(mapId==map)return;map=mapId;if(Online){sentMap=map;Send("",Js.Serialize(new Dictionary<string,object>{{"t","map"},{"map",map}}),false);}}
   public void Disconnect(){wanted=false;gen++;idle.Stop();var c=stop;stop=null;if(c!=null)try{c.Cancel();}catch{}var s=ws;ws=null;if(s!=null)try{s.Abort();s.Dispose();}catch{}Status="";}
   static string E(string s){return Uri.EscapeDataString(s??"");}
-  async void Loop(){int g=gen;running=g;int wait=1000;
+  void Loop(){OnUi(()=>LoopCore());}
+  async Task LoopCore(){int g=gen;running=g;int wait=1000;
    try{while(g==gen&&wanted&&InRoom){bool ok=false;try{ok=await RunOnce(g);}catch{}if(g!=gen||!wanted||!InRoom)break;
      if(ok)wait=1000;Status="offline";Fire();await Task.Delay(wait);wait=Math.Min(wait*2,30000);}}
    finally{if(running==g)running=-1;}}
@@ -157,7 +164,8 @@ namespace ModePulse {
   // ---- sending: strokes and erasing wait in a queue while the line is down; the rest only goes when connected ----
   void Send(string strokeId,string text,bool keep){if(!InRoom)return;if(keep){if(outq.Count>=300)return;outq.Enqueue(new KeyValuePair<string,string>(strokeId,text));if(strokeId.Length>0)unsent.Add(strokeId);}else if(Online)outq.Enqueue(new KeyValuePair<string,string>("",text));else return;Pump();}
   async Task SendNow(string text){var s=ws;if(s==null||s.State!=WebSocketState.Open)return;await s.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(text)),WebSocketMessageType.Text,true,CancellationToken.None);}
-  async void Pump(){if(pumping)return;pumping=true;
+  void Pump(){OnUi(()=>PumpCore());}
+  async Task PumpCore(){if(pumping)return;pumping=true;
    try{while(outq.Count>0){var s=ws;if(s==null||s.State!=WebSocketState.Open)break;var next=outq.Peek();await s.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(next.Value)),WebSocketMessageType.Text,true,CancellationToken.None);outq.Dequeue();if(next.Key.Length>0)unsent.Remove(next.Key);}}
    catch{}finally{pumping=false;}}
   // Normalised points (0..1) → whole numbers 0..10000 without repeats; a click becomes a short dot.
@@ -335,7 +343,8 @@ namespace ModePulse {
   // A two-line note "title\ttime\nhow to refresh" is a status card: a location mark, the title in bold with the time in
   // the accent colour, the hint below in muted text. One-line notes keep the plain banner.
   Font noteSub;
-  void DrawPositionNote(Graphics g){if(string.IsNullOrEmpty(PositionNote)||MapImage==null)return;float k=SK;
+  void DrawPositionNote(Graphics g){alertBox=alertX=Rectangle.Empty;if(string.IsNullOrEmpty(PositionNote)||MapImage==null)return;float k=SK;
+   if(PositionNote[0]=='!'){if(PositionNote!=alertClosed)DrawAlertCard(g,k);return;}
    if(PositionNote.IndexOf('\n')>=0){DrawPositionCard(g,k);return;}
    if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
    int h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k),w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+TextRenderer.MeasureText(g,PositionNote,bannerFont).Width+pad);
@@ -343,6 +352,38 @@ namespace ModePulse {
    var box=new Rectangle(at,new Size(w,h));var blue=Color.FromArgb(110,160,255);
    Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(200,blue),1.5f);using(var b=new SolidBrush(blue))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
    TextRenderer.DrawText(g,PositionNote,bannerFont,new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,box.Width-pad*2-dot-(int)(10*k),h),Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+  // "!title\nbody": my spot cannot show yet (the game's screenshot key has no map key): an amber card in the top right
+  // with a "!" mark, the reason and what happens next, closable with its x (until the note changes).
+  Rectangle alertBox,alertX;string alertClosed="";bool alertXHot;
+  void DrawAlertCard(Graphics g,float k){
+   var parts=PositionNote.Substring(1).Split(new[]{'\n'},2);string title=parts[0],body=parts.Length>1?parts[1]:"";
+   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);if(noteSub==null)noteSub=BlueAshUi.UiFont.New(I18n.FontName,9.5f);
+   int pad=(int)(16*k),icon=(int)(34*k),gap=(int)(12*k),xs=(int)(24*k),w=Math.Min(Width-(int)(24*k),(int)(400*k)),tx=pad+icon+gap,textW=w-tx-pad;
+   var tl=Lines(g,title,bannerFont,textW-xs-(int)(4*k));var bl=Lines(g,body,noteSub,textW);
+   int tlh=TextRenderer.MeasureText(g,"Ag",bannerFont,Size.Empty,TextFormatFlags.NoPadding).Height,blh=TextRenderer.MeasureText(g,"Ag",noteSub,Size.Empty,TextFormatFlags.NoPadding).Height+(int)(3*k);
+   int th=tl.Count*tlh,bh=bl.Count*blh,h=pad+th+(int)(7*k)+bh+pad;
+   int x=Width-w-(int)(12*k),y=(int)(12*k);if(!rosterRect.IsEmpty&&rosterRect.Right>x&&rosterRect.Top<y+h)y=rosterRect.Bottom+Gap;
+   var box=new Rectangle(x,y,w,h);var amber=Color.FromArgb(255,176,64);
+   Theme.Round(g,box,14*k,Color.FromArgb(246,14,21,42),Color.FromArgb(150,amber),1.4f*k);
+   // the mark: a soft amber disc with a solid ring and a "!" drawn as a bar and a dot (font glyphs sit off-centre)
+   var c=new RectangleF(box.X+pad,box.Y+pad-(int)(2*k),icon,icon);
+   using(var b=new SolidBrush(Color.FromArgb(46,amber)))g.FillEllipse(b,c);
+   using(var p=new Pen(amber,2f*k))g.DrawEllipse(p,c.X+1.5f*k,c.Y+1.5f*k,icon-3f*k,icon-3f*k);
+   float cx=c.X+icon/2f,bw=3.4f*k;using(var b=new SolidBrush(amber)){Theme.Round(g,new RectangleF(cx-bw/2,c.Y+icon*.24f,bw,icon*.34f),bw/2,amber,amber,0.1f);g.FillEllipse(b,cx-bw*.62f,c.Y+icon*.66f,bw*1.24f,bw*1.24f);}
+   var one=TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+   for(int i=0;i<tl.Count;i++)TextRenderer.DrawText(g,tl[i],bannerFont,new Point(box.X+tx,box.Y+pad+i*tlh),Theme.Ink,one);
+   for(int i=0;i<bl.Count;i++)TextRenderer.DrawText(g,bl[i],noteSub,new Point(box.X+tx,box.Y+pad+th+(int)(7*k)+i*blh),Theme.Muted,one);
+   alertX=new Rectangle(box.Right-pad-xs+(int)(6*k),box.Y+(int)(10*k),xs,xs);
+   if(alertXHot)using(var b=new SolidBrush(Color.FromArgb(40,255,255,255)))g.FillEllipse(b,alertX);
+   float m=7.5f*k;using(var p=new Pen(alertXHot?Theme.Ink:Theme.Muted,1.6f*k)){p.StartCap=p.EndCap=System.Drawing.Drawing2D.LineCap.Round;g.DrawLine(p,alertX.X+m,alertX.Y+m,alertX.Right-m,alertX.Bottom-m);g.DrawLine(p,alertX.Right-m,alertX.Y+m,alertX.X+m,alertX.Bottom-m);}
+   alertBox=box;}
+  // Word wrap that keeps words whole (GDI breaks Korean words mid-word); a word wider than the line (Chinese, Japanese) breaks by letters.
+  static List<string> Lines(Graphics g,string text,Font f,int width){var lines=new List<string>();var line="";var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
+   Func<string,bool> fits=t=>TextRenderer.MeasureText(g,t,f,Size.Empty,flags).Width<=width;
+   foreach(var word in text.Split(' ')){var next=line.Length>0?line+" "+word:word;if(fits(next)){line=next;continue;}
+    if(line.Length>0&&fits(word)){lines.Add(line);line=word;continue;}
+    var rest=line.Length>0?line+" "+word:word;line="";foreach(var ch in rest){if(line.Length>0&&!fits(line+ch)){lines.Add(line.TrimEnd());line="";}line+=ch;}}
+   if(line.Length>0)lines.Add(line);return lines;}
   void DrawPositionCard(Graphics g,float k){
    var parts=PositionNote.Split('\n');var head=parts[0].Split('\t');string title=head[0],time=head.Length>1?head[1]:"",hint=parts[1];bool live=time.Length>0;
    if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);if(noteSub==null)noteSub=BlueAshUi.UiFont.New(I18n.FontName,9.5f);
@@ -380,6 +421,7 @@ namespace ModePulse {
   // 동선 짜기: right-drag draws (pen, or the bar's tool while it is open), a middle click clears my own lines on this map; left stays the map's own.
   string ActiveTool{get{return DrawMode?Tool:"auto";}}
   bool ShareDown(MouseEventArgs e){
+   if(e.Button==MouseButtons.Left&&alertBox.Contains(e.Location)){if(alertX.Contains(e.Location)){alertClosed=PositionNote;alertXHot=false;Invalidate();}return true;}
    if(e.Button==MouseButtons.Left&&fsBox.Contains(e.Location)){if(fsBtn.Contains(e.Location)){FullscreenAuto=true;var h=FullscreenFix;if(h!=null)h(this,EventArgs.Empty);Invalidate();}return true;}
    if(e.Button==MouseButtons.Left&&bannerMap.Length>0&&bannerRect.Contains(e.Location)){var h=ShareBannerClicked;if(h!=null)h(this,new KeyLocationEventArgs("",bannerMap));return true;}
    if(e.Button==MouseButtons.Left)foreach(var ey in eyes)if(ey.Key.Contains(e.Location)){Share.ToggleHidden(ey.Value);Invalidate();return true;}
@@ -390,6 +432,7 @@ namespace ModePulse {
    if(ActiveTool=="erase"){erasing=true;erased.Clear();EraseAt(e.Location);Capture=true;return true;}
    var n=Norm(e.Location);if(n.X<0||n.X>1||n.Y<0||n.Y>1)return true;ink=new List<PointF>{n};inkLast=e.Location;Capture=true;Invalidate();return true;}
   bool ShareMove(MouseEventArgs e){
+   {bool hot=!alertX.IsEmpty&&alertX.Contains(e.Location);if(hot!=alertXHot){alertXHot=hot;Invalidate(alertBox);}if(!drag&&ink==null&&!erasing&&alertBox.Contains(e.Location)){Cursor=hot?Cursors.Hand:Cursors.Default;return true;}}
    if(!drag&&ink==null&&!erasing&&fsBox.Contains(e.Location)){Cursor=fsBtn.Contains(e.Location)?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&bannerRect.Contains(e.Location)){Cursor=bannerMap.Length>0?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&rosterRect.Contains(e.Location)){Cursor=Cursors.Hand;var hot="";foreach(var ey in eyes)if(ey.Key.Contains(e.Location))hot=ey.Value;if(hot!=eyeHot){eyeHot=hot;Invalidate(rosterRect);}return true;}
@@ -586,7 +629,7 @@ namespace ModePulse {
   static int FitWidth(Control c,float k){return Math.Max((int)(64*k),TextRenderer.MeasureText(c.Text,c.Font).Width+(int)(24*k));}
   Control[] ShareButtons(){drawBtn=Flat(I18n.Text("동선 짜기"));Tips.SetToolTip(drawBtn,I18n.Text(DrawHint));shareBtn=Flat(I18n.Text("같이 그리기"));drawBtn.Click+=delegate{SetDraw(!Canvas.DrawMode);};shareBtn.Click+=delegate{ShowSharePanel(!sharePanel.Visible);};return new Control[]{drawBtn,shareBtn};}
   void InitShare(){
-   Share=new MapShareClient();Canvas.Share=Share;Canvas.ShareMapName=MapName;
+   Share=new MapShareClient{Ui=new System.Windows.Forms.WindowsFormsSynchronizationContext()};Canvas.Share=Share;Canvas.ShareMapName=MapName;
    sketchBar=new SketchBar{Share=Share,Canvas=Canvas,MapName=MapName,Visible=false};sharePanel=new SharePanel(this){Visible=false};Canvas.Controls.Add(sketchBar);Canvas.Controls.Add(sharePanel);
    sketchBar.Done+=delegate{SetDraw(false);};sharePanel.Placed+=delegate{PlaceShare();};
    Share.Changed+=delegate{ShareRefresh();};Canvas.Resize+=delegate{PlaceShare();};

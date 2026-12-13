@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.36.2";
+const wchar_t* appVersion=L"2.36.3";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -77,6 +77,12 @@ UpdateInfo fetchUpdate(std::wstring path){
 struct UpdateRun{std::wstring state,step,detail,version;double part=-1;std::wstring stage;};
 // The updater's step when it failed (stage=) names the problem, so the owner's list says where updates break.
 std::wstring failKind(const UpdateRun& r){for(const wchar_t* s:{L"start",L"download",L"hash",L"extract",L"antivirus",L"write",L"close",L"apply",L"launch"})if(r.stage==s)return L"update-fail-"+r.stage;return L"update-fail";}
+// "Run as administrator" ticked in this exe's properties (AppCompatFlags Layers RUNASADMIN, per user or for all users).
+bool runAsAdminSet(){std::wstring exe=executable();for(HKEY hive:{HKEY_CURRENT_USER,HKEY_LOCAL_MACHINE}){wchar_t v[512]={};DWORD n=sizeof(v),type=0;
+    if(RegGetValueW(hive,L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers",exe.c_str(),RRF_RT_REG_SZ,&type,v,&n)==ERROR_SUCCESS&&wcsstr(v,L"RUNASADMIN"))return true;}return false;}
+bool selfElevated(); // support_ui.h
+// What the owner needs to tell failures apart: the error text plus how this BlueAsh runs.
+std::wstring failDetail(const UpdateRun& r){std::wstring d=r.step;if(runAsAdminSet())d+=L" · runas";if(selfElevated())d+=L" · admin";return d;}
 std::wstring progressPath(){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local)))return L"";return std::wstring(local)+dataSub()+L"\\update-progress.txt";}
 bool readRun(UpdateRun& r,std::wstring* locale=nullptr,ULONGLONG since=0){
  HANDLE f=CreateFileW(progressPath().c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return false;
@@ -138,7 +144,9 @@ struct UpdateWatch {
  ULONGLONG autoAt=0;DWORD autoInput=0;std::wstring autoTried;
  void autoInstall(ULONGLONG now){LASTINPUTINFO li={sizeof(li),0};GetLastInputInfo(&li);
   if(autoAt){if(li.dwTime!=autoInput||gameBusy()||(active&&fps)||running()){autoAt=0;return;}if(now>=autoAt){autoAt=0;autoTried=info.version;launchUpdater();}return;}
-  if(!updateAutoOn()||aiStarted()||!available()||running()||autoTried==info.version||(active&&fps))return;
+  // Set to "Run as administrator" in its properties: the new version would open a Windows prompt nobody is there to answer,
+  // and the updater rolls back after 30 s. Those PCs update when the user presses the button.
+  if(!updateAutoOn()||aiStarted()||!available()||running()||autoTried==info.version||(active&&fps)||runAsAdminSet())return;
   if(GetTickCount()-li.dwTime<10*60*1000u||gameBusy())return;
   autoAt=now+15000;autoInput=li.dwTime;notifyNow(i18n::text(L"BlueAsh를 곧 업데이트합니다"),i18n::text(L"15초 뒤 새 버전을 설치하고 다시 켭니다. 마우스나 키보드를 움직이면 취소됩니다."));}
  void poll(){ULONGLONG now=GetTickCount64();
@@ -152,7 +160,7 @@ struct UpdateWatch {
    if(regString(configPath,L"LastVersion")!=appVersion){if(!regString(configPath,L"LastVersion").empty())notify((std::wstring(L"BlueAsh ")+appVersion+i18n::text(L"로 업데이트했습니다")).c_str(),i18n::text(L"바뀐 점은 업데이트 화면에서 볼 수 있습니다."));saveString(configPath,L"LastVersion",appVersion);}
    UpdateRun last;std::wstring locale;WIN32_FILE_ATTRIBUTE_DATA a={};auto p=progressPath();
    if(readRun(last,&locale)&&locale==i18n::languageCode()&&last.state==L"error"&&last.version!=appVersion&&GetFileAttributesExW(p.c_str(),GetFileExInfoStandard,&a)){FILETIME t;GetSystemTimeAsFileTime(&t);ULONGLONG age=((((ULONGLONG)t.dwHighDateTime<<32)|t.dwLowDateTime)-(((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime))/10000000ULL;
-    if(age<600){run=last;reportProblem(failKind(last).c_str(),last.step);notify(i18n::text(L"업데이트하지 못했습니다"),last.step.c_str());}}
+    if(age<600){run=last;reportProblem(failKind(last).c_str(),failDetail(last));notify(i18n::text(L"업데이트하지 못했습니다"),last.step.c_str());}}
    }
   if(now>=next)check();}
  // While the updater runs: re-read its progress every 100 ms (timer 79 on the main window).
@@ -165,7 +173,7 @@ struct UpdateWatch {
     run.step=i18n::text(mid?L"업데이트 도우미가 갑자기 꺼졌습니다. 백신 프로그램이 막았을 수 있습니다.":L"업데이트가 중간에 멈췄습니다.");
     run.detail=i18n::text(mid?L"기존 프로그램과 설정은 그대로입니다. '설치 파일로 받기'로 새 버전을 설치해 주세요.":L"기존 프로그램과 설정은 그대로입니다.");}
    else if(run.state==L"latest"){run={};checked=false;check();}
-   if(run.state==L"error"){reportProblem(failKind(run).c_str(),run.step);}repaint();}}
+   if(run.state==L"error"){reportProblem(failKind(run).c_str(),failDetail(run));}repaint();}}
  // Never over a game (user, 2026-12-11): while Tarkov, PUBG or any full-screen app runs, the alert waits and shows when it closes.
  std::wstring pendTitle,pendText;ULONGLONG pendNext=0;
  static bool gameBusy(){QUERY_USER_NOTIFICATION_STATE q;bool full=SHQueryUserNotificationState(&q)==S_OK&&(q==QUNS_RUNNING_D3D_FULL_SCREEN||q==QUNS_BUSY||q==QUNS_PRESENTATION_MODE);return full||tarkovProcess()||pubggame::gamePid()!=0;}

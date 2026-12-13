@@ -287,7 +287,7 @@ begin
     Exec(ExpandConstant('{sys}\attrib.exe'), '+h "' + ExpandConstant('{app}') + '\unins000.*"', '', SW_HIDE, ewWaitUntilTerminated, code);
 end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var exe, v, d: String; i: Integer;
+var exe, v, d, reason: String; i: Integer;
     code: Integer;
 begin
   // Before BlueAsh.exe is removed: put every game BlueAsh applied DLSS 5 to back to its own files (from the backups).
@@ -296,8 +296,10 @@ begin
       MsgBox(CustomMessage('DlssRestoreFailed'), mbError, MB_OK);
     // 사운드 부스트: if a crash left PUBG muted in the volume mixer, unmute it
     Exec(ExpandConstant('{app}\BlueAsh.exe'), '--sound-restore', '', SW_HIDE, ewWaitUntilTerminated, code);
-    // One anonymous "removed" count with the last feature used (only when usage stats are on; at most 6 s offline)
-    Exec(ExpandConstant('{app}\BlueAsh.exe'), '--report-uninstall', '', SW_HIDE, ewWaitUntilTerminated, code);
+    // One anonymous "removed" count with the last feature used and the optional reason (only when usage stats are on; at most 6 s offline)
+    // the exe asks why (uninstall_ask.h) unless this is a quiet uninstall
+    if UninstallSilent then reason := ' --silent' else reason := '';
+    Exec(ExpandConstant('{app}\BlueAsh.exe'), '--report-uninstall' + reason, '', SW_HIDE, ewWaitUntilTerminated, code);
   end;
   if CurUninstallStep = usPostUninstall then begin
     // Only what points at this install: a BlueAsh kept elsewhere keeps its autostart and administrator task.

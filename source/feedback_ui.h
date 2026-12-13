@@ -86,7 +86,7 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         pageLabel(h,i18n::text(L"무엇이 문제였나요? 바라는 점도 편하게 적어 주세요."),36,34,780,26,2);
         // No Windows scroll bar (it looked pasted on): the box still scrolls with the wheel, arrows and while typing.
         HWND text=addSetting(h,L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,36,66,780,150,240);SendMessageW(text,EM_SETLIMITTEXT,2000,0);
-        pageLabel(h,i18n::text(L"답장 받을 곳 (선택) · 디스코드 아이디나 이메일"),36,232,780,26,2);
+        pageLabel(h,i18n::text(L"답장 받을 곳 (선택) · 디스코드나 이메일, 비워 두면 BlueAsh 알림 종으로 답해 드립니다"),36,232,780,26,2);
         HWND contact=addSetting(h,L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,36,264,780,36,241);SendMessageW(contact,EM_SETLIMITTEXT,100,0);
         pageLabel(h,i18n::text(L"사진 (선택) · 3장까지, 문제가 보이는 화면을 넣어 주세요."),36,318,780,26,2);
         pageButton(h,i18n::text(L"사진 추가"),36,364,170,246);
@@ -124,7 +124,7 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         }}return 0;
     case WM_APP+180:
         EnableWindow(GetDlgItem(h,245),TRUE);
-        if(wp==200){SetWindowTextW(GetDlgItem(h,240),L"");clearShots();InvalidateRect(h,nullptr,TRUE);feedbackStatus(h,i18n::text(L"보냈습니다. 고맙습니다! 확인해서 다음 업데이트에 반영할게요."));}
+        if(wp==200){saveString(configPath,L"FeedbackSent",std::to_wstring((long long)time(nullptr)));SetWindowTextW(GetDlgItem(h,240),L"");clearShots();InvalidateRect(h,nullptr,TRUE);feedbackStatus(h,i18n::text(L"보냈습니다. 고맙습니다! 확인해서 다음 업데이트에 반영할게요."));}
         else if(wp==429)feedbackStatus(h,i18n::text(L"너무 자주 보냈습니다. 한 시간쯤 뒤에 다시 보내 주세요."),true);
         else if(wp==413)feedbackStatus(h,i18n::text(L"사진이 너무 큽니다. 사진을 빼고 다시 보내 주세요."),true);
         else feedbackStatus(h,wp?i18n::text(L"보내지 못했습니다. 잠시 뒤 다시 시도해 주세요."):i18n::text(L"서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요."),true);

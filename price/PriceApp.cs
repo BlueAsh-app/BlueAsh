@@ -310,6 +310,8 @@ namespace ModeSwitchPrice {
   Hit Scan(IntPtr game,int clickX,int clickY,List<Hit> skip,bool deep){
    Bitmap frame=null;Hit old=null;
    try{
+    // Re-read: the main app moves RaidLogs to the running game's install (Steam vs BSG launcher) after this worker started.
+    try{var lr=Convert.ToString(Registry.GetValue(@"HKEY_CURRENT_USER\Software\ModeSwitch","RaidLogs",""));if(!string.IsNullOrEmpty(lr))logRoot=lr;}catch{}
     var mode="";try{mode=PriceLog.ReadLogMode(logRoot);}catch{}
     frame=Desktop.Grab(game);
     if(mode.Length==0){
@@ -391,6 +393,11 @@ namespace ModeSwitchPrice {
   }
   // Nothing recognised after an inspect click: the screen (reduced to 1600 px) goes to price-miss-frame.jpg, with a
   // log line, at most every 20 s. Local only; it shows what the title-bar search or OCR missed.
+  // Today's inspect outcomes for the owner's usage stats (the main app sends one flag per kind per day, no item names):
+  // price-day.txt "yyyy-MM-dd shown nowindow unread". 0 = price shown, 1 = no inspect window found, 2 = name not read.
+  void Outcome(int k){try{var p=Path.Combine(store,"price-day.txt");var d=DateTime.UtcNow.ToString("yyyy-MM-dd");var n=new int[3];
+    var t=File.Exists(p)?File.ReadAllText(p).Split(' '):new string[0];if(t.Length==4&&t[0]==d)for(int i=0;i<3;i++)int.TryParse(t[i+1],out n[i]);
+    n[k]++;File.WriteAllText(p,d+" "+n[0]+" "+n[1]+" "+n[2]);}catch{}}
   void SaveMissFrame(IntPtr game,string why){
    var now=DateTime.UtcNow;if(now<missFrameAt)return;missFrameAt=now.AddSeconds(20);
    Bitmap frame=null,small=null;
@@ -519,8 +526,8 @@ namespace ModeSwitchPrice {
      // A double-click on a rig, backpack or case (items with their own grid) opens that container's window, which has
      // the same title bar: no price for it.
      if(found!=null&&!found.Old&&due.Dbl&&found.Item.Grid){jobs.RemoveAll(j=>j.Kind==due.Kind);continue;}
-     if(found!=null&&!found.Old){jobs.RemoveAll(j=>j.Kind==due.Kind);Place(found,now);}
-     else if(due.Kind=="inspect"&&!jobs.Any(j=>j.Kind=="inspect"))SaveMissFrame(game,lastBars==0?P("조사 후 상세보기 제목줄을 찾지 못함"):P("조사 후 아이템 이름 인식 실패"));
+     if(found!=null&&!found.Old){if(due.Kind=="inspect")Outcome(0);jobs.RemoveAll(j=>j.Kind==due.Kind);Place(found,now);}
+     else if(due.Kind=="inspect"&&!jobs.Any(j=>j.Kind=="inspect")){Outcome(lastBars==0?1:2);SaveMissFrame(game,lastBars==0?P("조사 후 상세보기 제목줄을 찾지 못함"):P("조사 후 아이템 이름 인식 실패"));}
     }catch(Exception ex){if(parent.HasExited)throw;LogMiss("error",new[]{ex.Message});Status(P("시세 인식 오류: {0}",Language.Error(ex)));jobs.Clear();}
     foreach(var c in catalogs.Values)if(!string.IsNullOrEmpty(c.Error)){string last;lastCatalogErrors.TryGetValue(c.Mode,out last);if(last!=c.ErrorDetail){LogMiss("refresh-error",new[]{c.ErrorDetail});lastCatalogErrors[c.Mode]=c.ErrorDetail;}Status(c.Error);}
    }
