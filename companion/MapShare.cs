@@ -53,6 +53,11 @@ namespace ModePulse {
   public readonly HashSet<string> Muted=new HashSet<string>();
   public bool IsHidden(string member){return member!=Member&&Muted.Contains(member);}
   public void ToggleHidden(string member){if(member==Member)return;if(!Muted.Remove(member))Muted.Add(member);Save();Fire();}
+  // The helper pumps with DoEvents instead of Application.Run, so outside of it the window's thread has no synchronization context
+  // and an await would go on in the thread pool: the room's messages then changed these lists while the map was being painted
+  // (a white box with a red X until BlueAsh restarts). Everything that awaits starts here, so it always comes back to the window's thread.
+  public SynchronizationContext Ui;
+  T OnUi<T>(Func<T> start){if(Ui==null)return start();var was=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(Ui);try{return start();}finally{SynchronizationContext.SetSynchronizationContext(was);}}
   void Fire(){var h=Changed;if(h!=null)h(this,EventArgs.Empty);}
   // ---- saved room ----
   static string S(IDictionary d,string k){return d!=null&&d.Contains(k)&&d[k]!=null?Convert.ToString(d[k]):"";}
@@ -71,7 +76,8 @@ namespace ModePulse {
    try{r=await Http.PostAsync(Server+path,new StringContent(Js.Serialize(body),Encoding.UTF8,"application/json"));}catch{throw new ShareError("network");}
    string text="";try{text=await r.Content.ReadAsStringAsync();}catch{}Dictionary<string,object> d=null;try{d=Js.Deserialize<Dictionary<string,object>>(text);}catch{}
    if(!r.IsSuccessStatusCode)throw new ShareError(d!=null&&d.ContainsKey("error")?Convert.ToString(d["error"]):((int)r.StatusCode).ToString());return d??new Dictionary<string,object>();}
-  async Task Run(Func<Task> work){if(Busy)return;Busy=true;Error="";Fire();try{await work();}catch(ShareError e){Error=e.Code;}catch(Exception){Error="network";}Busy=false;Fire();}
+  Task Run(Func<Task> work){return OnUi(()=>RunCore(work));}
+  async Task RunCore(Func<Task> work){if(Busy)return;Busy=true;Error="";Fire();try{await work();}catch(ShareError e){Error=e.Code;}catch(Exception){Error="network";}Busy=false;Fire();}
   public Task Create(){return Run(async()=>{var d=await Post("/map/room",new Dictionary<string,object>{{"name",Name},{"color",Color}});Enter(d);await InviteCore();});}
   public Task Invite(){return Run(InviteCore);}
   async Task InviteCore(){var d=await Post("/map/invite",new Dictionary<string,object>{{"room",Room},{"member",Member},{"secret",Secret}});Code=S(d,"code");CodeUntil=DateTime.UtcNow.AddMinutes(10);
@@ -90,7 +96,8 @@ namespace ModePulse {
   public void SetMap(string mapId){mapId=mapId??"";if(mapId==map)return;map=mapId;if(Online){sentMap=map;Send("",Js.Serialize(new Dictionary<string,object>{{"t","map"},{"map",map}}),false);}}
   public void Disconnect(){wanted=false;gen++;idle.Stop();var c=stop;stop=null;if(c!=null)try{c.Cancel();}catch{}var s=ws;ws=null;if(s!=null)try{s.Abort();s.Dispose();}catch{}Status="";}
   static string E(string s){return Uri.EscapeDataString(s??"");}
-  async void Loop(){int g=gen;running=g;int wait=1000;
+  void Loop(){OnUi(()=>LoopCore());}
+  async Task LoopCore(){int g=gen;running=g;int wait=1000;
    try{while(g==gen&&wanted&&InRoom){bool ok=false;try{ok=await RunOnce(g);}catch{}if(g!=gen||!wanted||!InRoom)break;
      if(ok)wait=1000;Status="offline";Fire();await Task.Delay(wait);wait=Math.Min(wait*2,30000);}}
    finally{if(running==g)running=-1;}}
@@ -157,7 +164,8 @@ namespace ModePulse {
   // ---- sending: strokes and erasing wait in a queue while the line is down; the rest only goes when connected ----
   void Send(string strokeId,string text,bool keep){if(!InRoom)return;if(keep){if(outq.Count>=300)return;outq.Enqueue(new KeyValuePair<string,string>(strokeId,text));if(strokeId.Length>0)unsent.Add(strokeId);}else if(Online)outq.Enqueue(new KeyValuePair<string,string>("",text));else return;Pump();}
   async Task SendNow(string text){var s=ws;if(s==null||s.State!=WebSocketState.Open)return;await s.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(text)),WebSocketMessageType.Text,true,CancellationToken.None);}
-  async void Pump(){if(pumping)return;pumping=true;
+  void Pump(){OnUi(()=>PumpCore());}
+  async Task PumpCore(){if(pumping)return;pumping=true;
    try{while(outq.Count>0){var s=ws;if(s==null||s.State!=WebSocketState.Open)break;var next=outq.Peek();await s.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(next.Value)),WebSocketMessageType.Text,true,CancellationToken.None);outq.Dequeue();if(next.Key.Length>0)unsent.Remove(next.Key);}}
    catch{}finally{pumping=false;}}
   // Normalised points (0..1) → whole numbers 0..10000 without repeats; a click becomes a short dot.
@@ -586,7 +594,7 @@ namespace ModePulse {
   static int FitWidth(Control c,float k){return Math.Max((int)(64*k),TextRenderer.MeasureText(c.Text,c.Font).Width+(int)(24*k));}
   Control[] ShareButtons(){drawBtn=Flat(I18n.Text("동선 짜기"));Tips.SetToolTip(drawBtn,I18n.Text(DrawHint));shareBtn=Flat(I18n.Text("같이 그리기"));drawBtn.Click+=delegate{SetDraw(!Canvas.DrawMode);};shareBtn.Click+=delegate{ShowSharePanel(!sharePanel.Visible);};return new Control[]{drawBtn,shareBtn};}
   void InitShare(){
-   Share=new MapShareClient();Canvas.Share=Share;Canvas.ShareMapName=MapName;
+   Share=new MapShareClient{Ui=new System.Windows.Forms.WindowsFormsSynchronizationContext()};Canvas.Share=Share;Canvas.ShareMapName=MapName;
    sketchBar=new SketchBar{Share=Share,Canvas=Canvas,MapName=MapName,Visible=false};sharePanel=new SharePanel(this){Visible=false};Canvas.Controls.Add(sketchBar);Canvas.Controls.Add(sharePanel);
    sketchBar.Done+=delegate{SetDraw(false);};sharePanel.Placed+=delegate{PlaceShare();};
    Share.Changed+=delegate{ShareRefresh();};Canvas.Resize+=delegate{PlaceShare();};
