@@ -157,8 +157,8 @@ namespace ModePulse {
  // companion-settings.json (UTF-8 with BOM, the shape ConvertTo-Json wrote): unknown keys are dropped, missing ones keep defaults.
  public sealed class CompanionConfig {
   public string phoneCode="",mapKeyIgnore="",webhook="",relayKey="";
-  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true,mapDetached=false;
-  public string mapBounds="",dualAsked="";
+  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true,mapDetached=false,mapFull=false;
+  public string mapBounds="",mapPopup="",dualAsked="";
   public int mapDefaults=0,idle=20,delay=1100,mapKey=77,exitKey=79;
   public static CompanionConfig Load(string path){
    var c=new CompanionConfig();if(!File.Exists(path))return c;
@@ -166,7 +166,7 @@ namespace ModePulse {
     Func<string,object> g=key=>Json.Get(o,key);
     if(g("phoneCode")!=null)c.phoneCode=Json.Str(g("phoneCode"));if(g("mapKeyIgnore")!=null)c.mapKeyIgnore=Json.Str(g("mapKeyIgnore"));if(g("webhook")!=null)c.webhook=Json.Str(g("webhook"));if(g("relayKey")!=null)c.relayKey=Json.Str(g("relayKey"));
     c.showQuests=Json.Bool(g("showQuests"),c.showQuests);c.showKeys=Json.Bool(g("showKeys"),c.showKeys);c.shotPos=Json.Bool(g("shotPos"),c.shotPos);c.shotDelete=Json.Bool(g("shotDelete"),c.shotDelete);
-    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);c.mapDetached=Json.Bool(g("mapDetached"),c.mapDetached);if(g("mapBounds")!=null)c.mapBounds=Json.Str(g("mapBounds"));if(g("dualAsked")!=null)c.dualAsked=Json.Str(g("dualAsked"));
+    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);c.mapDetached=Json.Bool(g("mapDetached"),c.mapDetached);if(g("mapBounds")!=null)c.mapBounds=Json.Str(g("mapBounds"));c.mapFull=Json.Bool(g("mapFull"),c.mapFull);if(g("mapPopup")!=null)c.mapPopup=Json.Str(g("mapPopup"));if(g("dualAsked")!=null)c.dualAsked=Json.Str(g("dualAsked"));
     c.mapDefaults=(int)Json.Num(g("mapDefaults"),c.mapDefaults);c.idle=(int)Json.Num(g("idle"),c.idle);c.delay=(int)Json.Num(g("delay"),c.delay);c.mapKey=(int)Json.Num(g("mapKey"),c.mapKey);c.exitKey=(int)Json.Num(g("exitKey"),c.exitKey);
    }catch{}
    return c;
@@ -176,7 +176,7 @@ namespace ModePulse {
   static string Q(string s){return Json.Write(s??"");}
   static string B(bool b){return b?"true":"false";}
   public string ToJson(){
-   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey,"\"mapDetached\":  "+B(mapDetached),"\"mapBounds\":  "+Q(mapBounds),"\"dualAsked\":  "+Q(dualAsked)};
+   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey,"\"mapDetached\":  "+B(mapDetached),"\"mapBounds\":  "+Q(mapBounds),"\"mapPopup\":  "+Q(mapPopup),"\"mapFull\":  "+B(mapFull),"\"dualAsked\":  "+Q(dualAsked)};
    return "{\r\n    "+string.Join(",\r\n    ",rows)+"\r\n}";
   }
   public void Save(string path){File.WriteAllText(path,ToJson(),new UTF8Encoding(true));}
