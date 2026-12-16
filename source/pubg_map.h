@@ -17,7 +17,7 @@ std::wstring keyName(unsigned vk); // ModeSwitch.cpp
 // the map, so labels follow zoom and drag. The overlay is a transparent click-through window; nothing is sent to the game.
 // Data: maps/pubg/<Map>.txt (labels) and maps/pubg/refs/<Map>.gray (273x273 gray of the official map, for matching).
 namespace pubgmap {
-struct Label {int kind=0;double u=0,v=0;std::wstring name,note;}; // kind 0 place, 1 callout, 2 secret room, 3 boat, 4 car
+struct Label {int kind=0;double u=0,v=0;std::wstring name,note;}; // kind 0 place, 1 callout, 2 secret room, 3 boat, 4 car, 5 best spot, 6 good spot
 struct MapInfo {const wchar_t* id;const wchar_t* korean;int cells;};
 const MapInfo maps[]={{L"Erangel",L"에란겔",8},{L"Miramar",L"미라마",8},{L"Taego",L"태이고",8},{L"Deston",L"데스턴",8},{L"Vikendi",L"비켄디",8},
     {L"Rondo",L"론도",8},{L"Sanhok",L"사녹",4},{L"Karakin",L"카라킨",2},{L"Paramo",L"파라모",3},{L"Haven",L"헤이븐",1}};
@@ -28,7 +28,7 @@ inline std::vector<Label> readLabels(const std::wstring& path){
     std::vector<Label> out;std::stringstream f(readAll(path));std::string line;
     while(std::getline(f,line)){if(line.size()>=3&&(unsigned char)line[0]==0xEF)line.erase(0,3);if(!line.empty()&&line.back()=='\r')line.pop_back();
         if(line.empty()||line[0]=='#'){continue;}std::vector<std::string> p;std::stringstream ss(line);std::string cell;while(std::getline(ss,cell,'\t'))p.push_back(cell);
-        if(p.size()<4){continue;}Label l;l.kind=p[0]=="secret"?2:p[0]=="callout"?1:p[0]=="boat"?3:p[0]=="car"?4:0;l.u=atof(p[1].c_str());l.v=atof(p[2].c_str());l.name=widen8(p[3]);if(p.size()>4)l.note=widen8(p[4]);
+        if(p.size()<4){continue;}Label l;l.kind=p[0]=="secret"?2:p[0]=="callout"?1:p[0]=="boat"?3:p[0]=="car"?4:p[0]=="spot1"?5:p[0]=="spot2"?6:0;l.u=atof(p[1].c_str());l.v=atof(p[2].c_str());l.name=widen8(p[3]);if(p.size()>4)l.note=widen8(p[4]);
         if(l.u>=0&&l.u<=1&&l.v>=0&&l.v<=1)out.push_back(l);}
     return out;
 }
@@ -315,6 +315,14 @@ struct MapOverlay {
     // A marker in BlueAsh's look: a dark navy glass disc (lighter at the top, a faint sheen) with a thin accent-colour ring
     // and a soft glow of the same colour around it, a soft shadow below, and the silhouette in the accent colour brightening
     // towards the top. Radius R = 2.2 r, 4x4 samples per pixel, premultiplied layers.
+    // Good spots (source/pubg-spots.mjs): a see-through disc over the area, so it reads as "this part is good" and the map,
+    // secret rooms and keys stay visible through it. Best = gold, good = mint; a soft edge and a faint rim. 4x4 samples per pixel.
+    void spot(int x,int y,double r,bool best){double soft=std::max(1.5,r*0.18);int s=(int)std::ceil(r+soft)*2+4;double c=s/2.0;size_t n=size_t(s)*s;std::vector<unsigned char> none(n),fill(n),rim(n);
+        double fa=best?0.34:0.24,ra=best?0.6:0.45,rw=std::max(1.0,r*0.07);
+        for(int yy=0;yy<s;yy++)for(int xx=0;xx<s;xx++){double ff=0,fr=0;for(int sy=0;sy<4;sy++)for(int sx=0;sx<4;sx++){double d=std::hypot(xx+(sx+0.5)/4-c,yy+(sy+0.5)/4-c);
+                ff+=std::clamp((r+soft*0.5-d)/soft,0.0,1.0);fr+=d<=r&&d>=r-rw?1:0;}
+            size_t i=size_t(yy)*s+xx;fill[i]=(unsigned char)(255*ff/16*fa);rim[i]=(unsigned char)(255*fr/16*ra);}
+        COLORREF col=best?RGB(255,196,70):RGB(80,226,180);int x0=x-s/2,y0=y-s/2;stamp(x0,y0,s,s,none,fill,col);stamp(x0,y0,s,s,none,rim,col);}
     void vehicle(int x,int y,int r,COLORREF c,bool car,double alpha){double R=r*2.2,soft=std::max(2.0,R*0.45);int s=(int)std::ceil(R+soft)*2+4;double cx=s/2.0,cy=s/2.0;
         size_t n=size_t(s)*s;std::vector<unsigned char> none(n),shadow(n),glow(n),base(n),lift(n),shine(n),ring(n),ringHi(n),glyph(n),glyphHi(n);
         const auto& mask=glyphMask(s,(int)std::lround(R*1.62),car);double rw=std::max(1.1,R*0.085);
@@ -331,12 +339,12 @@ struct MapOverlay {
         stamp(x0,y0,s,s,none,shine,RGB(255,255,255));stamp(x0,y0,s,s,none,ring,c);stamp(x0,y0,s,s,none,ringHi,RGB(255,255,255));
         stamp(x0,y0,s,s,none,glyph,c);stamp(x0,y0,s,s,none,glyphHi,RGB(255,255,255));}
     // ox,oy,S in captured-frame pixels (frame = client area for a borderless window).
-    void draw(HWND game,const std::vector<pubgmap::Label>& labels,double ox,double oy,double S,int frameW,int frameH,const std::wstring& mapName,bool all=true){
+    void draw(HWND game,const std::vector<pubgmap::Label>& labels,double ox,double oy,double S,int frameW,int frameH,const std::wstring& mapName,bool all=true,bool spots=false){
         if(!ensure()){return;}Aware a;RECT rc={};if(!GetClientRect(game,&rc)){return;}POINT org={0,0};ClientToScreen(game,&org);int cw=rc.right,ch=rc.bottom;if(cw<100||ch<100){return;}
         // Only the kinds turned on in 지도 표시 settings (pubgMapKinds: 1 cars, 2 boats, 4 secret rooms).
-        std::vector<pubgmap::Label> kept;if(all){for(auto& l:labels){if((l.kind==4&&!(pubgMapKinds&1))||(l.kind==3&&!(pubgMapKinds&2))||(l.kind==2&&!(pubgMapKinds&4))){continue;}kept.push_back(l);}}
-        wchar_t hint[160];swprintf(hint,160,all?i18n::text(L" · %ls: 표시 끄기"):i18n::text(L" · 표시 꺼짐 (%ls: 켜기)"),keyName(pubgMapKey).c_str());
-        render(cw,ch,kept,ox,oy,S,double(cw)/std::max(1,frameW),double(ch)/std::max(1,frameH),mapName+hint);HDC screen=GetDC(nullptr);
+        std::vector<pubgmap::Label> kept;bool hasSpots=false;for(auto& l:labels){if(l.kind>=5){hasSpots=true;if(spots){kept.push_back(l);}}}if(all){for(auto& l:labels){if(l.kind>=5||(l.kind==4&&!(pubgMapKinds&1))||(l.kind==3&&!(pubgMapKinds&2))||(l.kind==2&&!(pubgMapKinds&4))){continue;}kept.push_back(l);}}
+        wchar_t hint[160];swprintf(hint,160,all?i18n::text(L" · %ls: 표시 끄기"):i18n::text(L" · 표시 꺼짐 (%ls: 켜기)"),keyName(pubgMapKey).c_str());std::wstring tail=hint;if(hasSpots){tail+=i18n::text(spots?L" · ;: 좋은 자리 끄기":L" · ;: 좋은 자리 켜기");}
+        render(cw,ch,kept,ox,oy,S,double(cw)/std::max(1,frameW),double(ch)/std::max(1,frameH),mapName+tail);HDC screen=GetDC(nullptr);
         BLENDFUNCTION bf={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
         if(!dib||dibW!=w||dibH!=h){if(dibDC)DeleteDC(dibDC);if(dib)DeleteObject(dib);BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
             dib=CreateDIBSection(screen,&bi,DIB_RGB_COLORS,&dibBits,nullptr,0);dibDC=dib?CreateCompatibleDC(screen):nullptr;if(dibDC)SelectObject(dibDC,dib);dibW=w;dibH=h;}
@@ -357,17 +365,24 @@ struct MapOverlay {
             else if(l.kind==1)label(screen,l.name,callout,x,y,RGB(70,240,225));
             else if(l.kind==3)vehicle(x,y,icon,RGB(255,206,84),false,0.95); // boat: gold
             else if(l.kind==4)vehicle(x,y,icon,RGB(255,146,64),true,0.95); // car: orange
+            else if(l.kind>=5){spot(x,y,std::clamp(45.0/8160*mapPx,(l.kind==5?6.0:5.0)*k,(l.kind==5?26.0:22.0)*k),l.kind==5);} // about 45 m around the spot, capped so a deep zoom does not hide the map
             else label(screen,mapPx>=h*1.5?l.name:L"",secretText,x,y,RGB(200,110,255),ring);} // secret room: purple
+        // What the two spot colours mean (the user, 2026-12-15: players must see gold = best, mint = good at a glance)
+        if(std::any_of(labels.begin(),labels.end(),[](const pubgmap::Label& l){return l.kind>=5;})){
+            auto width=[&](const std::wstring& t,int px){HFONT f=CreateFontW(-px,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,i18n::fontFamily());HGDIOBJ o=SelectObject(screen,f);SIZE z={0,0};GetTextExtentPoint32W(screen,t.c_str(),(int)t.size(),&z);SelectObject(screen,o);DeleteObject(f);return (int)z.cx;};
+            int px=int(13*k),r=int(7*k),x=int(24*k),y=h-int(62*k);
+            for(int best=1;best>=0;best--){std::wstring t=i18n::text(best?L"최고 자리":L"좋은 자리");for(int i=0;i<3;i++){spot(x+r,y,r,best==1);} /* the map discs are see-through; a solid swatch here */int tw=width(t,px);label(screen,t,px,x+2*r+int(8*k)+tw/2,y,best?RGB(255,214,120):RGB(130,236,200));x+=2*r+int(8*k)+tw+int(22*k);}
+            std::wstring note=i18n::text(L"실제 경기 기록에서 머물러도 덜 죽은 곳");label(screen,note,int(11*k),int(24*k)+width(note,int(11*k))/2,y+int(18*k),RGB(185,195,210));}
         label(screen,L"BlueAsh · "+mapName,int(13*k),int(150*k),h-int(20*k),RGB(200,200,200));ReleaseDC(nullptr,screen);
     }
 };
 #ifndef PUBGMAP_NO_CAPTURE
 // Main-thread control: PUBG in front -> map key polled every 30 ms (timer 77 on the main window).
 struct PubgMapWatch {
-    MapCapture capture;MapOverlay overlay;bool loaded=false,open=false,timer=false,shown=false,visible=true,toggleDown=true;double drawn[5]={-1,0,0,0,1};std::vector<pubgmap::Key> keys;std::vector<bool> down;bool escDown=false,tabDown=false;
+    MapCapture capture;MapOverlay overlay;bool loaded=false,open=false,timer=false,shown=false,visible=true,toggleDown=true,spots=true,spotsDown=true;double drawn[5]={-1,0,0,0,1};std::vector<pubgmap::Key> keys;std::vector<bool> down;bool escDown=false,tabDown=false;
     std::vector<mapfit::Gray> refs,hiRefs;std::vector<int> cells;std::vector<std::vector<pubgmap::Label>> labels;int known=-1;unsigned seenSeq=0;ULONGLONG nextCheck=0,openedAt=0,openStart=0;DWORD pid=0;HWND game=nullptr;
     ULONGLONG matchSeen=0;
-    void load(){pubgMapOn=regString(configPath,L"PubgMapLabels")!=L"0";visible=regString(configPath,L"PubgMapVisible")!=L"0";
+    void load(){pubgMapOn=regString(configPath,L"PubgMapLabels")!=L"0";visible=regString(configPath,L"PubgMapVisible")!=L"0";spots=regString(configPath,L"PubgMapSpots")!=L"0";
         pubgMapKinds=(regString(configPath,L"PubgMapCars")!=L"0"?1:0)|(regString(configPath,L"PubgMapBoats")!=L"0"?2:0)|(regString(configPath,L"PubgMapSecrets")!=L"0"?4:0);
         unsigned k=(unsigned)wcstoul(regString(configPath,L"PubgMapToggleKey").c_str(),nullptr,10);pubgMapKey=k>=8&&k<=0xFE?k:'L';}
     void toggleSetting(){pubgMapOn=!pubgMapOn;saveString(configPath,L"PubgMapLabels",pubgMapOn?L"1":L"0");if(!pubgMapOn){close(L"turned off");}}
@@ -406,14 +421,16 @@ struct PubgMapWatch {
         bool closing=open&&((esc&&!escDown)||(tab&&!tabDown));escDown=esc;tabDown=tab;if(closing){close(esc?L"Esc":L"Tab");return;}
         // The label key (L by default, not bound in PUBG; 지도 표시 settings): show/hide the labels while the map is open.
         bool tg=pressed((int)pubgMapKey)&&!ctrl&&!alt&&!shift;if(tg&&!toggleDown&&open){visible=!visible;saveString(configPath,L"PubgMapVisible",visible?L"1":L"0");shown=false;seenSeq=0;}toggleDown=tg;
+        // ; = good spots on / off, apart from L (the user: they must not crowd the map)
+        bool sp=pressed(VK_OEM_1)&&!ctrl&&!alt&&!shift;if(sp&&!spotsDown&&open){spots=!spots;saveString(configPath,L"PubgMapSpots",spots?L"1":L"0");shown=false;seenSeq=0;}spotsDown=sp;
         if(!open){return;}
         auto s=capture.read();ULONGLONG now=GetTickCount64();{auto n=capture.takeNote();if(!n.empty()){pubgNote(n);}}{auto n=pubgHires.takeNote();if(!n.empty()){pubgNote(n);}}
         if(known>=0){pubgHires.want(known);capture.setUltra(known,pubgHires.of(known));}
         if(s.seq!=seenSeq||!shown){seenSeq=s.seq;
             if(s.ok&&s.map>=0&&s.map<(int)labels.size()){if(known!=s.map){known=s.map;pubgNote(std::wstring(i18n::text(L"지도 인식: "))+pubgmap::maps[s.map].korean+i18n::text(L" (일치 ")+std::to_wstring(int(s.score*100))+L"%)");}
                 // Same placement as on screen: nothing to redraw (a 4K redraw costs the main thread tens of ms).
-                double now4[5]={double(s.map),s.ox,s.oy,s.S,visible?1.0+pubgMapKinds+pubgMapKey*8.0:0.0};if(!shown||now4[0]!=drawn[0]||std::fabs(now4[1]-drawn[1])>0.5||std::fabs(now4[2]-drawn[2])>0.5||std::fabs(now4[3]-drawn[3])>0.5||now4[4]!=drawn[4]){
-                    overlay.draw(game,labels[s.map],s.ox,s.oy,s.S,s.w,s.h,pubgmap::maps[s.map].korean,visible);std::copy(now4,now4+5,drawn);shown=true;}}
+                double now4[5]={double(s.map),s.ox,s.oy,s.S,(visible?1.0+pubgMapKinds+pubgMapKey*8.0:0.0)+(spots?4096.0:0.0)};if(!shown||now4[0]!=drawn[0]||std::fabs(now4[1]-drawn[1])>0.5||std::fabs(now4[2]-drawn[2])>0.5||std::fabs(now4[3]-drawn[3])>0.5||now4[4]!=drawn[4]){
+                    overlay.draw(game,labels[s.map],s.ox,s.oy,s.S,s.w,s.h,pubgmap::maps[s.map].korean,visible,spots);std::copy(now4,now4+5,drawn);shown=true;}}
             // A frame that did not match while the map moves is not the map closing: keep the labels 0.4 s.
             else if(shown&&(!s.grid||now-s.lastOk>400)){overlay.hide();shown=false;}}
         if(shown&&!s.ok&&(!s.grid||now-s.lastOk>400)){overlay.hide();shown=false;}

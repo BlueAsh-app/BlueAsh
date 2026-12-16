@@ -1,4 +1,6 @@
 #pragma once
+#include <dxgi1_6.h>
+std::wstring diagnosticsText(); /* below */
 // Support for users who report "the map / price does nothing":
 // - Tarkov started as administrator: Windows then hides its keyboard and mouse state from a normal BlueAsh (UIPI), so
 //   the map key and the inspect click never register. Detected per game process; the notice restarts BlueAsh elevated.
@@ -55,6 +57,10 @@ bool updateChecking(){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(null
         FILETIME now;GetSystemTimeAsFileTime(&now);ULONGLONG t=((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime,n=((ULONGLONG)now.dwHighDateTime<<32)|now.dwLowDateTime;
         if(n>t&&n-t<60ULL*10000000&&fileTail(p,512).find(L"state=working")!=std::wstring::npos)return true;}return false;}
 void pollAdmin(){
+#ifdef BLUEASH_TT
+    {static bool wrote=false;wchar_t out[MAX_PATH];if(!wrote&&GetEnvironmentVariableW(L"BLUEASH_TT_DIAG",out,MAX_PATH)){wrote=true;HANDLE fh=CreateFileW(out,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);if(fh!=INVALID_HANDLE_VALUE){std::wstring t=diagnosticsText();DWORD n;WriteFile(fh,t.data(),(DWORD)(t.size()*2),&n,nullptr);CloseHandle(fh);}}} /* BLUEASH_TT_DIAG=<file>: the diagnostics text, UTF-16 */
+    return; /* a test copy never switches to admin (it did once because the BSG launcher was elevated) */
+#endif
     // An elevated BSG launcher means the game it starts will be elevated too: switch now, before the game starts.
     static DWORD tried=0;bool ahead=!selfElevated()&&!tarkovPid&&launcherAdmin()==1;DWORD key=ahead?bsgLauncherPid:tarkovPid;if((!adminMismatch()&&!ahead)||tried==key)return;if(updateChecking())return; /* asked again once the updater is done */tried=key;reportProblem(L"tarkov-admin");
     if(elevateWithPrompt(true))return;
@@ -86,6 +92,15 @@ std::wstring diagnosticsText(){
     if(tarkovPid){HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,tarkovPid);wchar_t path[1024]={};DWORD n=1024;if(p){if(!QueryFullProcessImageNameW(p,0,path,&n))path[0]=0;CloseHandle(p);}add(L"Tarkov path",path[0]?path:L"(hidden)");}
     add(L"Game logs",raidWatch.folder.empty()?L"(not found)":raidWatch.folder+(GetFileAttributesW(raidWatch.folder.c_str())==INVALID_FILE_ATTRIBUTES?L" (missing)":L""));
     add(L"Graphics.ini",tarkovSetting(L"Graphics.ini",L"\"FullScreenMode\""));
+    // Price overlay misses differ by screen: the game's resolution (16:10, ultrawide...) and HDR, which shifts the red of the
+    // close button the inspect window is found by. Report n28 (2026-12-16) found only the health readout on a taller-than-16:9 screen.
+    {wchar_t roaming[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,roaming);
+     std::wstring t=fileTail(std::wstring(roaming)+L"\\Battlestate Games\\Escape from Tarkov\\Settings\\Graphics.ini",262144);size_t at=t.find(L"\"Resolution\":");int rw=0,rh=0;
+     if(at!=std::wstring::npos){size_t a=t.find(L"\"Width\"",at),b=t.find(L"\"Height\"",at);if(a!=std::wstring::npos&&b!=std::wstring::npos&&a-at<200&&b-at<200){rw=_wtoi(t.c_str()+t.find(L':',a)+1);rh=_wtoi(t.c_str()+t.find(L':',b)+1);}}
+     add(L"Tarkov resolution",rw>0&&rh>0?std::to_wstring(rw)+L" x "+std::to_wstring(rh):L"(not found)");}
+    {bool hdr=false;IDXGIFactory1* f=nullptr;if(SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),(void**)&f))){IDXGIAdapter1* a=nullptr;for(UINT i=0;f->EnumAdapters1(i,&a)!=DXGI_ERROR_NOT_FOUND;i++){IDXGIOutput* o=nullptr;
+       for(UINT j=0;a->EnumOutputs(j,&o)!=DXGI_ERROR_NOT_FOUND;j++){IDXGIOutput6* o6=nullptr;if(SUCCEEDED(o->QueryInterface(__uuidof(IDXGIOutput6),(void**)&o6))){DXGI_OUTPUT_DESC1 d;if(SUCCEEDED(o6->GetDesc1(&d))&&d.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)hdr=true;o6->Release();}o->Release();}a->Release();}f->Release();}
+     add(L"Windows HDR",hdr?L"on":L"off");}
     // Tarkov has no map key of its own: "my position" needs BlueAsh's map key in the game's screenshot key (MakeScreenshot).
     {wchar_t roaming[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,roaming);
      std::wstring t=fileTail(std::wstring(roaming)+L"\\Battlestate Games\\Escape from Tarkov\\Settings\\Control.ini",262144),keys;size_t at=t.find(L"\"MakeScreenshot\"");

@@ -204,12 +204,16 @@ namespace ModeSwitchPrice {
   // Item pictures for the barter / craft card: the map key list's cache (icons\<id>.jpg), else one background download;
   // when it lands the open card is drawn again. Nothing blocks the UI thread.
   readonly Dictionary<string,Image> icons=new Dictionary<string,Image>();readonly HashSet<string> fetching=new HashSet<string>();
+  readonly Dictionary<string,int> iconTries=new Dictionary<string,int>();readonly Dictionary<string,DateTime> iconNext=new Dictionary<string,DateTime>();int iconLogged;
   Image Icon(string id){
    Image img;if(string.IsNullOrEmpty(id))return null;if(icons.TryGetValue(id,out img))return img;
    var dir=Path.Combine(store,"icons");var file=Path.Combine(dir,id+".jpg");
    if(File.Exists(file)){try{using(var ms=new MemoryStream(File.ReadAllBytes(file)))using(var raw=Image.FromStream(ms))img=new Bitmap(raw);icons[id]=img;return img;}catch{}}
-   // A failed download stays in fetching: no retry storm while a window is dragged (ShowPrice runs often).
-   if(fetching.Add(id))System.Threading.Tasks.Task.Run(()=>{try{var bytes=ModePulse.FandomMarkers.ItemIcon(id);Directory.CreateDirectory(dir);File.WriteAllBytes(file,bytes);}catch{return;}
+   // A failed download is tried again 20 s later, three tries in all (the first request of a run can fail; before, one
+   // failure left "?" for the whole run). While waiting it stays in fetching: no retry storm while a window is dragged.
+   int tries=0;lock(iconTries){DateTime next;iconTries.TryGetValue(id,out tries);if(iconNext.TryGetValue(id,out next)&&DateTime.UtcNow>=next&&tries<3){fetching.Remove(id);iconNext.Remove(id);}}
+   if(fetching.Add(id))System.Threading.Tasks.Task.Run(()=>{try{var bytes=ModePulse.FandomMarkers.ItemIcon(id);Directory.CreateDirectory(dir);File.WriteAllBytes(file,bytes);}
+    catch(Exception e){lock(iconTries){iconTries[id]=tries+1;iconNext[id]=DateTime.UtcNow.AddSeconds(20);if(tries==0&&iconLogged++<5)Console.Error.WriteLine("item icon "+id+": "+(e.InnerException??e).Message);}return;}
     var host=slots.Select(x=>x.Recipe).FirstOrDefault(x=>x!=null&&x.IsHandleCreated);if(host!=null)try{host.BeginInvoke((Action)(()=>{fetching.Remove(id);foreach(var sl in slots)sl.Recipe.RefreshTip();}));}catch{}});
    return null;
   }
@@ -338,6 +342,8 @@ namespace ModeSwitchPrice {
      if(item==null&&deep&&alt!=null){var t2=Ocr(png,alt);if(!string.IsNullOrEmpty(t2)){texts.Add(t2);item=FindTitle(catalog,t2);}}
      // Any reading with a letter or digit gets the second chance: garbled titles like '入 타 p F-I 丁五' have no two in a row.
      bool readable=Regex.IsMatch(text,"[A-Za-z가-힣0-9]",RegexOptions.IgnoreCase);
+     // Only digits, slashes and spaces ("440/440 100/100": the raid inventory health readout has a red mark like the close button) is never an item name: no second chance, next bar.
+     if(item==null&&Regex.IsMatch(text,"^[0-9/ .,:%]+$")){texts.Add("(digits only, not a title)");continue;}
      if(item==null&&!readable)texts.Add(P("(2차 건너뜀)"));
      if(item==null&&deep&&readable){
       // Second chance, only on a miss (costs one or two more OCR passes, ~20-100 ms each): read the category
@@ -371,7 +377,7 @@ namespace ModeSwitchPrice {
     }
     if(old!=null)return old;
     // Early quick attempts often see a window still being drawn: only the later (deep) ones report a miss.
-    if(deep){Status(P("{0} · 아이템 이름을 읽지 못했습니다: {1}",mode,string.Join(" / ",texts)));if(texts.Count>0)LogMiss(mode,texts);}return null;
+    if(deep){Status(P("{0} · 아이템 이름을 읽지 못했습니다: {1}",mode,string.Join(" / ",texts))+" · "+frame.Width+"x"+frame.Height); /* the captured size: misses differ by screen shape */if(texts.Count>0)LogMiss(mode,texts);}return null;
    }finally{if(frame!=null)frame.Dispose();}
   }
   // Full search: is an inspect title bar still at the shown window's place (within one bar height)?

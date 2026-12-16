@@ -53,10 +53,14 @@ struct TarkovKeys{
     static std::string narrow(const std::wstring& w){return std::string(w.begin(),w.end());}
     // The map key must be MakeScreenshot's second binding for "my position". With the game closed BlueAsh adds it here within 5 s, so a
     // warning is only for what it cannot do: a key of the player's own in that slot, or a game still running since the option was turned on.
+    // Control.ini names of the symbol map keys -> the key cap the player knows
+    static std::wstring label(const std::string& n){static const char* t[][2]={{"BackQuote","`"},{"Comma",","},{"Period","."},{"Slash","/"},{"Semicolon",";"},{"Quote","'"},{"LeftBracket","["},{"RightBracket","]"},{"Backslash","\\"}};
+        for(auto& p:t){if(n==p[0])return std::wstring(p[1],p[1]+strlen(p[1]));}
+        return std::wstring(n.begin(),n.end());}
     void warnPoll(){
         std::wstring w;std::string want=narrow(regString(configPath,L"MapScreenshotKey")),added=narrow(regString(configPath,L"MapScreenshotSet")),t;std::vector<std::string> shot;
         if(!want.empty()&&regString(configPath,L"MapEnabled")!=L"0"&&regString(configPath,L"GameConfigConsent")!=L"0"&&TarkovScreen::read(path(),t)&&gamekeys::get(t,"MakeScreenshot",1,shot)&&std::find(shot.begin(),shot.end(),want)==shot.end()){
-            if(!shot.empty()&&shot[0]!=added){std::wstring o(shot[0].begin(),shot[0].end()),m(want.begin(),want.end());wchar_t b[256];swprintf(b,256,i18n::text(L"스크린샷 키 두 번째 칸이 %ls 키입니다 · %ls 키로 바꾸면 내 위치가 나옵니다"),o.c_str(),m.c_str());w=b;}
+            if(!shot.empty()&&shot[0]!=added){std::wstring o=label(shot[0]),m=label(want);wchar_t b[256];swprintf(b,256,i18n::text(L"스크린샷 키 두 번째 칸이 %ls 키입니다 · %ls 키로 바꾸면 내 위치가 나옵니다"),o.c_str(),m.c_str());w=b;}
             else if(tarkovProcess())w=i18n::text(L"타르코프를 한 번 껐다 켜야 지도에 내 위치가 나옵니다");}
         if(w!=mapShotWarn){mapShotWarn=w;if(HWND row=GetDlgItem(win,39))InvalidateRect(row,nullptr,FALSE);}
     }
@@ -75,8 +79,7 @@ struct TarkovKeys{
             HANDLE f=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(f==INVALID_HANDLE_VALUE)return;
             DWORD wrote=0;bool ok=WriteFile(f,text.data(),(DWORD)text.size(),&wrote,nullptr)&&wrote==text.size();CloseHandle(f);
             if(!ok||!MoveFileExW(temp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING)){DeleteFileW(temp.c_str());return;}
-            NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO|NIIF_NOSOUND;
-            wcscpy(n.szInfoTitle,i18n::text(L"타르코프 키 설정"));wcscpy(n.szInfo,i18n::text(L"요청한 게임 키 설정을 적용했습니다. 다음 실행부터 반영됩니다."));Shell_NotifyIconW(NIM_MODIFY,&n);
+            toast::show(i18n::text(L"타르코프 키 설정"),i18n::text(L"요청한 게임 키 설정을 적용했습니다. 다음 실행부터 반영됩니다."));
         }
         saveString(configPath,L"TarkovKeyMoves",std::wstring(pending.begin(),pending.end()));
         if(added!=was)saveString(configPath,L"MapScreenshotSet",std::wstring(added.begin(),added.end()));

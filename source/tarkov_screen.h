@@ -33,8 +33,7 @@ struct TarkovScreen{
         return at<text.size()&&text[at]>='0'&&text[at]<='9'&&(at+1>=text.size()||text[at+1]<'0'||text[at+1]>'9')?at:std::string::npos;
     }
     static void balloon(const wchar_t* text){
-        NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO|NIIF_NOSOUND;
-        wcscpy(n.szInfoTitle,i18n::text(L"타르코프 화면 모드"));wcsncpy(n.szInfo,text,255);Shell_NotifyIconW(NIM_MODIFY,&n);
+        toast::show(i18n::text(L"타르코프 화면 모드"),text);
     }
     void poll(){
         ULONGLONG now=GetTickCount64();if(now<next||!enabled())return;next=now+5000;

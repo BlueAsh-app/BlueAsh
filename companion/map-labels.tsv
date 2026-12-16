@@ -1,0 +1,303 @@
+﻿# map	x	z	y	size	en	ko  (tarkov.dev labels, MIT; Korean names by BlueAsh)
+tarkovstreets	9	308	-	80	Primorsky Ave.	프리모르스키 대로
+tarkovstreets	9	104	-	80	Primorsky Ave.	프리모르스키 대로
+tarkovstreets	9	-80	-	80	Primorsky Ave.	프리모르스키 대로
+tarkovstreets	125	10	-	80	Kilmov St.	클리모프 거리
+tarkovstreets	-104	28	-	80	Kilmov St.	클리모프 거리
+tarkovstreets	-125	210	-	80	Nikitskaya St.	니키츠카야 거리
+tarkovstreets	-112	361	-	80	Verhnyaya St.	베르흐냐야 거리
+tarkovstreets	-200	290	-	80	Malevecha St.	말레비치 거리
+tarkovstreets	111	251	-	80	Chekannaya St.	체칸나야 거리
+tarkovstreets	-101	441	-	80	Nizhnyaya St.	니즈냐야 거리
+tarkovstreets	174	430	-	80	Razvedchikov St.	라즈베드치코프 거리
+tarkovstreets	140	150	-	80	Zmejskij Alley	즈메이스키 골목
+tarkovstreets	232	100	-	80	Kamchatskaya St.	캄차츠카야 거리
+tarkovstreets	-128	-35	-	90	Kilmov Shopping Mall	클리모프 쇼핑몰
+tarkovstreets	-45	-52	-	90	Beluga	벨루가
+tarkovstreets	99	-71	-	90	Cardinal Apartments	카디널 아파트
+tarkovstreets	230	295	-	90	Construction	공사장
+tarkovstreets	66	305	-	90	Lexos	렉소스
+tarkovstreets	140	300	-	90	Sparja Grocery	스파르야 마트
+tarkovstreets	-175	400	-	90	Cinema	영화관
+tarkovstreets	-218	135	-	90	Shestyorochka	셰스툐로치카
+tarkovstreets	-35	64	-	90	Pinewood Hotel	파인우드 호텔
+tarkovstreets	65	398	-	70	Teppakot / Koener	테파코트 / 코에너
+tarkovstreets	140	362	-	70	Concordia	콩코르디아
+tarkovstreets	89	-20	-	70	Cardinal Bank	카디널 은행
+tarkovstreets	239	-60	-	70	LERM Expo	레름 엑스포
+tarkovstreets	-64	166	-	70	Sparja Express	스파르야 익스프레스
+tarkovstreets	-30	138	-	70	Burger Spot	버거 스팟
+tarkovstreets	42	97	-	70	Post Office	우체국
+tarkovstreets	42	160	-	70	Pharmacy 1	약국 1
+tarkovstreets	-173	226	-	70	Office	사무실
+tarkovstreets	-197	340	-	70	Corner Restaurant	모퉁이 식당
+tarkovstreets	-43	335	-	70	Pharmacy 2	약국 2
+tarkovstreets	90	-277	-	70	Pharmacy 3	약국 3
+tarkovstreets	67	230	-	70	Tarbank	타르뱅크
+tarkovstreets	211	129	-	70	School	학교
+tarkovstreets	222	173	-	70	Vet Clinic	동물병원
+tarkovstreets	-212	300	-	70	Hive	하이브
+tarkovstreets	-223	279	-	70	Family Market	패밀리 마켓
+tarkovstreets	-200	248	-	70	Marked Hotel	마크드 호텔
+tarkovstreets	-175	297	-	70	South Hotel	남쪽 호텔
+tarkovstreets	-119	287	-	70	Abandon Factory	폐공장
+tarkovstreets	-80	235	-	70	Diner	다이너
+tarkovstreets	-13	244	-	70	Primorskij 49	프리모르스키 49
+tarkovstreets	39	230	-	60	Prestigio Cafe	프레스티지오 카페
+tarkovstreets	-70	343	-	60	Bilbo Coffee	빌보 커피
+sandbox	-50	0	-	-	TerraGroup	테라그룹
+sandbox	150	1	-	-	Skyside	스카이사이드
+sandbox	141	142	-	-	Fusion	퓨전
+sandbox	14	201	-	-	Empire	엠파이어
+sandbox	115	285	-	-	Capital Insight	캐피털 인사이트
+sandbox	2	324	-	-	Nakatani	나카타니
+sandbox	80	-118	-	-	Elemental Global	엘리멘탈 글로벌
+sandbox	115	104	23.5	70	Oasis	오아시스
+sandbox	115	30	23.5	70	ASAP Winery	ASAP 와이너리
+sandbox	43	150	-	70	Tarbank	타르뱅크
+sandbox	58	234	-	70	GAGRIN Hotel	가가린 호텔
+sandbox	97	223	-	70	M Showroom	M 쇼룸
+sandbox	-13	48	28	60	Science Office	과학 사무실
+bigmap	-215	-119	-	-	Big Red	빅레드 (빨창)
+bigmap	200	150	-	-	Dorms	기숙사
+bigmap	404	31	-	-	New Gas	신주유소
+bigmap	331	-173	-	-	Old Gas	구주유소
+bigmap	201	-127	-	-	Fortress	요새
+bigmap	83	-153	-	-	Crackhouse	크랙하우스
+bigmap	567	-67	-	90	Streamer House	스트리머 하우스
+bigmap	-69	9	-	90	Main Bridge	메인 다리
+bigmap	110	85	-	90	Sniper Hill	저격 언덕
+bigmap	-288	-134	-	90	Storage	창고
+bigmap	-211	-219	-	90	Trailer Park	트레일러 파크
+bigmap	-66	46	-	90	Junk Bridge	고철 다리
+bigmap	106	-90	-	90	Repair Shop	정비소
+bigmap	491	63	-	-	Sniper Ridge	저격 능선
+bigmap	75	-9	-	90	Old Construction	구골조
+bigmap	200	-13	-	-	Skeleton	신골조
+bigmap	390	-94	-	-	Warehouse 3	3번 창고
+bigmap	472	-67	-	-	Depot	차량 기지
+bigmap	555	-118	-	-	Warehouse 7	7번 창고
+bigmap	572	0	-	-	Military Checkpoint	군 검문소
+bigmap	238	53	-	90	Bus Station	버스 정류장
+bigmap	333	-67	-	-	Warehouse 4	4번 창고
+bigmap	497	110	-	-	Powerline Tower	송전탑
+bigmap	46	-59	-	90	Warehouse 17	17번 창고
+factory4_day	21	39	0.5	80	Office Building	사무동
+factory4_day	15.5	39	7.5	80	Main Office	사장실
+factory4_day	24.5	39	7.5	80	Breach Room	벽 뚫린 방
+factory4_day	30.5	39	7.5	80	Locked Office	잠긴 사무실
+factory4_day	35	39	0.5	80	North Stairs	북쪽 계단
+factory4_day	9	39	0.5	80	South Stairs	남쪽 계단
+factory4_day	34	26	7.5	80	Sky Bridge	구름다리
+factory4_day	29.5	17	0.5	80	Connector	연결 통로
+factory4_day	29	41	4	80	Locker Rooms	탈의실
+factory4_day	15	41	4	80	Sinks	세면대
+factory4_day	20	42	4	80	Hole	구멍
+factory4_day	-3	37	0.5	80	Platform	플랫폼
+factory4_day	-21	27	4	80	Servers	서버실
+factory4_day	-18	-29	0.5	80	Med Tent	의무 텐트
+factory4_day	4.5	10.5	0.5	-	Silos	사일로
+factory4_day	30	-8.5	0.5	80	Heli Crash	헬기 추락
+factory4_day	-1	16	-9998.5	80	Pit	구덩이
+factory4_day	-2	-24.5	-9998.5	80	Underground Stash	지하 은닉처
+factory4_day	-20.5	23	0.5	80	Scav Bunker	스캐브 벙커
+factory4_day	-18	50	0.5	-	Blue Containers	파란 컨테이너
+factory4_day	-45.5	61	0.5	80	Wood Room	나무 방
+factory4_day	68.25	-20	0.5	80	Glass Hall	유리 홀
+factory4_day	56	5	0.5	80	Boilers	보일러실
+factory4_day	41	-11	0.5	80	Pumping Station	펌프장
+factory4_day	44	-36	0.5	80	East Halls	동쪽 복도
+factory4_day	66	-42	0.5	80	Forklifts	지게차
+factory4_day	18	4	7.5	-	Rafters	서까래
+interchange	155	-253	0.5	80	Go Kart	고카트
+interchange	158	-78.5	0.5	80	Four Camp	포 캠프
+interchange	68.2	312.9	0.5	80	Cargo Containers	화물 컨테이너
+interchange	-260.2	123.8	0.5	80	Wall Break	벽 구멍
+interchange	-175.5	145.1	0.5	80	Ramps	경사로
+interchange	202.3	219.4	0.5	80	Oli Tower	올리 타워
+interchange	46.5	-358.5	0.5	80	Idea Tower	이데아 타워
+interchange	263.2	-11.1	0.5	80	Scav Camp	스캐브 캠프
+interchange	373.5	-391.2	0.5	-	Highway Construction	고속도로 공사장
+interchange	33	-222	-998.5	80	Garage A	주차장 A
+interchange	47	-112	-998.5	80	Garage B	주차장 B
+interchange	0	47	-998.5	80	Garage C	주차장 C
+interchange	20	138	-998.5	80	Garage D	주차장 D
+interchange	-34	-235	26.5	80	IDEA	이데아
+interchange	-115	-45	26.5	80	Goshan	고샨
+interchange	-28	140	26.5	80	OLI	올리
+interchange	87	-165	26.5	65	Nortex	Nortex
+interchange	60	-152	26.5	65	TRend	TRend
+interchange	69.5	-134	26.5	65	Mode7	Mode7
+interchange	19	-129	26.5	65	TTS	TTS
+interchange	-38	-129	26.5	65	Book Store	서점
+interchange	91	-119	26.5	65	Dino Clothes	디노 클로즈
+interchange	18	-103	26.5	65	EMERCOM	이머컴
+interchange	-28	-103	26.5	65	Kostin	Kostin
+interchange	-65	-103	26.5	65	Bizarro	Bizarro
+interchange	92	-87	26.5	65	Spiel	Spiel
+interchange	-18	-87	26.5	65	Voyage	Voyage
+interchange	57	-66	26.5	65	Viking	Viking
+interchange	13	-66	26.5	65	Mantis	맨티스
+interchange	-18	-72	26.5	65	German	German
+interchange	57	-32	26.5	65	The National	The National
+interchange	13	-32	26.5	65	Brutal	Brutal
+interchange	-18	-25	26.5	65	Kiba	키바
+interchange	-34	-20	26.5	65	Pretty Lights	Pretty Lights
+interchange	92	-18	26.5	65	Telespot	Telespot
+interchange	62	-12	26.5	65	Revis	Revis
+interchange	19	-6	26.5	65	ADIK	ADIK
+interchange	-28	0.5	26.5	65	Generic	제네릭
+interchange	92	15	26.5	65	Top Brand	Top Brand
+interchange	61	15	26.5	65	Sports	스포츠
+interchange	70	32	26.5	65	Yushka	Yushka
+interchange	19.5	26	26.5	65	Rasmussen	라스무센
+interchange	-37	26	26.5	65	Avokado	Avokado
+interchange	91	55	26.5	65	Boots 4 Life	Boots 4 Life
+interchange	61	50	26.5	65	Texho	Texho
+interchange	6	49	26.5	65	Dom	Dom
+interchange	38	-170	35.5	65	Father & Sons	Father & Sons
+interchange	69	-150	35.5	65	Tarkovstar	Tarkovstar
+interchange	26	-149	35.5	65	Eastland	Eastland
+interchange	71	-130	35.5	65	Arena	Arena
+interchange	54	-128	35.5	65	ТАРЗДРАВ	타르즈드라브 약국
+interchange	20	-128	35.5	65	МЕБЕЛЬ МК	가구점
+interchange	69	-116	35.5	65	Intourist	Intourist
+interchange	-27	-103	35.5	65	Burger Spot	버거 스팟
+interchange	70	-94	35.5	65	FCK	FCK
+interchange	70	-87	35.5	65	McDaniels	McDaniels
+interchange	64	-69	35.5	65	Tarducks	Tarducks
+interchange	43	-69	35.5	65	Coffee Joy	커피 조이
+interchange	15	-74	35.5	65	Jacob & Jacob	Jacob & Jacob
+interchange	-34	-79	35.5	65	ПУШКИН	푸시킨
+interchange	64	-34	35.5	65	Sushi Huyushi	Sushi Huyushi
+interchange	-17	-32	35.5	65	Underway	Underway
+interchange	67	-23.5	35.5	65	Burger House	버거 하우스
+interchange	-34	-24	35.5	65	Philly Cute	Philly Cute
+interchange	67	-16	35.5	65	Shiccos	Shiccos
+interchange	17	0	35.5	65	МУЗЕЙ ИСТОРИИ	역사 박물관
+interchange	92	17	35.5	65	Papillon	Papillon
+interchange	58	13	35.5	60	ЗАКРЫТО НА РЕМОНТ	수리 중 가게
+interchange	70	27	35.5	65	НА-СВЯЗИ	나 스뱌지 통신사
+interchange	54	24	35.5	65	СКОРО ОТКРЫТИЕ	개점 예정 가게
+interchange	19	26	35.5	65	Figaro	Figaro
+interchange	71	47	35.5	65	АПТЕКА	약국
+interchange	53	47	35.5	65	SARA	SARA
+interchange	26	46	35.5	65	Urban Clothes	어반 클로즈
+interchange	91	54	35.5	65	TECHLIGHT	테크라이트
+interchange	39	67	35.5	65	Fashion Store	옷 가게
+laboratory	-230	-400	0.5999999999999999	90	Parking	주차장
+laboratory	-246	-379	0.5999999999999999	90	Vestibules #1	현관 1
+laboratory	-216	-379	0.5999999999999999	90	Vestibules #2	현관 2
+laboratory	-172	-342	0.5999999999999999	90	Main Working Area	주 작업 구역
+laboratory	-148	-398	0.5999999999999999	90	Negotiation Room	협상실
+laboratory	-130	-398	0.5999999999999999	90	Infirmary Lvl 1	의무실 1층
+laboratory	-130	-356	0.5999999999999999	90	Test Room	실험실
+laboratory	-125	-308	0.5999999999999999	90	Server Room	서버실
+laboratory	-116	-266	0.5999999999999999	90	Warehouse Tunnels	창고 통로
+laboratory	-163	-269	0.5999999999999999	90	Warehouse	창고
+laboratory	-170	-248	0.5999999999999999	90	Warehouse Gate	창고 문
+laboratory	-207	-305	0.5999999999999999	90	Lecture Hall	강의실
+laboratory	-221	-343	0.5999999999999999	90	Recreation Area	휴게 구역
+laboratory	-236	-302	0.5999999999999999	90	Gym	체육관
+laboratory	-241	-280	0.5999999999999999	90	Men's Locker Room	남자 탈의실
+laboratory	-232	-280	0.5999999999999999	90	Women's Locker Room	여자 탈의실
+laboratory	-259	-366	-998.5	90	Boiler Room	보일러실
+laboratory	-260	-319	0.5999999999999999	90	Security Barracks	경비 숙소
+laboratory	-260	-342	0.5999999999999999	90	Reception	로비
+laboratory	-260	-364	4.5	90	Administrative Office	관리 사무실
+laboratory	-254	-320	4.5	90	Security Office	경비실
+laboratory	-244	-378	4.5	90	Security #1	경비실 1
+laboratory	-215	-379	4.5	90	Security #2	경비실 2
+laboratory	-229	-343	4.5	90	Conference Room	회의실
+laboratory	-219	-302	4.5	90	Cafeteria	식당
+laboratory	-189	-401	4.5	90	Offices #1	사무실 1
+laboratory	-149	-401	4.5	90	Offices #2	사무실 2
+laboratory	-130	-401	4.5	90	Infirmary Lvl 2	의무실 2층
+laboratory	-130	-361	4.5	90	Sterile Laboratory	무균 실험실
+laboratory	-169	-288	4.5	90	Control Room	통제실
+laboratory	-250	-281	4.5	90	Corridor To Building #2	2동 가는 복도
+lighthouse	-30	-882	-	-	Train Yard	기차 야적장
+lighthouse	-120	-841	-	-	Drug Lab	마약 공장
+lighthouse	-65	-600	-	-	Water Treatment	정수장
+lighthouse	40	-618	-	-	Plant 1	1공장
+lighthouse	-97	-737	-	-	Plant 2	2공장
+lighthouse	-189	-665	-	-	Plant 3	3공장
+lighthouse	-182	-552	-	-	Pipes	파이프
+lighthouse	18	-453	-	-	Gunner Nest	기관총 진지
+lighthouse	-177	-356	-	-	Island	섬
+lighthouse	-278	-323	-	-	Cabins	오두막
+lighthouse	-162	-225	-	-	Cottages	별장
+lighthouse	-55	-288	-	-	Convenience	편의점
+lighthouse	-75	-284	-	-	Red Brick	붉은 벽돌집
+lighthouse	-151	-243	-	-	Hillside	언덕 마을
+lighthouse	125	-153	-	-	Boathouses	보트 창고
+lighthouse	62	-60	-	-	Dead Tree	죽은 나무
+lighthouse	0	-188	-	-	Construction	공사장
+lighthouse	-107	-53	-	-	Pikes Peak Resort	파이크스 피크 리조트
+lighthouse	-133	100	-	-	Grand Chalet	그랜드 샬레
+lighthouse	-70	129	-	-	Tennis Court	테니스장
+lighthouse	382	496	-	-	Lightkeeper Island	등대섬
+lighthouse	-125	296	-	-	Crash Site	추락 지점
+rezervbase	28	-102	-4.5	-	K Buildings	K동
+rezervbase	-25	180	-4.5	-	White Queen	화이트 퀸 (돔)
+rezervbase	-104	93	-4.5	-	White Pawn	화이트 폰 (꼬리동)
+rezervbase	-140	-14.5	-4.5	-	Black Bishop	블랙 비숍 (머리동)
+rezervbase	-67	-30	-4.5	-	White Bishop	화이트 비숍
+rezervbase	-49.5	15.5	-4.5	-	White King	화이트 킹
+rezervbase	14.5	-10.8	-4.5	-	Black Knight	블랙 나이트 (흑마)
+rezervbase	82.2	-30.2	-4.5	-	White Knight	화이트 나이트 (백마)
+rezervbase	149	-124	-4.5	-	White Rook	화이트 룩
+rezervbase	161	-149	-4.5	80	Train Station	기차역
+rezervbase	-165	57	-4.5	-	Black Pawn	블랙 폰 (허리동)
+rezervbase	167	-222	-4.5	-	Barracks	막사
+rezervbase	-220	-13	-4.5	-	E1 Bunkers	E1 벙커
+rezervbase	173	-3	-4.5	-	E2 Bunkers	E2 벙커
+rezervbase	80	-167	-4.5	-	д - Warehouse Bunkers	д 창고 벙커
+rezervbase	96	30	-4.5	80	Garage	차고
+rezervbase	55.5	60.6	-4.5	80	Mechanic	정비소
+rezervbase	29.7	29.5	-4.5	80	Gas Station	주유소
+rezervbase	-31	-150	-4.5	80	Shipping Yard	하역장
+rezervbase	-1	-71	-4.5	80	K1	K1
+rezervbase	66	-90	-4.5	80	K2	K2
+rezervbase	-5.5	-94	-4.5	80	K3	K3
+rezervbase	60	-112	-4.5	80	K4	K4
+rezervbase	-10.5	-115	-4.5	80	K5	K5
+rezervbase	54	-132	-4.5	80	K6	K6
+rezervbase	-8.5	175	-4.5	80	Dome	돔
+rezervbase	-120	37	-4.5	80	Tarmac	활주로
+shoreline	-258.2	-71.2	-3	100	Resort	요양소
+shoreline	-215.8	178.4	-3	-	Power Station	발전소
+shoreline	-189.3	420	-3	-	Gas Station	주유소
+shoreline	-496	257	-3	-	Weather Station	기상 관측소
+shoreline	-708.9	93.91	-3	-	Radio Tower	라디오 탑
+shoreline	326	-118.5	-3	-	Swamp	늪
+shoreline	418.4	118	-3	-	Village	마을
+shoreline	288	144	-3	-	Cabins	오두막
+shoreline	128	93	-3	-	Cottages	별장
+shoreline	-355	188	-3	-	Tank Bridge	탱크 다리
+shoreline	-338.6	525	-3	-	Pier	부두
+shoreline	216	424	-3	-	Scav Island	스캐브 섬
+shoreline	-96	-6	-3	-	Bus Stop	버스 정류장
+shoreline	52	134	-3	-	Construction	공사장
+shoreline	-153	-290	-3	-	Bunker	벙커
+shoreline	-625	484	-3	-	Crane	크레인
+shoreline	-622	-202	-3	-	Scav Farm	스캐브 농장
+shoreline	-171	-83	-98.5	-	West Wing	서관
+shoreline	-329	-83	-98.5	-	East Wing	동관
+shoreline	-252	-146	-98.5	-	Admin	본관
+woods	10	-3	-	-	Sawmill	제재소
+woods	-485	-390	-	-	Scav Town	스캐브 마을
+woods	-517	-210	-	-	Old Sawmill	구 제재소
+woods	-80	-680	-	-	Cultist Village	광신도 마을
+woods	290	-475	-	-	USEC Camp	USEC 캠프
+woods	-188	235	-	-	Military Camp	군 캠프
+woods	-5	-515	-	80	Ponds	연못
+woods	-252	-37	-	80	Crash Site	추락 지점
+woods	239	-65	-	70	Checkpoint	검문소
+woods	244	125	-	70	Shack	판잣집
+woods	-16	-122	-	70	Lumber	목재 야적장
+woods	-3	-74	-	70	Cabins	오두막
+woods	-234	357	-	70	Bus Stop	버스 정류장
+woods	-327	19	-	70	Jaeger's Camp	예거 캠프
+woods	85	-147	-	70	Sniper Rock	저격 바위
+woods	200	-606	-	70	Convoy	수송대

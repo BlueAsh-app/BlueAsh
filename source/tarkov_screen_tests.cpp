@@ -4,7 +4,7 @@
 #include <string>
 #include <cstdio>
 HWND win=nullptr;const wchar_t* configPath=L"";std::wstring regString(const wchar_t*,const wchar_t*){return L"";}bool saveString(const wchar_t*,const wchar_t*,const std::wstring&){return true;}bool tarkovProcess(){return false;}
-void reportProblem(const wchar_t*){}
+void reportProblem(const wchar_t*){}namespace toast{inline void show(const std::wstring&,const std::wstring&,HICON=nullptr){}}
 #include "tarkov_screen.h"
 int fail=0;void check(bool ok,const char* what){if(!ok){std::printf("FAIL: %s\n",what);fail++;}}
 int main(){

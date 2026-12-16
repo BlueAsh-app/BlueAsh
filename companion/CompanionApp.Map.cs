@@ -49,6 +49,8 @@ namespace ModePulse {
    var row=rows[0];string id=S(row,"id"),role=S(row,"role"),key=id+"_"+role;
    // The picture comes with the data pack (downloaded after BlueAsh starts): until it is there, say so and try again next time.
    var picture=Path.Combine(root,"..","maps",S(row,"file"));if(!File.Exists(picture)){map.Canvas.Visible=false;map.State.Text=T("지도 그림을 받는 중입니다. 잠시 뒤 다시 열어 주세요.");mapId="";return;}
+   // Wiki style (map filter): the old Fandom picture kept in maps/fandom/ for the maps drawn in its frame.
+   Story.Use(Path.Combine(store,"story-progress.json"));var wikiPicture=Path.Combine(root,"..","maps","fandom",S(row,"file"));bool wiki=Story.WikiMap&&FandomMarkers.HasWiki(id,markerShipped)&&File.Exists(wikiPicture);FandomMarkers.WikiOn=wiki;if(wiki){picture=wikiPicture;key+="_wiki";}
    if(key!=mapId){mapId=key;map.Canvas.MeShown=false; /* my spot (and its floor tag) belongs to the map it was read on */lastFrame.Clear();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.LoadMap(picture);}
    map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.Selected=null;map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
    map.Canvas.PositionNote=PositionNote(id);if(map.Canvas.PositionNote.Length==0)map.Canvas.PositionNote=DetachedNote();
@@ -64,12 +66,13 @@ namespace ModePulse {
    // Active quests missing from the quest data (new event quests): say so instead of showing nothing.
    map.Canvas.SideQuests=new List<Pin>();if(config.showQuests&&role!="SCAV"&&Story.ShowGeneral){try{map.Canvas.SideQuests=Quests.SideQuests(id,questLogs,store);}catch{}}
    if(config.showQuests&&role!="SCAV"){try{int n=Quests.Unlisted(questLogs,store);if(n>0){var line=T("진행 중 퀘스트 {0}개는 아직 위치 데이터가 없습니다 (이벤트 퀘스트 등)",n);map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:map.Canvas.Info+"\n"+line;}}catch{}}
-   if(config.showKeys){try{foreach(var pin in Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json")))map.Canvas.Pins.Add(pin);}catch{}}
+   if(config.showKeys){try{var kp=Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json"),Story.AllLocks||Story.NotableLocks,Story.NotableLocks);kp.RemoveAll(p=>OffMap(map.Canvas.MapImage as Bitmap,p));map.Canvas.Pins.InsertRange(0,kp.FindAll(p=>p.Kind=="lock")); /* other locks under every marker */ map.Canvas.Pins.AddRange(kp.FindAll(p=>p.Kind!="lock"));}catch{}}
    // The key list beside the map (add / remove there; its Changed event redraws the map).
    map.KeyList.Visible=config.showKeys;
    if(config.showKeys){try{map.KeyList.Load(Quests.CachePath(store,mode),Path.Combine(store,"my-keys.json"),mode,id);}catch{}}
    // Quest marks only on the PMC map: a Scav run cannot do PMC quests, the marks would only cover the map.
    Story.Use(Path.Combine(store,"story-progress.json"));
+   map.Canvas.Labels=MapLabels.For(id,Path.Combine(root,"map-labels.tsv"),markerShipped);map.Canvas.ShowLabels=Story.ShowLabels;map.Canvas.LabelsChanged();
    if(config.showQuests&&role!="SCAV"&&Story.ShowGeneral){try{foreach(var pin in Quests.Pins(id,questLogs,store,markerShipped))map.Canvas.Pins.Add(pin);}catch{}}
    // Story marks show either way, so a hidden quest switch looked like a bug (report #13): say why there are no quest marks.
    if(role!="SCAV"){string why=!config.showQuests?T("퀘스트 표시가 꺼져 있습니다 · 지도 설정의 '진행 중인 퀘스트 목표'를 켜세요"):!Story.ShowGeneral?T("필터에서 '일반 퀘스트'가 꺼져 있어 퀘스트 위치를 숨겼습니다"):"";
@@ -77,6 +80,9 @@ namespace ModePulse {
     if(why.Length>0)map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?why:map.Canvas.Info+"\n"+why;}
    // Story chapters (ticked by the player, per mode): PMC map only, like the quest marks.
    map.Canvas.StoryUnknown="";if(role!="SCAV"){try{Story.Apply(map.Canvas,id,markerShipped,Quests.CurrentMode(questLogs),store);}catch{}}
+   bool ours=!wiki&&FandomMarkers.OwnPicture(id,markerShipped);if(ours)map.Canvas.Pins.RemoveAll(p=>!map.Canvas.OnPicture(p.X,p.Y));
+   if(map.Canvas.Floors.Count==0&&ours)map.Canvas.SetFloors(FandomMarkers.FloorsOf(id,markerShipped));
+   map.Canvas.Credit=ours?"Map: tarkov-dev-svg-maps (Shebuka et al.) · CC BY-NC-SA 4.0 · recoloured by BlueAsh · data: tarkov.dev":"Map: Escape from Tarkov Wiki (Fandom) interactive map, credited authors · CC BY-NC-SA";
    SetSuggestions(id,role);
    int exits=map.Canvas.Pins.Count(p=>p.Kind=="exit"||p.Kind=="transit");
    map.Canvas.Invalidate();map.State.Text=T("탈출구 {0}곳 · 레이드 시작 시 자동 확인 · 확인 키로 재확인\n초록 비상구: 탈출구 · 두 사람: 협동 탈출구 · 주황 비상구: 트랜짓 · 미확인: 회색 · 신호탄 권총: 플레어 탈출",exits);
@@ -132,11 +138,11 @@ namespace ModePulse {
    if(discordCheck.Checked&&!phonePaired&&url.Length==0){var m=relay.Length>0?T("자리 비움 알림을 켜려면 먼저 휴대폰 연결(또는 Discord 연결)을 해 주세요."):T("디스코드 알림을 켜려면 먼저 웹후크 주소를 넣어 주세요. (웹후크 만드는 법 참고)");Status(m);DStatus(m);return false;}
    if(mapKeyBox.SelectedIndex<0){Status(T("지도 키를 골라 주세요."));return false;}
    config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);config.mapDetached=detachCheck.Checked;map.SetDetached(config.mapDetached);if(mapId.Length>0)LoadMap();
-   config.discord=discordCheck.Checked;config.restock=restockCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=Convert.ToString(mapKeyBox.SelectedItem)[0];
+   config.discord=discordCheck.Checked;config.restock=restockCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=EftControl.MapKeys[mapKeyBox.SelectedIndex];
    config.webhook=Protect(url);config.relayKey=Protect(relayKey);
    activeUrl=url;map.MapKey=config.mapKey;
    config.Save(settingsPath);
-   SetReg("MapScreenshotKey",shotOnMap.Checked&&config.shotPos?((char)config.mapKey).ToString():"");SetReg("CompanionEnabled",(config.maps||config.discord||config.maintenance)?"1":"0");
+   SetReg("MapScreenshotKey",shotOnMap.Checked&&config.shotPos?EftControl.GameName(config.mapKey):"");SetReg("CompanionEnabled",(config.maps||config.discord||config.maintenance)?"1":"0");
    ocrBlocked=false;UpdateLink();return true;
   }
 
@@ -145,6 +151,11 @@ namespace ModePulse {
   // per key whether to move those game bindings; chosen keys go to TarkovKeyMoves, which BlueAsh writes into
   // Control.ini while the game is closed (tarkov_keys.h). "No" is remembered for that key (mapKeyIgnore).
   static readonly string[,] gameKeyNameList={{"WeaponMounting","무기 거치"},{"Recorder","녹음기"},{"ToggleBipods","양각대"},{"Walk","걷기"},{"Sprint","달리기"},{"Jump","점프"},{"Vaulting","넘어가기"},{"Duck","앉기"},{"Prone","엎드리기"},{"StepRight","오른쪽 기울이기"},{"StepLeft","왼쪽 기울이기"},{"LeanLockRight","오른쪽 기울이기 고정"},{"LeanLockLeft","왼쪽 기울이기 고정"},{"Shoot","사격"},{"Aim","조준"},{"ReloadWeapon","재장전"},{"QuickReloadWeapon","빠른 재장전"},{"ShootingMode","사격 모드"},{"CheckFireMode","사격 모드 확인"},{"NextMagazine","다음 탄창"},{"PreviousMagazine","이전 탄창"},{"UnloadMagazine","탄창 비우기"},{"CheckAmmo","탄약 확인"},{"CheckChamber","약실 확인"},{"ChamberUnload","약실 비우기"},{"ChangeAimScope","조준경 변경"},{"ChangeAimScopeMagnification","배율 변경"},{"ExamineWeapon","무기 살펴보기"},{"FoldStock","개머리판 접기"},{"PrimaryWeaponFirst","주무기 1"},{"PrimaryWeaponSecond","주무기 2"},{"Knife","칼"},{"SecondaryWeapon","권총"},{"QuickSecondaryWeapon","빠른 권총"},{"QuickKnife","빠른 칼"},{"ThrowGrenade","수류탄"},{"ToggleGoggles","고글"},{"ToggleVoip","음성 채팅"},{"PushToTalk","음성 채팅 말하기"},{"Tactical","전술 장비"},{"NextTacticalDevice","다음 전술 장비"},{"ToggleHeadLight","헤드라이트"},{"SwitchHeadLight","헤드라이트 모드"},{"Nidnod","고개 끄덕이기"},{"WatchTime","시간 확인"},{"Interact","상호작용"},{"ThrowItem","아이템 버리기"},{"DropBackpack","가방 내려놓기"},{"Breath","숨 참기"},{"Mumble","제스처"},{"WatchTimerAndExits","탈출구 확인"},{"Inventory","인벤토리"},{"Slot4","퀵슬롯 4"},{"Slot5","퀵슬롯 5"},{"Slot6","퀵슬롯 6"},{"Slot7","퀵슬롯 7"},{"Slot8","퀵슬롯 8"},{"Slot9","퀵슬롯 9"},{"Slot0","퀵슬롯 0"},{"MakeScreenshot","스크린샷"},{"ToggleInfo","정보 표시"},{"Console","콘솔"},{"ChangePointOfView","시점 변경"},{"TogglePinMode","고정 모드"},{"ToggleLockMode","잠금 모드"}};
+  // A key mark on the empty space between the wiki picture's parts (flat dark grey all around): the data puts that door
+  // off the map (tarkov.dev lists a Factory emergency exit door on Ground Zero there). Checked on all maps: only that one.
+  static bool OffMap(Bitmap img,ModePulse.Pin p){if(img==null)return false;int W=img.Width,H=img.Height,cx=(int)(p.X*(W-1)),cy=(int)(p.Y*(H-1)),r=Math.Max(2,(int)(W*0.006));
+   for(int dx=-r;dx<=r;dx+=r)for(int dy=-r;dy<=r;dy+=r){var c=img.GetPixel(Math.Min(W-1,Math.Max(0,cx+dx)),Math.Min(H-1,Math.Max(0,cy+dy)));int mx=Math.Max(c.R,Math.Max(c.G,c.B)),mn=Math.Min(c.R,Math.Min(c.G,c.B));if(mx>=75||mx-mn>=10)return false;}
+   return true;}
   static string GameKeyName(string key){for(int i=0;i<gameKeyNameList.GetLength(0);i++)if(string.Equals(gameKeyNameList[i,0],key,StringComparison.OrdinalIgnoreCase))return T(gameKeyNameList[i,1]);return key;}
   // Unity key names offered as replacements, with what the player sees (in this order).
   static List<KeyValuePair<string,string>> GameKeyChoices(){
@@ -195,15 +206,15 @@ namespace ModePulse {
    f.Controls.Add(yes);f.Controls.Add(no);f.Show();f.Activate();return f;
   }
   string DetachedNote(){if(!map.Detached||!config.shotPos)return "";
-   var key=((char)config.mapKey).ToString();
+   var key=EftControl.KeyLabel(config.mapKey);
    return map.Canvas.MeShown?T("마지막 위치")+"\t"+shotAt.ToLocalTime().ToString("HH:mm:ss")+"\n"+T("{0} 키를 누를 때마다 새 위치로 갱신됩니다",key):T("위치 대기 중")+"\n"+T("{0} 키를 누르면 현재 위치가 표시됩니다",key);}
   string PositionNote(string id){
    if(!config.shotPos)return "";
    if(FandomMarkers.Transform(id,markerShipped)==null)return T("이 지도는 아직 내 위치 표시를 지원하지 않습니다");
    if(Reg("MapScreenshotKey")==""||Reg("GameConfigConsent")=="0")return "";
    try{var f=ControlIni();var ini=File.Exists(f)?File.ReadAllText(f):"";var other=ini.Length>0?EftControl.OtherScreenshotKey(ini,config.mapKey):"";
-    if(other.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 {0} 키가 있습니다. 그 칸을 {1} 키로 바꾸면 내 위치가 표시됩니다.",other,((char)config.mapKey).ToString());
-    if(ini.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 지도 키({0})가 아직 배치되지 않았습니다. 타르코프를 다시 켜면 BlueAsh가 자동으로 배치해 드립니다. 그 전에는 위치가 표시되지 않습니다.",((char)config.mapKey).ToString());}catch{}
+    if(other.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 {0} 키가 있습니다. 그 칸을 {1} 키로 바꾸면 내 위치가 표시됩니다.",other,EftControl.KeyLabel(config.mapKey));
+    if(ini.Length>0&&!EftControl.HasScreenshotKey(ini,config.mapKey))return "!"+T("아직 내 위치를 표시할 수 없습니다")+"\n"+T("게임 스크린샷 키의 두 번째 칸에 지도 키({0})가 아직 배치되지 않았습니다. 타르코프를 다시 켜면 BlueAsh가 자동으로 배치해 드립니다. 그 전에는 위치가 표시되지 않습니다.",EftControl.KeyLabel(config.mapKey));}catch{}
    return "";}
   static string ControlIni(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Control.ini");}
   // Keys on movement axes (W/A/S/D...) live in axisBindings, not keyBindings.
@@ -216,16 +227,16 @@ namespace ModePulse {
   static List<string> SingleCodes(object variant){return Json.List(Json.Get(variant,"keyCode")).Select(x=>Json.Str(x)).ToList();}
   // Game bindings whose single key is the map key; ones with a move already queued are left out.
   List<string> MapKeyConflicts(List<object> bindings){
-   var key=((char)config.mapKey).ToString();var pending=Reg("TarkovKeyMoves");var r=new List<string>();
+   var key=EftControl.GameName(config.mapKey);var pending=Reg("TarkovKeyMoves");var r=new List<string>();
    foreach(var b in bindings){var name=Json.Str(Json.Get(b,"keyName"));if(string.Equals(name,"MakeScreenshot",StringComparison.OrdinalIgnoreCase)||Regex.IsMatch(pending,"(^|;)"+Regex.Escape(name)+":",RegexOptions.IgnoreCase))continue;
     foreach(var v in Json.List(Json.Get(b,"variants"))){var codes=SingleCodes(v);if(codes.Count==1&&string.Equals(codes[0],key,StringComparison.OrdinalIgnoreCase)){r.Add(name);break;}}}
    return r;
   }
   void CheckMapKeyConflicts(bool asked){
-   var bindings=GameBindings();var conflicts=MapKeyConflicts(bindings);var key=((char)config.mapKey).ToString();
+   var bindings=GameBindings();var conflicts=MapKeyConflicts(bindings);var key=EftControl.GameName(config.mapKey);
    if(conflicts.Count==0||(!asked&&config.mapKeyIgnore==key))return;
    var names=string.Join(", ",conflicts.Select(GameKeyName));
-   var answer=MessageBox.Show(mapForm,T("현재 지도 단축키 {0} 가 타르코프 안에서 '{1}'(으)로 지정되어 있습니다.\r\n그대로 두면 지도를 열 때 게임에서도 같이 동작합니다.\r\n\r\n타르코프 안에 지정되어 있는 키를 변경하시겠습니까?",key,names),T("BlueAsh · 지도 키 충돌"),MessageBoxButtons.YesNo,MessageBoxIcon.Warning);
+   var answer=MessageBox.Show(mapForm,T("현재 지도 단축키 {0} 가 타르코프 안에서 '{1}'(으)로 지정되어 있습니다.\r\n그대로 두면 지도를 열 때 게임에서도 같이 동작합니다.\r\n\r\n타르코프 안에 지정되어 있는 키를 변경하시겠습니까?",EftControl.KeyLabel(config.mapKey),names),T("BlueAsh · 지도 키 충돌"),MessageBoxButtons.YesNo,MessageBoxIcon.Warning);
    if(answer!=DialogResult.Yes){config.mapKeyIgnore=key;try{config.Save(settingsPath);}catch{}return;}
    // Keys free in the game (no single-key binding uses them) and not BlueAsh's own keys.
    var used=GameAxisKeys();foreach(var b in bindings)foreach(var v in Json.List(Json.Get(b,"variants"))){var codes=SingleCodes(v);if(codes.Count==1)used.Add(codes[0]);}

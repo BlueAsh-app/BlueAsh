@@ -643,6 +643,7 @@
       "aim_ui-attachment-isolated.h",
       "aim_ui.h",
       "game_check.h",
+      "maintenance_ui.h",
       "sound_page.h"
     ],
     "localized": true,
@@ -5938,6 +5939,7 @@
       "donate_ui.h",
       "feedback_ui.h",
       "game_check.h",
+      "maintenance_ui.h",
       "perf_ui.h",
       "price_ui.h",
       "pubg_map_page.h",
@@ -6729,6 +6731,46 @@
     "exclusion": ""
   },
   {
+    "key": "%ls에 보낸 문의의 답장이 도착했습니다.",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보내신 문의의 답장이 도착했습니다.",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "문의 답장 도착",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보낸 문의",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh 답변",
+    "files": [
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "일부 불안정",
     "files": [
       "maintenance_ui.h"
@@ -7460,6 +7502,14 @@
     "files": [
       "ModeSwitch.cpp",
       "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "서버 점검 중입니다. 끝나면 알려 드릴게요. 휴대폰을 연결해 두면 휴대폰으로도 알려 드려요.",
+    "files": [
+      "ModeSwitch.cpp"
     ],
     "localized": true,
     "exclusion": ""
@@ -10841,6 +10891,46 @@
     "exclusion": ""
   },
   {
+    "key": " · ;: 좋은 자리 끄기",
+    "files": [
+      "pubg_map.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": " · ;: 좋은 자리 켜기",
+    "files": [
+      "pubg_map.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최고 자리",
+    "files": [
+      "pubg_map.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "좋은 자리",
+    "files": [
+      "pubg_map.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실제 경기 기록에서 머물러도 덜 죽은 곳",
+    "files": [
+      "pubg_map.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "배그 지도 데이터를 읽지 못함",
     "files": [
       "pubg_map.h"
@@ -11045,7 +11135,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.36.3\r\n알림: ",
+    "key": "BlueAsh 2.37.0\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],

@@ -19,17 +19,9 @@ inline bool front(const std::wstring& exe){
     wchar_t path[1024];DWORD n=1024;BOOL ok=QueryFullProcessImageNameW(p,0,path,&n);CloseHandle(p);if(!ok)return false;
     const wchar_t* name=wcsrchr(path,L'\\');return _wcsicmp(name?name+1:path,exe.c_str())==0;
 }
-inline void hide(){
-    if(timer){KillTimer(nullptr,timer);timer=0;}
-    NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;Shell_NotifyIconW(NIM_MODIFY,&n);
-}
-inline void CALLBACK check(HWND,UINT,UINT_PTR,DWORD){if(GetTickCount64()>=until||front(game))hide();}
+// BlueAsh's own corner pop-up (tray_toast.h) instead of the Windows balloon; it leaves by itself after a few seconds.
 inline void show(const wchar_t* title,const wchar_t* text,const wchar_t* exe){
-    hide();game=exe;balloonUpdateAt=0;
-    NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO|NIIF_NOSOUND;
-    wcsncpy(n.szInfoTitle,i18n::text(title),63);wcsncpy(n.szInfo,i18n::text(text),255);Shell_NotifyIconW(NIM_MODIFY,&n);
-    // Game already in front: a short glance is enough (4 s). Otherwise it stays until the game comes back.
-    bool now=front(game);until=GetTickCount64()+(now?4000:30000);timer=SetTimer(nullptr,0,now?4000:200,check);
+    game=exe;balloonUpdateAt=0;toast::show(i18n::text(title),i18n::text(text));
 }
 }
 struct RaidWatch {
@@ -67,7 +59,7 @@ struct RaidWatch {
     void reset(){capture.stop();unsigned token=deployment.token+1;deployment={};deployment.token=token;captureRetry=0;auto pmc=context.pmc;context=raid::Context{};context.pmc=pmc;publishRaidContext(context);file.clear();offset=0;baseline=true;streams.clear();bytesRead=0;readFailures=0;lastAlert=0;lastRead=i18n::text(L"아직 없음");lastEvent=i18n::text(L"아직 없음");FILETIME t;GetSystemTimeAsFileTime(&t);startedAt=number(t);}
     static std::wstring clock(){SYSTEMTIME t;GetLocalTime(&t);wchar_t b[32];swprintf(b,32,L"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);return b;}
     std::wstring diagnostics(){
-        std::wstring d=i18n::text(L"BlueAsh 2.36.3\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
+        std::wstring d=i18n::text(L"BlueAsh 2.37.0\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
             i18n::text(L"\r\n상태: ")+status+i18n::text(L"\r\n최근 읽기: ")+lastRead+i18n::text(L" / 신규 읽은 바이트: ")+std::to_wstring(bytesRead)+i18n::text(L" / 읽기 오류: ")+std::to_wstring(readFailures)+
             i18n::text(L"\r\n최근 알림: ")+lastEvent+i18n::text(L"\r\n감시 파일 수: ")+std::to_wstring(streams.size());
         for(const auto& entry:streams)d+=L"\r\n"+entry.first+L" ["+std::to_wstring(entry.second.offset)+L" / "+std::to_wstring(entry.second.size)+L"]";

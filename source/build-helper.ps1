@@ -13,7 +13,8 @@ $refs=@('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Form
 $refs+=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'|ForEach-Object {Join-Path $companion $_})
 $refs+=@('Windows.Foundation.winmd','Windows.Media.winmd','Windows.Storage.winmd','Windows.Graphics.winmd','Windows.Globalization.winmd'|ForEach-Object {Join-Path $meta $_})
 $out=Join-Path $stage 'BlueAshHelper.exe'
-$args=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/utf8output',"/out:$out","/win32icon:$(Join-Path $PSScriptRoot 'assets\app.ico')")+($refs|ForEach-Object {"/r:$_"})+$sources
+$resources=@('gold','purple','marked'|ForEach-Object {$n=$_;'','-off'|ForEach-Object {"/resource:$(Join-Path $companion ('key-icons\'+$n+$_+'.png')),BlueAsh.KeyIcons.$n$_.png"}})
+$args=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/utf8output',"/out:$out","/win32icon:$(Join-Path $PSScriptRoot 'assets\app.ico')")+($refs|ForEach-Object {"/r:$_"})+$resources+$sources
 & (Join-Path $fx 'csc.exe') @args
 if($LASTEXITCODE -ne 0){throw "BlueAshHelper.exe build failed ($LASTEXITCODE)"}
 Copy-Item -LiteralPath $out -Destination (Join-Path $companion 'BlueAshHelper.exe') -Force
@@ -21,7 +22,7 @@ Copy-Item -LiteralPath $out -Destination (Join-Path $companion 'BlueAshHelper.ex
 # companion/CompanionUI.dll: the same UI classes as a library for the tests and tools (preview-*.ps1, build-maps.ps1) that
 # load them on their own. Not shipped (build.sh leaves it out of the bundle).
 $lib=Join-Path $stage 'CompanionUI.dll'
-$libArgs=@('/nologo','/target:library','/optimize+','/codepage:65001','/utf8output',"/out:$lib")+(@('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.Security.dll')+@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'|ForEach-Object {Join-Path $companion $_})|ForEach-Object {"/r:$_"})+@('CompanionUI.cs','MapShare.cs','MapSearch.cs','UiFont.cs'|ForEach-Object {Join-Path $companion $_})
+$libArgs=@('/nologo','/target:library','/optimize+','/codepage:65001','/utf8output',"/out:$lib")+(@('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.Security.dll')+@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'|ForEach-Object {Join-Path $companion $_})|ForEach-Object {"/r:$_"})+$resources+@('CompanionUI.cs','MapShare.cs','MapSearch.cs','UiFont.cs'|ForEach-Object {Join-Path $companion $_})
 & (Join-Path $fx 'csc.exe') @libArgs
 if($LASTEXITCODE -ne 0){throw "CompanionUI.dll build failed ($LASTEXITCODE)"}
 Copy-Item -LiteralPath $lib -Destination (Join-Path $companion 'CompanionUI.dll') -Force

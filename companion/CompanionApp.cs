@@ -42,7 +42,7 @@ namespace ModePulse {
    settingsPath=Path.Combine(store,"companion-settings.json");pinsPath=Path.Combine(store,"map-pins.json");pagePath=Path.Combine(store,"companion-page.txt");
    config=CompanionConfig.Load(settingsPath);
    // Enable every map checkbox on the first upgraded/new run, then respect saved choices.
-   if(config.EnableMapDefaults()){SetReg("MapScreenshotKey",((char)config.mapKey).ToString());config.Save(settingsPath);}
+   if(config.EnableMapDefaults()){SetReg("MapScreenshotKey",EftControl.GameName(config.mapKey));config.Save(settingsPath);}
    try{if(File.Exists(pinsPath)){var obj=Json.Parse(File.ReadAllText(pinsPath,Encoding.UTF8)) as IDictionary<string,object>;if(obj!=null)foreach(var p in obj){var list=new List<Dictionary<string,object>>();foreach(var x in Json.List(p.Value)){var d=x as Dictionary<string,object>;if(d!=null)list.Add(d);}pins[p.Key]=list;}}}catch{}
    foreach(var row in Json.List(Json.Parse(File.ReadAllText(Path.Combine(root,"..","maps","catalog.json"),Encoding.UTF8)))){var d=row as Dictionary<string,object>;if(d==null)continue;d["displayName"]=T(Json.Str(Json.Get(d,"name")));catalog.Add(d);}
   }
@@ -73,8 +73,8 @@ namespace ModePulse {
   void BuildMapPage(){
    form=mapForm;
    Section(T("키"),12);
-   Lab(T("지도 키"),8,50,130);mapKeyBox=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};for(int i=65;i<=90;i++)mapKeyBox.Items.Add(((char)i).ToString());form.Controls.Add(mapKeyBox);
-   mapKeyBox.SetBounds(144,46,90,30);mapKeyBox.SelectedItem=((char)config.mapKey).ToString();
+   Lab(T("지도 키"),8,50,130);mapKeyBox=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};foreach(var k in EftControl.MapKeys)mapKeyBox.Items.Add(EftControl.KeyLabel(k));form.Controls.Add(mapKeyBox);
+   mapKeyBox.SetBounds(144,46,90,30);mapKeyBox.SelectedIndex=Array.IndexOf(EftControl.MapKeys,config.mapKey);
    Lab(T("탈출구 확인 키"),266,50,160);
    // Read from the game's Control.ini, not typed here: shown as text.
    bindingLabel=new Label{AutoSize=false,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};bindingLabel.SetBounds(430,46,266,30);form.Controls.Add(bindingLabel);

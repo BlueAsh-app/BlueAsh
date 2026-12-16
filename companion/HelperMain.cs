@@ -7,6 +7,9 @@ namespace ModePulse {
  public static class HelperMain {
   [STAThread]
   public static int Main(string[] args){
+   // This exe carries no .NET target mark, so .NET falls back to TLS 1.0, which assets.tarkov.dev refuses: every item
+   // picture on the price card failed ("?"). TLS 1.2 on, for every download of the helper (not 1.3: Windows 10 has none and the flag can break the handshake).
+   System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
    string mode="",page="";int parentId=0;bool hidden=false;
    for(int i=0;i<args.Length;i++){var a=args[i].ToLowerInvariant();
     if(a=="--companion"||a=="--price"||a=="--selftest")mode=a.Substring(2);

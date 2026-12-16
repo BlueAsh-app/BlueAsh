@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 namespace ModePulse {
@@ -72,7 +73,12 @@ namespace ModePulse {
  public sealed class ExitBinding{public ExitVariant[] Variants;public string Type;public double TimeoutMs;public string Label;}
  public sealed class TriggerState{public bool Seen,Down;public double LastTap;}
  public static class EftControl {
-  static readonly Dictionary<string,int> table=new Dictionary<string,int>{{"Mouse0",1},{"Mouse1",2},{"Mouse2",4},{"Mouse3",5},{"Mouse4",6},{"LeftShift",160},{"RightShift",161},{"LeftControl",162},{"RightControl",163},{"LeftAlt",164},{"RightAlt",165},{"Space",32},{"Tab",9},{"Return",13},{"Escape",27},{"Backspace",8},{"Insert",45},{"Delete",46},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{"UpArrow",38},{"DownArrow",40},{"LeftArrow",37},{"RightArrow",39},{"KeypadPlus",107},{"KeypadMinus",109},{"KeypadMultiply",106},{"KeypadDivide",111},{"KeypadPeriod",110},{"CapsLock",20},{"Numlock",144},{"ScrollLock",145}};
+  static readonly Dictionary<string,int> table=new Dictionary<string,int>{{"Mouse0",1},{"Mouse1",2},{"Mouse2",4},{"Mouse3",5},{"Mouse4",6},{"LeftShift",160},{"RightShift",161},{"LeftControl",162},{"RightControl",163},{"LeftAlt",164},{"RightAlt",165},{"Space",32},{"Tab",9},{"Return",13},{"Escape",27},{"Backspace",8},{"Insert",45},{"Delete",46},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{"UpArrow",38},{"DownArrow",40},{"LeftArrow",37},{"RightArrow",39},{"KeypadPlus",107},{"KeypadMinus",109},{"KeypadMultiply",106},{"KeypadDivide",111},{"KeypadPeriod",110},{"CapsLock",20},{"Numlock",144},{"ScrollLock",145},{"BackQuote",192},{"Comma",188},{"Period",190},{"Slash",191},{"Semicolon",186},{"Quote",222},{"LeftBracket",219},{"RightBracket",221},{"Backslash",220}};
+  // Map keys: A-Z plus symbol keys (a user opens the map with ` in other tools). vk <-> Control.ini name <-> label on screen.
+  public static readonly int[] MapKeys=Enumerable.Range(65,26).Concat(new[]{192,188,190,191,186,222,219,221,220}).ToArray();
+  static readonly Dictionary<int,string> labels=new Dictionary<int,string>{{192,"`"},{188,","},{190,"."},{191,"/"},{186,";"},{222,"'"},{219,"["},{221,"]"},{220,"\\"}};
+  public static string GameName(int vk){if(vk>=65&&vk<=90)return ((char)vk).ToString();foreach(var p in table)if(p.Value==vk)return p.Key;return ((char)vk).ToString();}
+  public static string KeyLabel(int vk){string l;return labels.TryGetValue(vk,out l)?l:((char)vk).ToString();}
   public static int ConvertKey(string name){
    if(Regex.IsMatch(name??"","^[A-Z]$"))return name[0];
    var m=Regex.Match(name??"","^F([1-9]|1[0-5])$",RegexOptions.IgnoreCase);if(m.Success)return 111+int.Parse(m.Groups[1].Value);

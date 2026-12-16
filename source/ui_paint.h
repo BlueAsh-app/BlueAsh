@@ -162,12 +162,14 @@ inline bool art(HDC dc,RECT r,Gdiplus::Bitmap* image,int diameter,float anchorY=
 // A dashboard mode card (2.21): a rounded navy card inset 6 px in r (the margin holds the glow). The chosen card gets a
 // cobalt wash from the left, a brighter edge and a soft outer glow; art (a game cover found on this PC) is blurred and
 // faded in from the right. Composed in memory, then copied (see art()).
-inline bool modeCard(HDC dc,RECT r,bool selected,bool hover,Gdiplus::Bitmap* image,float anchorY,COLORREF fill,COLORREF edge,COLORREF accent){
+// alarm: the game is down for maintenance (게임 도우미 card): red glow, dark red fill and edge whether chosen or not.
+inline bool modeCard(HDC dc,RECT r,bool selected,bool hover,Gdiplus::Bitmap* image,float anchorY,COLORREF fill,COLORREF edge,COLORREF accent,bool alarm=false){
+ if(alarm){selected=true;accent=RGB(240,72,72);}
  int w=r.right-r.left,h=r.bottom-r.top;if(!token||w<40||h<40){return false;}Gdiplus::Bitmap out(w,h,PixelFormat32bppPARGB);
  {Gdiplus::Graphics g(&out);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.Clear(Gdiplus::Color(0,0,0,0));
   RECT c={6,6,w-6,h-6};Gdiplus::GraphicsPath p;path(p,c,22);
   if(selected)for(int i=6;i>=1;i--){RECT e=c;InflateRect(&e,i,i);Gdiplus::GraphicsPath halo;path(halo,e,22+2*i);Gdiplus::Pen pen(Gdiplus::Color((BYTE)(8+(6-i)*7),GetRValue(accent),GetGValue(accent),GetBValue(accent)),1.6f);g.DrawPath(&pen,&halo);}
-  if(selected){Gdiplus::LinearGradientBrush b(Gdiplus::Point(c.left,c.top),Gdiplus::Point(c.right,c.bottom),Gdiplus::Color(255,23,52,124),Gdiplus::Color(255,11,26,66));g.FillPath(&b,&p);}
+  if(selected){Gdiplus::LinearGradientBrush b(Gdiplus::Point(c.left,c.top),Gdiplus::Point(c.right,c.bottom),alarm?Gdiplus::Color(255,92,24,30):Gdiplus::Color(255,23,52,124),alarm?Gdiplus::Color(255,44,12,18):Gdiplus::Color(255,11,26,66));g.FillPath(&b,&p);}
   else{Gdiplus::LinearGradientBrush b(Gdiplus::Point(c.left,c.top),Gdiplus::Point(c.left,c.bottom),Gdiplus::Color(255,(BYTE)std::min(255,GetRValue(fill)+5),(BYTE)std::min(255,GetGValue(fill)+7),(BYTE)std::min(255,GetBValue(fill)+12)),color(fill));g.FillPath(&b,&p);}
   if(image&&image->GetWidth()>15&&image->GetHeight()>15){
    // Blur by drawing small and scaling back up, then fade: nothing on the left, at most 45 % on the right.

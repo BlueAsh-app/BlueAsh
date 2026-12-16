@@ -218,7 +218,7 @@ namespace ModePulse {
   // A zone or star: the loop as drawn, a light fill, and a hand-drawn-looking sign over it (a thick "!" for danger) with a short label.
   void DrawMark(Graphics g,PointF[] pts,string kind,Color c,float width,bool fading){if(pts.Length<3)return;int a=fading?90:255;float k=SK;
    using(var fill=new SolidBrush(Color.FromArgb(fading?14:kind=="zone"?44:36,c)))g.FillPolygon(fill,pts);
-   using(var halo=new Pen(Color.FromArgb(fading?50:150,6,10,22),width+3.2f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round})using(var pen=new Pen(Color.FromArgb(a,c),width){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){var loop=pts.Concat(new[]{pts[0]}).ToArray();g.DrawLines(halo,loop);g.DrawLines(pen,loop);}
+   using(var glow=new Pen(Color.FromArgb(fading?20:70,c),width+11f){LineJoin=LineJoin.Round})using(var halo=new Pen(Color.FromArgb(fading?50:170,6,10,22),width+6.4f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round})using(var rim=new Pen(Color.FromArgb(fading?70:245,255,255,255),width+3.6f){LineJoin=LineJoin.Round})using(var pen=new Pen(Color.FromArgb(a,c),width){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round}){var loop=pts.Concat(new[]{pts[0]}).ToArray();var old=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;g.DrawLines(glow,loop);g.DrawLines(halo,loop);g.DrawLines(rim,loop);g.DrawLines(pen,loop);g.SmoothingMode=old;}
    float cx=pts.Average(p=>p.X),cy=pts.Average(p=>p.Y),bottom=pts.Max(p=>p.Y);if(markFont==null)markFont=BlueAshUi.UiFont.New(I18n.FontName,10.5f,FontStyle.Bold);
    string label;float ly;
    if(kind=="zone"){float h=34*k,w=7f*k;
@@ -265,14 +265,21 @@ namespace ModePulse {
    using(var pen=new Pen(Color.FromArgb(230,255,255,255),2f*k){StartCap=LineCap.Round,EndCap=LineCap.Round}){float s=6*k;g.DrawLine(pen,cx-s,cy-s,cx+s,cy+s);g.DrawLine(pen,cx-s,cy+s,cx+s,cy-s);}}
   public static void DrawInk(Graphics g,PointF[] pts,string kind,Color color,float width,bool fading){
    if(pts.Length==0)return;if(pts.Length==1)pts=new[]{pts[0],new PointF(pts[0].X+0.5f,pts[0].Y)};int a=fading?90:255;
-   using(var halo=new Pen(Color.FromArgb(fading?50:150,6,10,22),width+3.2f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+   // A marker-pen look no map line has (the user, 2026-12-15: on the new map the dark-cased lines read as roads): a soft
+   // glow in the player's colour, a thin dark edge, a white rim, then the colour; a white-rimmed dot where it starts.
+   var oldMode=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;
+   using(var glow=new Pen(Color.FromArgb(fading?20:70,color),width+11f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+   using(var halo=new Pen(Color.FromArgb(fading?50:170,6,10,22),width+6.4f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+   using(var rim=new Pen(Color.FromArgb(fading?70:245,255,255,255),width+3.6f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
    using(var pen=new Pen(Color.FromArgb(a,color),width){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
-    g.DrawLines(halo,pts);g.DrawLines(pen,pts);if(kind!="arrow")return;
+    g.DrawLines(glow,pts);g.DrawLines(halo,pts);g.DrawLines(rim,pts);g.DrawLines(pen,pts);
+    {float d=width*1.1f+3f;var p0=pts[0];using(var b=new SolidBrush(Color.FromArgb(fading?60:240,255,255,255)))g.FillEllipse(b,p0.X-d,p0.Y-d,2*d,2*d);using(var b=new SolidBrush(Color.FromArgb(a,color)))g.FillEllipse(b,p0.X-d+2.2f,p0.Y-d+2.2f,2*d-4.4f,2*d-4.4f);}
+    if(kind!="arrow"){g.SmoothingMode=oldMode;return;}
     // Arrow head at the end, pointing along the last stretch of the line.
     var tip=pts[pts.Length-1];PointF back=pts[0];float need=width*4;for(int i=pts.Length-2;i>=0;i--){float dx=tip.X-pts[i].X,dy=tip.Y-pts[i].Y;back=pts[i];if(dx*dx+dy*dy>=need*need)break;}
     float vx=tip.X-back.X,vy=tip.Y-back.Y,len=(float)Math.Sqrt(vx*vx+vy*vy);if(len<0.5f)return;vx/=len;vy/=len;float head=width*3.2f+5,wide=head*0.62f;
     var tipOut=new PointF(tip.X+vx*width*0.6f,tip.Y+vy*width*0.6f);var tri=new[]{tipOut,new PointF(tipOut.X-vx*head-vy*wide,tipOut.Y-vy*head+vx*wide),new PointF(tipOut.X-vx*head+vy*wide,tipOut.Y-vy*head-vx*wide)};
-    using(var edge=new Pen(Color.FromArgb(fading?50:150,6,10,22),3.2f){LineJoin=LineJoin.Round})g.DrawPolygon(edge,tri);using(var fill=new SolidBrush(Color.FromArgb(a,color)))g.FillPolygon(fill,tri);}}
+    using(var edge=new Pen(Color.FromArgb(fading?50:170,6,10,22),6.4f){LineJoin=LineJoin.Round})g.DrawPolygon(edge,tri);using(var rimTri=new Pen(Color.FromArgb(fading?70:245,255,255,255),3.4f){LineJoin=LineJoin.Round})g.DrawPolygon(rimTri,tri);using(var fill=new SolidBrush(Color.FromArgb(a,color)))g.FillPolygon(fill,tri);g.SmoothingMode=oldMode;}}
   // A friend drawing: on another map "○○ is explaining a route on Shoreline [Show]", on this one "○○ is drawing on this map".
   // ---- where the sharing pieces sit: around the map picture (banner above, bar below, team at the top right, guide below left);
   // when the map is zoomed to fill the window and there is no room around it, they fall back to the window's edges.

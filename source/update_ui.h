@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.36.3";
+const wchar_t* appVersion=L"2.37.0";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -179,7 +179,7 @@ struct UpdateWatch {
  static bool gameBusy(){QUERY_USER_NOTIFICATION_STATE q;bool full=SHQueryUserNotificationState(&q)==S_OK&&(q==QUNS_RUNNING_D3D_FULL_SCREEN||q==QUNS_BUSY||q==QUNS_PRESENTATION_MODE);return full||tarkovProcess()||pubggame::gamePid()!=0;}
  void notify(const wchar_t* title,const wchar_t* text){if(gameBusy()){pendTitle=title;pendText=text;pendNext=GetTickCount64()+5000;return;}notifyNow(title,text);}
  void notifyNow(const wchar_t* title,const wchar_t* text){
-  NOTIFYICONDATAW n={};n.cbSize=sizeof(n);n.hWnd=win;n.uID=1;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;wcsncpy(n.szInfoTitle,title,63);wcsncpy(n.szInfo,text,255);Shell_NotifyIconW(NIM_MODIFY,&n);balloonUpdateAt=GetTickCount64();
+  toast::show(title,text);balloonUpdateAt=GetTickCount64();
  }
  void done(UpdateInfo* u){
 #ifdef BLUEASH_TT

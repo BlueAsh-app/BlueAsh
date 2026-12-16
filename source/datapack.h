@@ -50,12 +50,15 @@ inline void install(const std::wstring& root){
 inline void fetch(){
  if(ready()){std::wstring root;{std::lock_guard<std::mutex> hold(guard);root=liveRoot;}install(root);return;}
  bool expected=false;if(!busy.compare_exchange_strong(expected,true)){return;}lastTry=GetTickCount64();
- std::string body;HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr,r=nullptr;DWORD status=0,size=sizeof(status);
+ // the pack is served in parts (<file>.0, .1, ...: the host takes files of at most 25 MiB); any part missing = no pack
+ std::string body;HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr;
  if(s){WinHttpSetTimeouts(s,10000,10000,30000,30000);c=WinHttpConnect(s,updateHost,INTERNET_DEFAULT_HTTPS_PORT,0);}
- std::wstring path=std::wstring(L"/data/")+DATAPACK_FILE;if(c){r=WinHttpOpenRequest(c,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE);}
- if(r&&WinHttpSendRequest(r,nullptr,0,nullptr,0,0,0)&&WinHttpReceiveResponse(r,nullptr)&&WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr)&&status==200){
-  std::vector<char> buf(1<<16);DWORD n=0;while(WinHttpReadData(r,buf.data(),(DWORD)buf.size(),&n)&&n&&body.size()<40u*1024*1024){body.append(buf.data(),n);}}
- for(HINTERNET h:{r,c,s}){if(h){WinHttpCloseHandle(h);}}
+ for(int part=0;c&&part<DATAPACK_PARTS;part++){HINTERNET r=nullptr;DWORD status=0,size=sizeof(status);bool got=false;
+  std::wstring path=std::wstring(L"/data/")+DATAPACK_FILE+L"."+std::to_wstring(part);r=WinHttpOpenRequest(c,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE);
+  if(r&&WinHttpSendRequest(r,nullptr,0,nullptr,0,0,0)&&WinHttpReceiveResponse(r,nullptr)&&WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr)&&status==200){
+   got=true;std::vector<char> buf(1<<16);DWORD n=0;while(WinHttpReadData(r,buf.data(),(DWORD)buf.size(),&n)&&n&&body.size()<80u*1024*1024){body.append(buf.data(),n);}}
+  if(r){WinHttpCloseHandle(r);}if(!got){body.clear();break;}}
+ for(HINTERNET h:{c,s}){if(h){WinHttpCloseHandle(h);}}
  auto dir=cacheDir();
  if(!dir.empty()&&!body.empty()&&sha256(body)==DATAPACK_SHA256){
   std::wstring stage=dir+L".tmp";removeTree(stage);SHCreateDirectoryExW(nullptr,stage.c_str(),nullptr);

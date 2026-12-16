@@ -867,7 +867,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
             Gdiplus::GraphicsPath tray;tray.AddLine(cx-8.f,cy+2.f,cx-8.f,cy+5.5f);tray.AddArc(cx-8.f,cy+3.5f,4.f,4.f,180.f,-90.f);tray.AddLine(cx-6.f,cy+7.5f,cx+6.f,cy+7.5f);tray.AddArc(cx+4.f,cy+3.5f,4.f,4.f,90.f,-90.f);tray.AddLine(cx+8.f,cy+5.5f,cx+8.f,cy+2.f);g.DrawPath(&pen,&tray);}
          else glyph(dc,0xE896,r,iconFont,k);}
         if(updateReady){RECT disc={r.right-15,r.top+3,r.right-1,r.top+17};if(!painting::circle(dc,disc,blue,CLR_NONE)||!painting::exclaim(dc,disc,RGB(255,255,255))){textAt(dc,L"!",disc,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}return;}
-    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=maintenance.current==1||bellUnseen();if(maintenanceMenu)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount(),replyNew());return;}
+    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=bellUnseen();if(maintenanceMenu)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount(),replyNew());return;}
     if(home&&(id>=82&&id<=85)){
         // Window controls drawn by BlueAsh (no Windows title bar): language pill "KO ⌄", minimize, close.
         bool on=hover||pressed||(id==82&&languageMenu);COLORREF k=on?RGB(242,246,255):RGB(170,178,196);
@@ -940,7 +940,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         // The game-mode card shows a game cover already on this PC (Steam's library cache), blurred and faded in from the
         // right; an exe icon (the fallback picture) is not used there.
         Gdiplus::Bitmap* cover=nullptr;float anchor=.5f;if(id==2)for(int game:{1,0})if(auto* b=gameart::get(game))if(gameart::anchor[game]<.5f){cover=b;anchor=gameart::anchor[game];break;}
-        if(!painting::modeCard(dc,r,selected,hover||pressed,cover,anchor,panel,line,RGB(70,130,255))){roundBox(dc,r,fill,selected?accent:line,24);}}
+        if(!painting::modeCard(dc,r,selected,hover||pressed,cover,anchor,panel,line,RGB(70,130,255),gameCard&&id==42&&maintenance.current==1)){roundBox(dc,r,fill,selected?accent:line,24);}}
     else roundBox(dc,r,fill,selected?accent:painting::mixColor(primary?blue:line,accent,mh),card?22:14);
     if(card&&!gameCard){
         // Mode cards (2.21 preview): a large icon, the name, one line on what the mode is for and its gamma / volume. The
@@ -960,17 +960,19 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         textAt(dc,profileText(active&&id==2&&fps?appliedProfile:profiles[id-1]),{x,c.top+86,c.right-18,c.top+110},smallFont,note,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     }else if(card){
         // Mode cards lead with an icon (headphones = everyday, gamepad = FPS); every card ends in a radio mark.
-        int left=r.left+23;int side=(int)(r.bottom-r.top)-52;RECT tile={r.left+18,r.top+26,r.left+18+side,r.bottom-26};if(gameCard&&id==45){roundBox(dc,tile,tint,tint,18);glyph(dc,0xE8C1,tile,tileFont,blue);left=tile.right+16;} /* 모드 번역: a translate sign instead of a cover */
+        int left=r.left+23;int side=(int)(r.bottom-r.top)-36;RECT tile={r.left+18,r.top+18,r.left+18+side,r.bottom-18}; /* cover 16 px taller (2026-12-14: looked small) */if(gameCard&&id==45){roundBox(dc,tile,tint,tint,18);glyph(dc,0xE8C1,tile,tileFont,blue);left=tile.right+16;} /* 모드 번역: a translate sign instead of a cover */
         else if(gameCard){int game=id==43?1:0;if(painting::art(dc,tile,gameart::get(game),18,gameart::anchor[game]))left=tile.right+16;}
         if(!gameCard){RECT art={r.left+22,r.top+30,r.left+90,r.bottom-30};COLORREF ic=selected?blue:muted;// Headphones and controller drawn with the same pen and colour so the two cards read as a pair.
             bool drawn=id==1?painting::headphones(dc,{art.left+6,art.top+2,art.right-6,art.bottom-2},ic,3.f):painting::gamepad(dc,{art.left-4,art.top+4,art.right+4,art.bottom-4},ic,3.f);
             if(!drawn){glyph(dc,id==1?0xE7F6:0xE7FC,art,iconBig,ic);}left=r.left+110;}
-        RECT t={left,r.top+(gameCard?24:32),r.right-50,r.top+(gameCard?57:64)};
+        bool down=gameCard&&id==42&&maintenance.current==1; /* Tarkov maintenance shows on this card (not the bell): red card, what is happening */
+        RECT t={left,r.top+(gameCard?24:32),r.right-50,r.top+(gameCard?57:64)};int downTop=0;
+        if(down){t.top=tile.top-5;t.bottom=tile.top+25;downTop=tile.top+27;} /* name + note fill exactly the cover picture height */
         textAt(dc,gameCard?(id==42?i18n::text(L"타르코프"):id==45?i18n::text(L"모드 번역"):i18n::text(L"배그")):(id==1?i18n::text(L"일반 모드"):i18n::text(L"게임 모드")),t,cardFont,ink);
         if(id==43&&pubgNew())newBadge(dc,t.left+textWidth(dc,cardFont,i18n::text(L"배그"))+10,(t.top+t.bottom)/2);
-        t.top=r.top+(gameCard?62:76);t.bottom=r.bottom-16;if(gameCard)t.right=r.right-16;
-        textAt(dc,gameCard?(id==42?i18n::text(L"레이드 알림 · 시세 · 지도 · 은신처"):id==45?i18n::text(L"모드의 영어 메뉴·설명을 번역"):i18n::text(L"탑승 알림 · 지도 표시")):profileText(active&&id==2&&fps?appliedProfile:profiles[id-1]),t,gameCard?smallFont:font,muted,DT_LEFT|DT_WORDBREAK);
-        int cx=r.right-30,cy=r.top+30;painting::circle(dc,{cx-11,cy-11,cx+11,cy+11},selected?blue:CLR_NONE,selected?blue:muted,2.f);
+        t.top=down?downTop:r.top+(gameCard?62:76);t.bottom=down?tile.bottom+3:r.bottom-16;if(gameCard)t.right=r.right-16;
+        textAt(dc,gameCard?(id==42?i18n::text(down?L"서버 점검 중입니다. 끝나면 알려 드릴게요. 휴대폰을 연결해 두면 휴대폰으로도 알려 드려요.":L"레이드 알림 · 시세 · 지도 · 은신처"):id==45?i18n::text(L"모드의 영어 메뉴·설명을 번역"):i18n::text(L"탑승 알림 · 지도 표시")):profileText(active&&id==2&&fps?appliedProfile:profiles[id-1]),t,down?captionFont:gameCard?smallFont:font,down?RGB(255,196,196):muted,DT_LEFT|DT_WORDBREAK);
+        int cx=r.right-30,cy=r.top+30;COLORREF mark=down?RGB(240,72,72):blue;painting::circle(dc,{cx-11,cy-11,cx+11,cy+11},selected?mark:CLR_NONE,selected?mark:down?mark:muted,2.f);
         if(selected)painting::circle(dc,{cx-6,cy-6,cx+6,cy+6},ink,CLR_NONE);
     }else if(id==133||id==137||id==139||id==147||id==148||id==66||id==69){
         glyph(dc,0xE713,r,iconFont,ink);
@@ -1010,6 +1012,7 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "raid_context.h"
 #include "bundle.h"
 #include "companion_ui.h"
+#include "tray_toast.h"
 #include "tarkov_screen.h"
 #include "tarkov_keys.h"
 #include "server_badge.h"
@@ -1428,6 +1431,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         else if(lp==NIN_BALLOONUSERCLICK&&balloonAdminAt&&GetTickCount64()-balloonAdminAt<60000){balloonAdminAt=0;elevateWithPrompt(true);}
         else if(lp==NIN_BALLOONUSERCLICK&&priceWatch.balloonOcrAt&&GetTickCount64()-priceWatch.balloonOcrAt<60000){priceWatch.balloonOcrAt=0;priceWatch.installOcr();}
         else if(lp==NIN_BALLOONUSERCLICK&&balloonUpdateAt&&GetTickCount64()-balloonUpdateAt<60000){balloonUpdateAt=0;openPage(updateProc,L"ModeSwitchUpdate",4);}
+        else if(lp==NIN_BALLOONUSERCLICK&&balloonReplyAt&&GetTickCount64()-balloonReplyAt<120000){balloonReplyAt=0;showWindow();if(!maintenanceMenu)SendMessageW(win,WM_COMMAND,87,0);}
         else if(lp==NIN_BALLOONUSERCLICK&&balloonStabilityAt&&GetTickCount64()-balloonStabilityAt<120000){balloonStabilityAt=0;ShowWindow(win,SW_SHOW);SetForegroundWindow(win);openPage(stabui::proc,L"BlueAshStability",17);}
         else if(lp==WM_RBUTTONUP||lp==WM_CONTEXTMENU)trayMenu();
         return 0;
@@ -1526,14 +1530,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
     if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
         auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
-        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.36.3")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.37.0")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
             if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
             DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.36.3")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.37.0")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1548,7 +1552,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.36.3",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.37.0",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

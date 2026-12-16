@@ -1,2 +1,2 @@
-﻿BlueAsh 2.36.3 — 업데이트 실패(다른 BlueAsh가 켜져 있을 때) 해결 (2026-12-12)
+﻿BlueAsh 2.37.0 — 지도 지명·열쇠 표시, 알림 팝업, 시세 그림 수정 (2026-12-16)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).
