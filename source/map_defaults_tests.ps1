@@ -25,5 +25,5 @@ Assert (!$c.EnableMapDefaults()) 'Restart or a later version must not migrate ag
 foreach($key in 'showQuests','showKeys','shotPos','shotDelete'){Assert ($c.$key -eq $false) ('User can opt out permanently: '+$key)}
 $c.mapDefaults=2;Assert (!$c.EnableMapDefaults()) 'Future migration revisions must not be downgraded'
 $src=Helper-Source
-Assert ($src.Contains('if(config.EnableMapDefaults()){SetReg("MapScreenshotKey",((char)config.mapKey).ToString());config.Save(settingsPath);}')) 'The migration runs when the helper starts and turns on the fifth switch with the chosen map key'
+Assert ($src.Contains('if(config.EnableMapDefaults()){SetReg("MapScreenshotKey",EftControl.GameName(config.mapKey));config.Save(settingsPath);}')) 'The migration runs when the helper starts and turns on the fifth switch with the chosen map key'
 'PASS: all map defaults, one-time migration, retained opt-outs, unrelated settings, old settings file, future revision'

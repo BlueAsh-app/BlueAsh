@@ -12,6 +12,7 @@ using ModeSwitchPrice;
 using BlueAshUi;
 namespace ModePulse {
  public sealed partial class CompanionApp {
+  // mapId is the view key (e.g. bigmap_PMC_wiki). Use map.MapId for game coordinates and exits.
   MapWindow map;string mapId="";string questLogs="",markerShipped,markerCache,seenPath,mode="";
   Dictionary<string,string[]> seenExits=new Dictionary<string,string[]>();object extracts;
   HashSet<string> lastFrame=new HashSet<string>();Dictionary<string,string> taxiLastFrame=new Dictionary<string,string>();

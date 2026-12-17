@@ -645,8 +645,8 @@ namespace ModePulse {
    shareTick.Interval=500;shareTick.Tick+=delegate{if(Canvas.ShareBannerStale()|Canvas.RosterStale())Canvas.Invalidate();if(sharePanel.Visible)sharePanel.Refresh_();};
    ShareRefresh();}
   // The helper's LoadMap: drawings follow the map shown.
-  // From the helper when a screenshot gives my position (pixels of the map picture and a direction vector).
-  public void SharePosition(float px,float py,float dx,float dy){if(Share==null||Canvas.MapImage==null)return;Share.SendPos(MapId,px/Canvas.MapImage.Width,py/Canvas.MapImage.Height,(float)(Math.Atan2(dy,dx)*180/Math.PI));}
+  // From the helper when a screenshot gives my position (normalised map coordinates and a pixel direction vector).
+  public void SharePosition(float normalizedX,float normalizedY,float dx,float dy){if(Share==null||Canvas.MapImage==null)return;Share.SendPos(MapId,normalizedX,normalizedY,(float)(Math.Atan2(dy,dx)*180/Math.PI));}
   public void ShareMapChanged(){if(Share==null)return;Canvas.ShareMapId=MapId;Canvas.CancelInk();if(Visible)Share.Open(MapId);else Share.SetMap(MapId);ShareRefresh();}
   void ShareRefresh(){if(Share==null)return;int online=Share.Members.Count(m=>m.Online||m.Id==Share.Member);
    shareBtn.Text=Share.InRoom?I18n.Format("같이 그리기 · {0}명",online):I18n.Text("같이 그리기");Tips.SetToolTip(shareBtn,I18n.Text("초대 코드로 친구와 같은 지도에 함께 그립니다"));shareBtn.BackColor=sharePanel.Visible?Theme.Accent:Theme.Field;

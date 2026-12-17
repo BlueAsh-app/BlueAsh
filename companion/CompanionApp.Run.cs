@@ -104,7 +104,7 @@ namespace ModePulse {
     // menus and hideout included. Outside a raid such a screenshot is not wanted: remove it (PrintScreen ones stay).
     if((now-mapKeyAt).TotalSeconds<3&&raidPhase!="started"){shotDeletes.Add(new PendingDelete{Path=file,At=now.AddSeconds(2),Until=now.AddSeconds(20)});continue;}
     var pos=ScreenshotPosition.Parse(file);if(pos==null||!config.shotPos||mapId.Length==0)continue;
-    var id=mapId.Substring(0,mapId.LastIndexOf('_'));var t=FandomMarkers.Transform(id,markerShipped);
+    var id=map.MapId;var t=FandomMarkers.Transform(id,markerShipped);
     if(t==null||map.Canvas.MapImage==null){Status(T("이 지도는 스크린샷 위치 표시를 지원하지 않습니다 (탈출구 좌표가 부족한 지도)."));continue;}
     var c=map.Canvas;System.Collections.IDictionary level;var img=FandomMarkers.ToImage(id,markerShipped,pos[0],pos[1],pos[2],out level);c.MeX=(float)img[0];c.MeY=(float)img[1];
     c.MeFloor=level!=null&&level.Contains("floor")?T(Convert.ToString(level["floor"])):null;c.MePlace=level!=null&&level.Contains("place")?T(Convert.ToString(level["place"])):null;var outer=level!=null&&level.Contains("area")?FandomMarkers.ToImage(id,markerShipped,pos[0],pos[2]):null;c.MeGhost=outer!=null;if(outer!=null){c.MeGhostX=(float)outer[0];c.MeGhostY=(float)outer[1];}
@@ -152,7 +152,7 @@ namespace ModePulse {
    RememberExits(lines);var hits=ExitMatch.Match(lines,map.Canvas.Pins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
    // The exit list also tells the side: when PMC/Scav was not detected and the other side's exits match clearly
    // better (transits count for both), switch to it; LoadMap then shows that side's exits.
-   if(mapId.Length>0){var id=mapId.Substring(0,mapId.LastIndexOf('_'));var cur=MapRole();var other=cur=="SCAV"?"PMC":"SCAV";
+   if(mapId.Length>0){var id=map.MapId;var cur=MapRole();var other=cur=="SCAV"?"PMC":"SCAV";
     if(catalog.Any(r=>S(r,"id")==id&&S(r,"role")==other)){
      var alt=ExitMatch.Match(lines,FandomMarkers.Pins(id,other,markerCache,markerShipped).Where(p=>p.Kind=="exit"));
      var now1=ExitMatch.Match(lines,map.Canvas.Pins.Where(p=>p.Kind=="exit"));
