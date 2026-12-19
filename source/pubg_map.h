@@ -67,8 +67,10 @@ inline std::vector<Key> mapKeys(const std::string& ini){
 class HiresMaps {
     std::mutex mutex;std::shared_ptr<const mapfit::Pyr> map;int mapIndex=-1;bool tried[pubgmap::mapCount]={};std::atomic<bool> busy{false};std::wstring done;
     static std::wstring dir(){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local))){return L"";}std::wstring d=std::wstring(local)+dataSub()+L"\\pubg-maps\\";CreateDirectoryW(d.c_str(),nullptr);return d;}
-    static bool get(const std::wstring& path,std::string& body,size_t limit){HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr,r=nullptr;DWORD status=0,size=sizeof(status);bool ok=false;
-        if(s){WinHttpSetTimeouts(s,10000,10000,20000,20000);c=WinHttpConnect(s,L"modepulse-relay.modepulse.workers.dev",INTERNET_DEFAULT_HTTPS_PORT,0);}
+    // the relay first, then blueash.app/mirror (mainland China blocks *.workers.dev)
+    static bool get(const std::wstring& path,std::string& body,size_t limit){body.clear();if(get(L"modepulse-relay.modepulse.workers.dev",path,body,limit)){return true;}body.clear();return get(L"blueash.app",L"/mirror"+path,body,limit);}
+    static bool get(const wchar_t* host,const std::wstring& path,std::string& body,size_t limit){HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr,r=nullptr;DWORD status=0,size=sizeof(status);bool ok=false;
+        if(s){WinHttpSetTimeouts(s,10000,10000,20000,20000);c=WinHttpConnect(s,host,INTERNET_DEFAULT_HTTPS_PORT,0);}
         if(c)r=WinHttpOpenRequest(c,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE);
         if(r&&WinHttpSendRequest(r,nullptr,0,nullptr,0,0,0)&&WinHttpReceiveResponse(r,nullptr)&&WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr)&&status==200){
             std::vector<char> buf(1<<16);DWORD n=0;ok=true;while(true){if(!WinHttpReadData(r,buf.data(),(DWORD)buf.size(),&n)){ok=false;break;}if(!n){break;}body.append(buf.data(),n);if(body.size()>limit){ok=false;break;}}}

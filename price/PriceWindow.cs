@@ -679,7 +679,9 @@ namespace ModeSwitchPrice {
   public static Bitmap Grab(IntPtr h){var r=Bounds(h);if(r.Width<100||r.Height<100||r.Width>10000||r.Height>10000)throw new Exception(Language.T("게임 화면 크기 오류"));var b=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppArgb);try{using(var g=Graphics.FromImage(b))g.CopyFromScreen(r.Location,Point.Empty,r.Size,CopyPixelOperation.SourceCopy);return b;}catch{b.Dispose();throw;}}
   // Nearest-neighbour BGRA sample at <=maxWidth: same geometry TitleBars was tuned on, a few ms instead of a resize.
   public static byte[] Sample(Bitmap b,int maxWidth,out int w,out int h){
-   w=Math.Min(maxWidth,b.Width);h=(int)Math.Round((double)b.Height*w/b.Width);var outp=new int[w*h];var row=new int[b.Width];var sx=new int[w];
+   // Tarkov's UI scales with the screen height: on a 32:9 screen (3840x1080) fitting the width to maxWidth would halve
+   // the UI (11 px title bars, never found, report #54). The sample keeps as many rows as maxWidth wide at 16:9.
+   w=Math.Min(b.Width,Math.Max(maxWidth,(int)Math.Ceiling(maxWidth*9.0/16*b.Width/b.Height)));h=(int)Math.Round((double)b.Height*w/b.Width);var outp=new int[w*h];var row=new int[b.Width];var sx=new int[w];
    for(int x=0;x<w;x++)sx[x]=Math.Min(b.Width-1,(int)((long)x*b.Width/w));
    var d=b.LockBits(new Rectangle(0,0,b.Width,b.Height),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
    try{for(int y=0;y<h;y++){int sy=Math.Min(b.Height-1,(int)((long)y*b.Height/h));Marshal.Copy(IntPtr.Add(d.Scan0,sy*d.Stride),row,0,row.Length);int o=y*w;for(int x=0;x<w;x++)outp[o+x]=row[sx[x]];}}

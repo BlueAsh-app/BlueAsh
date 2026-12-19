@@ -79,6 +79,27 @@ for($y=270;$y -lt 310;$y++){for($x=400;$x -lt 1440;$x++){if($x -lt 556){Px $x $y
 foreach($g0 in 640,760,900,1050,1200,1380){for($y=276;$y -lt 300;$y++){for($x=$g0;$x -lt $g0+3;$x++){Px $x $y 220 220 220}}}
 $tb=@([ModeSwitchPrice.Core]::TitleBars($px,$fw,$fh))
 Assert ($tb.Count -eq 1 -and $tb[0].X -ge 556 -and $tb[0].X -le 565 -and $tb[0].W -ge 820) ('Tall glyphs, black edge: '+(($tb|ForEach-Object {''+$_.X+','+$_.W}) -join ' '))
+# Windows HDR: the same window washed out (greys lifted, red less saturated) is still found, by the second, looser pass.
+$wash={param($v)[int](255*[Math]::Pow($v/255.0,1/1.5)*0.85+20)}
+$px=New-Object byte[] ($fw*$fh*4)
+for($y=270;$y -lt 310;$y++){for($x=560;$x -lt 1440;$x++){if($x -lt 600){$c=@(90,90,90)}elseif($x -lt 1405){$c=@(30,30,30)}elseif($x -lt 1425 -and $y -ge 280 -and $y -lt 296){$c=@(200,20,20)}elseif($x -lt 1425){$c=@(30,30,30)}else{$c=@(90,90,90)};Px $x $y (& $wash $c[0]) (& $wash $c[1]) (& $wash $c[2])}}
+$tb=@([ModeSwitchPrice.Core]::TitleBars($px,$fw,$fh))
+Assert ($tb.Count -eq 1 -and $tb[0].X -le 605 -and $tb[0].W -ge 790) ('Washed-out (HDR) title bar: '+(($tb|ForEach-Object {''+$_.X+','+$_.W}) -join ' '))
+# Heavier HDR lift (black at ~120): too light even for the loose test, found once the frame's levels are stretched back.
+$px=New-Object byte[] ($fw*$fh*4);for($i=0;$i -lt $px.Length;$i+=4){$px[$i]=120;$px[$i+1]=120;$px[$i+2]=120;$px[$i+3]=255}
+$lift={param($v)[int]($v*0.45+120)}
+for($y=270;$y -lt 310;$y++){for($x=560;$x -lt 1440;$x++){if($x -lt 600){$c=@(90,90,90)}elseif($x -lt 1405){$c=@(30,30,30)}elseif($x -lt 1425 -and $y -ge 280 -and $y -lt 296){$c=@(200,20,20)}elseif($x -lt 1425){$c=@(30,30,30)}else{$c=@(255,255,255)};Px $x $y (& $lift $c[0]) (& $lift $c[1]) (& $lift $c[2])}}
+for($y=600;$y -lt 900;$y++){for($x=600;$x -lt 1400;$x++){Px $x $y 235 235 235}}
+$tb=@([ModeSwitchPrice.Core]::TitleBars($px,$fw,$fh))
+Assert ($tb.Count -eq 1 -and $tb[0].X -le 605 -and $tb[0].W -ge 790) ('Strongly lifted (HDR) title bar: '+(($tb|ForEach-Object {''+$_.X+','+$_.W}) -join ' '))
+# Weapon titles show the short name; a few misread characters in a long name still find the one item, unrelated UI text none.
+$cs=New-Object ModeSwitchPrice.Catalog('pve',[IO.Path]::GetTempPath());$mk2={param($n,$s,$g,$p)New-Object ModeSwitchPrice.Item -Property @{Name=$n;Short=$s;Gun=$g;Price=$p;Mode='pve'}}
+$cs.Load([ModeSwitchPrice.Item[]]@((& $mk2 '칼라시니코프 AK-74M 5.45x39 돌격소총' 'AK-74M' $true 50000),(& $mk2 'AK-74M 폴리머 개머리판 (6P34 Sb.15)' 'AK-74M' $false 3000),(& $mk2 'Trijicon ACOG TA02 4x32 스코프' 'TA02' $false 21000),(& $mk2 'Trijicon ACOG TA01NSN 4x32 조준경 (검은색)' 'TA01NSN' $false 30000),(& $mk2 '퀘스트 아이템 전용 상자' '상자' $false 1)),[DateTime]::UtcNow)
+Assert ($cs.Find('|AK-74M').Price -eq 50000) 'Weapon short name picks the gun, not its parts'
+Assert ($cs.Find('P T「iJicon ACOG TAQ 4x꾜 스코프 pa「tS moos 〉 Functjonal m0dS > Si2htS > Assault scopes').Price -eq 21000) 'Misread scope title (report #55)'
+foreach($junk in '다음 우호도레벨:LVL','ltem purchase','치료되지 않은피해','440/44 091/1'){Assert ($null -eq $cs.Find($junk)) "Unrelated text matches nothing: $junk"}
+# Sample keeps the UI scale: 16:9 4K goes to 2048x1152, a 32:9 3840x1080 screen stays full size, 1080p is untouched.
+foreach($c in @(@(3840,2160,2048,1152),@(3840,1080,3840,1080),@(1920,1080,1920,1080),@(3440,1440,2752,1152))){$b=New-Object Drawing.Bitmap $c[0],$c[1];$sw=0;$sh=0;[void][ModeSwitchPrice.Desktop]::Sample($b,2048,[ref]$sw,[ref]$sh);$b.Dispose();Assert ($sw -eq $c[2] -and $sh -eq $c[3]) ('Sample '+$c[0]+'x'+$c[1]+' -> '+$sw+'x'+$sh)}
 if(Test-Path '/tmp/eft-screen.bgra'){
  $bars=[ModeSwitchPrice.Core]::TitleBars([IO.File]::ReadAllBytes('/tmp/eft-screen.bgra'),2048,1151)
  $bars | Format-Table

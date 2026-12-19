@@ -29,7 +29,7 @@ Update-TaxiStates @{};Update-TaxiStates @{$car.Name='Unknown'};Assert ($states[$
 Update-TaxiStates @{$car.Name='Normal'};Update-TaxiStates @{$car.Name='Normal'};Assert ($states[$car.Name] -eq [ModePulse.TaxiState]::Gone) 'Departed car cannot resurrect within raid'
 # The exit-check key starts a fresh read session (taxi evidence cleared), and a new raid clears the vehicle states.
 $src=Helper-Source
-Assert ($src.Contains('if(triggered){pendingAt=now.AddMilliseconds(600);captures=5;lastFrame.Clear();taxiLastFrame=new Dictionary<string,string>();}')) 'Manual key clears evidence and needs two fresh captures'
+Assert ($src.Contains('if(triggered){pendingAt=now.AddMilliseconds(600);captures=5;ClearExitEvidence();taxiLastFrame=new Dictionary<string,string>();}')) 'Manual key clears evidence and needs two fresh captures'
 Assert ($src.Contains('map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.Invalidate();}')) 'New raid clears vehicle evidence'
 $states.Clear();$script:last=$null;Update-TaxiStates @{$car.Name='Using'};Assert (!$states.Count) 'After a reset one frame cannot confirm'
 Update-TaxiStates @{$car.Name='Using'};Assert ($states[$car.Name] -eq [ModePulse.TaxiState]::Using) 'Fresh session confirms after second capture'

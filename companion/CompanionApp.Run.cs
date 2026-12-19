@@ -102,8 +102,14 @@ namespace ModePulse {
    while((file=ScreenshotPosition.Next())!=null){
     // The map key is also the game's screenshot key ("지도 오픈 시 위치 갱신"), so the game saves one on every press,
     // menus and hideout included. Outside a raid such a screenshot is not wanted: remove it (PrintScreen ones stay).
-    if((now-mapKeyAt).TotalSeconds<3&&raidPhase!="started"){shotDeletes.Add(new PendingDelete{Path=file,At=now.AddSeconds(2),Until=now.AddSeconds(20)});continue;}
-    var pos=ScreenshotPosition.Parse(file);if(pos==null||!config.shotPos||mapId.Length==0)continue;
+    var pos=ScreenshotPosition.Parse(file);
+    // An attach during a raid can leave phase unknown until the next log event. Keep actual coordinates.
+    if((now-mapKeyAt).TotalSeconds<3&&raidPhase!="started"&&!(raidPhase=="unknown"&&pos!=null)){shotDeletes.Add(new PendingDelete{Path=file,At=now.AddSeconds(2),Until=now.AddSeconds(20)});continue;}
+    if(pos==null||!config.shotPos||mapId.Length==0||raidPhase=="ended")continue;
+    if(!string.IsNullOrEmpty(raidMap)&&raidPhase=="started"&&map.MapId!=raidMap){
+     var target=CatalogRow(r=>S(r,"id")==raidMap);if(target==null)continue;
+     map.Maps.SelectedItem=S(target,"displayName");if(map.MapId!=raidMap||mapId.Length==0)continue;
+    }
     var id=map.MapId;var t=FandomMarkers.Transform(id,markerShipped);
     if(t==null||map.Canvas.MapImage==null){Status(T("이 지도는 스크린샷 위치 표시를 지원하지 않습니다 (탈출구 좌표가 부족한 지도)."));continue;}
     var c=map.Canvas;System.Collections.IDictionary level;var img=FandomMarkers.ToImage(id,markerShipped,pos[0],pos[1],pos[2],out level);c.MeX=(float)img[0];c.MeY=(float)img[1];
@@ -146,17 +152,26 @@ namespace ModePulse {
    }catch(Exception ex){exitRead=null;captures=0;autoExits=null;Status(Message(ex));}
   }
   static string Message(Exception ex){var a=ex as AggregateException;if(a!=null&&a.InnerException!=null)ex=a.InnerException;return ex.Message;}
-  Dictionary<string,string> TaxiObservations(OcrText result,byte[] png){return map==null?new Dictionary<string,string>():TaxiRead.Observe(result,png,map.Canvas.Pins);}
-  void UpdateTaxiStates(Dictionary<string,string> observations){taxiLastFrame=TaxiRead.Update(map.Canvas.TaxiStates,map.Canvas.Available,map.Canvas.Pins,observations,taxiLastFrame);}
+  Dictionary<string,string> TaxiObservations(OcrText result,byte[] png){return map==null?new Dictionary<string,string>():TaxiRead.Observe(result,png,map.Canvas.AllPins);}
+  void UpdateTaxiStates(Dictionary<string,string> observations){taxiLastFrame=TaxiRead.Update(map.Canvas.TaxiStates,map.Canvas.Available,map.Canvas.AllPins,observations,taxiLastFrame);}
+  HashSet<string> otherRoleFrame;
+  void ClearExitEvidence(){lastFrame.Clear();otherRoleFrame=null;}
   void ApplyExitLines(List<string> lines,Dictionary<string,string> taxiEvidence){
-   RememberExits(lines);var hits=ExitMatch.Match(lines,map.Canvas.Pins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
-   // The exit list also tells the side: when PMC/Scav was not detected and the other side's exits match clearly
-   // better (transits count for both), switch to it; LoadMap then shows that side's exits.
-   if(mapId.Length>0){var id=map.MapId;var cur=MapRole();var other=cur=="SCAV"?"PMC":"SCAV";
+   var hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
+   // Never override a role from the raid log. Infer an unknown side only from two independent frames.
+   var previous=otherRoleFrame;otherRoleFrame=null;
+   if(mapId.Length>0&&!raidRoleKnown){var id=map.MapId;var cur=MapRole();var other=cur=="SCAV"?"PMC":"SCAV";
     if(catalog.Any(r=>S(r,"id")==id&&S(r,"role")==other)){
      var alt=ExitMatch.Match(lines,FandomMarkers.Pins(id,other,markerCache,markerShipped).Where(p=>p.Kind=="exit"));
-     var now1=ExitMatch.Match(lines,map.Canvas.Pins.Where(p=>p.Kind=="exit"));
-     if(alt.Count>=2&&alt.Count>now1.Count+1){map.Role.SelectedItem=other;hits=ExitMatch.Match(lines,map.Canvas.Pins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));lastFrame=new HashSet<string>(hits);}}}
+     var now1=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"));
+     if(alt.Count>=2&&alt.Count>now1.Count+1){
+      if(previous!=null&&alt.Count(n=>previous.Contains(n))>=2){
+       map.Role.SelectedItem=other;hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
+       lastFrame=new HashSet<string>(previous);
+      }else otherRoleFrame=new HashSet<string>(alt);
+     }
+    }}
+   RememberExits(lines);
    // Shown once a name is read in two frames of the same check (any two of them: a misread frame in between no longer
    // resets it); a new check (exit key, raid start) starts over.
    int known=map.Canvas.Available.Count;ExitMatch.Confirm(lastFrame,hits,map.Canvas.Available);UpdateTaxiStates(taxiEvidence);map.Canvas.Invalidate();
@@ -191,7 +206,7 @@ namespace ModePulse {
    try{
     frame=Desktop.Grab(game);InitMapOcr();var job=new MapRead{Game=game,Until=DateTime.UtcNow.AddSeconds(2)};
     try{
-     int w,h;var px=Desktop.Sample(frame,1600,out w,out h);var bars=Core.TitleBars(px,w,h).Select(b=>new Rectangle(b.X,b.Y,b.W,b.H)).ToArray();
+     int w,h;var px=Desktop.Sample(frame,1600,out w,out h);var bars=Core.TitleBars(px,w,h,0).Select(b=>new Rectangle(b.X,b.Y,b.W,b.H)).ToArray();
      int nav;job.Image=MapSearch.Sheet(frame,bars,out nav);job.Nav=nav;byte[] bytes;
      using(var memory=new MemoryStream()){job.Image.Save(memory,System.Drawing.Imaging.ImageFormat.Png);bytes=memory.ToArray();}
      var e=mapEngine;job.Task=Task.Run(()=>WinOcr.Read(e,bytes));mapRead=job;

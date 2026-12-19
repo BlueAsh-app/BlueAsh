@@ -14,9 +14,13 @@ inline bool touched(int i){return !same(profiles[i],settings::defaults()[i]);}
 struct Row {std::wstring dir,name;std::string platform,id;};
 std::vector<Row> rows;bool scanned=false,scanning=false;HWND notify=nullptr; // the list, scanned once per run on a thread
 std::mutex lock;std::vector<std::wstring> dirs;  // saved games the watcher looks for
-std::wstring autoFor;                            // the game that switched BlueAsh into 게임 모드
+std::wstring autoFor;int autoIdx=-1;             // the game that switched BlueAsh into 게임 모드, and the profile it got
+// 프로필 > 추가 옵션 > 톱니바퀴: ② AutoSetOnly (default on) = only games whose profile was set switch by themselves;
+// off = any game BlueAsh knows (PUBG, Tarkov, the PC games of the profile list), an unset one with 게임 모드's profile.
+inline bool setOnly(){return regString(configPath,L"AutoSetOnly")!=L"0";}
 inline std::wstring leaf(const std::wstring& d){auto s=d.find_last_of(L'\\');return s==std::wstring::npos?d:d.substr(s+1);}
-inline void setDirs(){std::lock_guard<std::mutex> g(lock);dirs.clear();for(auto& [d,p]:gameProfiles)dirs.push_back(d);}
+inline void setDirs(){std::lock_guard<std::mutex> g(lock);dirs.clear();for(auto& [d,p]:gameProfiles)dirs.push_back(d);
+    if(!setOnly())for(auto& r:rows)if(std::find(dirs.begin(),dirs.end(),r.dir)==dirs.end())dirs.push_back(r.dir);}
 // PC games for the profile list, PUBG and Tarkov left out (they have their fixed profiles 2 and 3). WM_APP+185 to notify.
 inline void scan(HWND to){notify=to;if(scanned||scanning)return;scanning=true;std::wstring* folders=new std::wstring(regString(configPath,L"DlssFolders"));
     HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);std::unique_ptr<std::wstring> f((std::wstring*)p);
@@ -36,11 +40,15 @@ inline DWORD WINAPI watch(LPVOID){std::wstring last=L"?";for(;;){std::vector<std
         CloseHandle(s);}
     auto pick=gameprofiles::choose(running,front,last);if(pick!=last){auto* m=new std::wstring(pick);if(PostMessageW(win,WM_APP+186,0,(LPARAM)m))last=pick;else delete m;}
     Sleep(3000);}}
-inline void start(){std::map<std::wstring,settings::Profile> saved;if(gameprofiles::decodeProfiles(regString(configPath,L"GameProfiles"),saved))gameProfiles=saved;setDirs();
+inline void start(){std::map<std::wstring,settings::Profile> saved;if(gameprofiles::decodeProfiles(regString(configPath,L"GameProfiles"),saved))gameProfiles=saved;setDirs();if(!setOnly())scan(nullptr);
     HANDLE t=CreateThread(nullptr,0,watch,nullptr,0,nullptr);if(t){SetThreadPriority(t,THREAD_PRIORITY_BELOW_NORMAL);CloseHandle(t);}}
 inline void changed(const std::wstring& id){runningGame=id;int idx=id==L"#2"?2:id==L"#3"?3:4;bool own=!id.empty()&&(idx<4?touched(idx):gameProfiles.count(id)>0);
+    bool trigger=!id.empty()&&(own||!setOnly());int want=idx==4&&!own?1:idx; // an unset PC game gets 게임 모드's profile (changeMode falls back to 1)
     // the game that switched BlueAsh in has closed: back to 일반 모드 when nothing with its own settings runs now
-    if(!autoFor.empty()&&autoFor!=id){bool ours=active&&fps&&(autoFor[0]==L'#'?appliedProfileIndex==autoFor[1]-L'0':appliedProfileIndex==4&&gameProfileId==autoFor);autoFor.clear();if(ours&&!own)changeMode(false);}
-    if(!own||(active&&fps&&appliedProfileIndex==idx&&(idx<4||gameProfileId==id)))return;
-    if(idx==4){gameProfileId=id;}if(changeMode(true,idx))autoFor=id;}
+    if(!autoFor.empty()&&autoFor!=id){bool ours=active&&fps&&appliedProfileIndex==autoIdx&&(autoIdx!=4||gameProfileId==autoFor);autoFor.clear();if(ours&&!trigger)changeMode(false);}
+    // 프로필 > 게임을 켜면 자동으로 게임 모드로 바꾸기 (AutoGameMode, default on): off = never switch in by itself
+    if(!trigger||regString(configPath,L"AutoGameMode")==L"0"||(active&&fps&&appliedProfileIndex==want&&(want!=4||gameProfileId==id)))return;
+    // ① AutoGammaOnly: this switch changes the gamma only (brightness/contrast neutral, vibrance and hue untouched)
+    if(idx==4){gameProfileId=id;}autoGammaOnly=regString(configPath,L"AutoGammaOnly")==L"1";bool ok=changeMode(true,idx);autoGammaOnly=false;
+    if(ok){autoFor=id;autoIdx=appliedProfileIndex;}}
 }

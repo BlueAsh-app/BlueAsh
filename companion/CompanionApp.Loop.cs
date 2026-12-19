@@ -71,7 +71,6 @@ namespace ModePulse {
 
   void Iteration(){
    Pump();
-   ReadScreenshots();
    // Menu entries in BlueAsh ask for a window by writing companion-page.txt (map / discord / hideout).
    if(File.Exists(pagePath)){try{var req=File.ReadAllText(pagePath).Trim();File.Delete(pagePath);OpenPage(req);}catch(Exception ex){Console.Error.WriteLine(ex);}}
    // Sleep until the map key / exit-check key changes, the next exit capture is due, or 250 ms pass.
@@ -83,7 +82,7 @@ namespace ModePulse {
    var now=DateTime.UtcNow;var game=Desktop.Game();
    if(now>=dualNext){dualNext=now.AddSeconds(5);try{DualCheck(game);}catch{}}
    // Pin edits in the map editor: save this map's full list as the user's own version.
-   if(map.Canvas.Dirty){map.Canvas.Dirty=false;if(mapId.Length>0){pins[mapId]=map.Canvas.Pins.Where(p=>p.Kind=="exit"||p.Kind=="transit").Select(p=>new Dictionary<string,object>{{"Name",p.Name},{"X",p.X},{"Y",p.Y},{"Taxi",p.Taxi},{"Destination",p.Destination},{"Condition",p.Condition},{"Kind",p.Kind}}).ToList();SavePins();}}
+   if(map.Canvas.Dirty){map.Canvas.Dirty=false;if(mapId.Length>0){pins[mapId]=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit").Select(p=>new Dictionary<string,object>{{"Name",p.Name},{"X",p.X},{"Y",p.Y},{"Taxi",p.Taxi},{"Destination",p.Destination},{"Condition",p.Condition},{"Kind",p.Kind}}).ToList();SavePins();}}
    if(now>=nextBindingCheck){
     nextBindingCheck=now.AddSeconds(5);
     try{
@@ -96,6 +95,10 @@ namespace ModePulse {
      }
     }catch(Exception ex){binding=null;triggerStates.Clear();captures=0;bindingLabel.Text=T("읽지 못함");bindingDetails.Text=T("게임 키 설정을 읽지 못했습니다: ")+ex.Message;}
    }
+   // Read the new raid before consuming its screenshots or accepting asynchronous OCR from the previous one.
+   var stateFile=Path.Combine(store,"raid-state.txt");
+   if(now>=nextStateCheck&&File.Exists(stateFile)){nextStateCheck=now.AddMilliseconds(100);long stamp=File.GetLastWriteTimeUtc(stateFile).Ticks;if(stamp!=stateStamp){try{RaidState(File.ReadAllLines(stateFile,Encoding.UTF8),now);stateStamp=stamp;}catch{Status(T("레이드 상태 읽기 대기"));}}}
+   ReadScreenshots();
    if(mapsOn){
     // Presses come from a background key watcher: a tap while this loop reads the exit list is not lost.
     int key=config.mapKey;Input.Watch(new[]{key});bool edge=Input.TakePress(key);if(edge)mapKeyAt=now;
@@ -110,7 +113,7 @@ namespace ModePulse {
       if(EftControl.UpdateTrigger(st,held,now.Ticks/10000.0,binding))triggered=true;
      }
      // The exit list fades in after the key: read 0.6 s later, then 4 more times 0.4 s apart (an exit shows after two matching reads).
-     if(triggered){pendingAt=now.AddMilliseconds(600);captures=5;lastFrame.Clear();taxiLastFrame=new Dictionary<string,string>();}
+     if(triggered){pendingAt=now.AddMilliseconds(600);captures=5;ClearExitEvidence();taxiLastFrame=new Dictionary<string,string>();}
     }
     long tick=(long)Input.GetTickCount64();
     if(autoExits!=null&&tick>=autoExits.Until)autoExits=null;
@@ -135,10 +138,9 @@ namespace ModePulse {
    PollMapRead(game);
    // A key added or removed from an inspect window (price helper, my-keys.json): redraw the map and its key list.
    if(now>=nextKeysCheck){nextKeysCheck=now.AddSeconds(1);var kf=Path.Combine(store,"my-keys.json");long ks=File.Exists(kf)?File.GetLastWriteTimeUtc(kf).Ticks:0;
-    var kd=Quests.CachePath(store,Quests.CurrentMode(questLogs));var stamp=ks+":"+(File.Exists(kd)?File.GetLastWriteTimeUtc(kd).Ticks:0);
-    if(keysStamp==null)keysStamp=stamp;else if(stamp!=keysStamp){keysStamp=stamp;try{LoadMap();}catch{}}}
-   var stateFile=Path.Combine(store,"raid-state.txt");
-   if(now>=nextStateCheck&&File.Exists(stateFile)){nextStateCheck=now.AddMilliseconds(100);long stamp=File.GetLastWriteTimeUtc(stateFile).Ticks;if(stamp!=stateStamp){stateStamp=stamp;try{RaidState(File.ReadAllLines(stateFile,Encoding.UTF8),now);}catch{Status(T("레이드 상태 읽기 대기"));}}}
+    var path=Reg("RaidLogs");if(path.Length>0&&!string.Equals(path,questLogs,StringComparison.OrdinalIgnoreCase)&&Directory.Exists(path))questLogs=path;
+    var live=Quests.CurrentMode(questLogs);var kd=Quests.CachePath(store,live);var stamp=questLogs+":"+live+":"+Quests.Revision+":"+ks+":"+(File.Exists(kd)?File.GetLastWriteTimeUtc(kd).Ticks:0);
+    if(stamp!=keysStamp){try{if(keysStamp!=null||live!=mode)LoadMap();keysStamp=stamp;}catch{}}}
    if(pendingNotice!=null){if(Input.Idle()<pendingNotice.Idle)pendingNotice=null;else if(now>=pendingNotice.Due){if(config.discord){PhoneSend("raid.started.away",null);if(webhookRoute)Enqueue("tarkov","raid.started.away",pendingNotice.Id,T("타르코프 레이드가 시작되었습니다. PC 무입력 상태가 감지되었습니다."));}pendingNotice=null;}}
    if(webhookRoute&&config.maintenance&&noticeTask==null&&now>=noticeNext){noticeNext=now.AddMinutes(5);noticeTask=http.GetAsync("https://t.me/s/escapefromtarkovEN");}
    if(noticeTask!=null&&noticeTask.IsCompleted){try{using(var r=noticeTask.GetAwaiter().GetResult()){
@@ -151,21 +153,22 @@ namespace ModePulse {
     }}catch(Exception ex){DStatus(Message(ex));}noticeTask=null;}
   }
   // raid-state.txt from BlueAsh.exe: pid, map, role, raid id, phase, serial, tick, entered tick.
-  string boardSent="";
+  string boardSent="",raidMap="";bool raidRoleKnown;
   void RaidState(string[] state,DateTime now){
    if(state.Length<7||state[0]!=parentId.ToString(CultureInfo.InvariantCulture))return;
    var serial=state[0]+":"+state[5];var raid=state[3];var phase=state[4];raidPhase=phase;
    if(serial!=lastSerial||(raid.Length>0&&raid!=lastRaid)||phase=="ended"){ResetRaid();pendingNotice=null;lastSerial=serial;lastRaid=raid;}
-   var mapName=state[1];if(mapName=="factory4_night")mapName="factory4_day";if(mapName=="sandbox_high")mapName="sandbox";
+   var mapName=FandomMarkers.CanonicalMapId(state[1]);raidMap=mapName;
+   raidRoleKnown=state[2]=="PMC"||state[2]=="SCAV";
    var found=CatalogRow(r=>S(r,"id")==mapName);if(found!=null)map.Maps.SelectedItem=S(found,"displayName");
    // The phone's raid card: phase and map when either changes; the start from the main app's tick when the raid began (line 8).
    var boardPhase=phase=="loading"||phase=="started"?phase:"none";var boardMap=found!=null?S(found,"displayName"):"";
    if(boardPhase+"|"+boardMap!=boardSent){boardSent=boardPhase+"|"+boardMap;long entered=0;if(state.Length>7)long.TryParse(state[7],out entered);
     long since=boardPhase=="started"?DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-(entered>0?Math.Max(0,(long)Input.GetTickCount64()-entered):0):0;
     PhoneBoard("raid",new Dictionary<string,object>{{"phase",boardPhase},{"map",boardPhase=="none"?"":boardMap},{"since",since}});}
-   if(state[2]=="PMC"||state[2]=="SCAV")map.Role.SelectedItem=state[2];else map.State.Text=T("역할 미확정 · PMC/SCAV 직접 선택 필요");
+   if(raidRoleKnown)map.Role.SelectedItem=state[2];else map.State.Text=T("역할 미확정 · PMC/SCAV 직접 선택 필요");
    var schedule=RaidExits.Schedule(state,(long)Input.GetTickCount64(),autoExitKey);
-   if(schedule!=null){autoExitKey=schedule.Key;if(mapsOn){autoExits=schedule;autoQuiet=0;lastFrame.Clear();}}
+   if(schedule!=null){autoExitKey=schedule.Key;if(mapsOn){autoExits=schedule;autoQuiet=0;ClearExitEvidence();}}
    if(config.discord&&phase=="started"&&raid.Length>0&&!announced.Contains(raid)){
     announced.Add(raid);announcedOrder.Add(raid);File.WriteAllText(sentFile,Json.Write(announcedOrder.Skip(Math.Max(0,announcedOrder.Count-200)).ToArray()),new UTF8Encoding(true));
     if(config.discord&&Input.Idle()>=(uint)(config.idle*1000))pendingNotice=new Notice{Id=raid,Due=now.AddSeconds(5),Idle=Input.Idle()};

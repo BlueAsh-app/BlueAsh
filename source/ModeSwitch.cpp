@@ -270,7 +270,7 @@ Nvidia::Snapshot normalSnapshot;AudioSnapshot normalAudio;bool normalSnapshotVal
 AudioSnapshot normalSeen;
 settings::Profiles profiles=settings::defaults();
 settings::Profile appliedProfile{100,100};
-int appliedProfileIndex=0;
+int appliedProfileIndex=0;bool autoGammaOnly=false; // set by gameswitch::changed around one automatic switch
 HWND editor=nullptr;
 bool autoGame=false;
 // 게임별 프로필 (game_switch.h): saved per install folder; index 4 = gameProfiles[gameProfileId]. runningGame = what the watcher saw last.
@@ -428,9 +428,14 @@ void toggle(){if(on){off();return;}if(!ready)return;int d=(int)SendMessageW(moni
 void watch(bool tarkov){bool want=tarkov&&regString(configPath,L"TarkovMonoKey")==L"1"; /* on hold (2026-12-10): off unless TarkovMonoKey=1 */
     if(want&&!keyed)keyed=RegisterHotKey(win,5,MOD_NOREPEAT,VK_MULTIPLY)!=FALSE;else if(!want&&keyed){UnregisterHotKey(win,5);keyed=false;}if(!tarkov)off();}
 }
+// 프로필 > 추가 옵션 > 모드를 바꿀 때 화면 조정도 하기 (DisplayAdjust, default on): off = the modes change only the browser
+// volume and leave the NVIDIA/Windows display settings as the player set them. screenChanged: the screen is BlueAsh's values now.
+inline bool screenAdjust(){return regString(configPath,L"DisplayAdjust")!=L"0";}
+bool screenChanged=false;
 bool changeMode(bool targetFps,int pinnedProfile=-1) {
     mono::off(); /* never snapshot or restore over the grayscale screen */
-    if(!ready){problem(i18n::text(L"NVIDIA 드라이버 준비 실패. 프로그램을 다시 실행해 주세요."));return false;}
+    const bool screen=screenAdjust();
+    if(!ready&&screen){problem(i18n::text(L"NVIDIA 드라이버 준비 실패. 프로그램을 다시 실행해 주세요."));return false;}
     if(!targetFps&&!fps&&(!active||normalRestored)&&pinnedProfile<0)return true; // Normal selection preserves current/restored values.
     int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);
     if(d<0||d>=(int)displays.size()||b<0||b>=4){problem(i18n::text(L"디스플레이와 브라우저를 선택해 주세요."));return false;}
@@ -438,18 +443,20 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
     const std::wstring display=displays[d].name;
     const bool restoring=!targetFps&&fps&&normalSnapshotValid;
     Nvidia::Snapshot candidate;
-    if(targetFps&&!fps){try{candidate=nv.capture(display);}catch(const std::wstring& e){problem(e);return false;}}
+    if(targetFps&&!fps&&ready){try{candidate=nv.capture(display);}catch(const std::wstring& e){problem(e);return false;}}
     int profileIndex=targetFps?(pinnedProfile>=1&&pinnedProfile<=4?pinnedProfile:(autoGame?detectedGame():1)):0;
     if(targetFps&&pinnedProfile<0&&gameProfiles.count(runningGame)){gameProfileId=runningGame;profileIndex=4;} /* the running game's own profile */
     if(profileIndex==4&&!gameProfiles.count(gameProfileId))profileIndex=1;
     auto effective=restoring?normalSnapshot.profile:(profileIndex==4?gameProfiles[gameProfileId]:profiles[profileIndex]);
+    if(autoGammaOnly&&!restoring)effective.extended=false;
     if(!restoring&&!effective.extended&&active&&appliedProfile.extended){
         // A gamma-only target must not leave the previous game's vibrance/hue behind.
         auto gamma=effective.gamma;auto vol=effective.volume;
         effective=normalSnapshotValid?normalSnapshot.profile:profiles[0];effective.extended=true;settings::allGamma(effective,gamma);effective.volume=vol;
     }
     if(!restoring)settings::readable(effective); /* also profiles saved before the limits */
-    try{nv.apply(display,effective,restoring?&normalSnapshot:nullptr);}catch(const std::wstring& e){problem(e);return false;}
+    if(restoring?screenChanged:screen){try{nv.apply(display,effective,restoring?&normalSnapshot:nullptr);}catch(const std::wstring& e){problem(e);return false;}}
+    screenChanged=!restoring&&screen&&(targetFps||screenChanged);
     if(targetFps&&!fps){normalSnapshot=candidate;normalAudio.clear();normalSeen.clear();normalSnapshotValid=true;normalRestored=false;}
     if(restoring){try{normalSeen.clear();auto a=volume(activeBrowser,profiles[0].volume/100.f,&normalSeen);if(a.failed){problem(i18n::text(L"브라우저 볼륨 복원에 실패했습니다."));return false;}}catch(const std::wstring& e){problem(e);return false;}effective.volume=profiles[0].volume;} /* the saved normal value: what the player set in normal mode, or the PC's own at first run */
     appliedProfile=effective;appliedProfileIndex=profileIndex;
@@ -464,7 +471,7 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
 // 프로필 미리보기: the values being edited go to the display and the browser at once; leaving the page without 저장
 // puts back exactly what was there before the first change (the NVIDIA snapshot and the browser sessions).
 bool previewOn=false;Nvidia::Snapshot previewSnap;AudioSnapshot previewAudio;std::wstring previewDisplay,previewBrowser;
-bool previewProfile(settings::Profile p){if(!ready)return false;mono::off();int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);if(d<0||d>=(int)displays.size()||b<0||b>=4)return false;
+bool previewProfile(settings::Profile p){if(!ready||!screenAdjust())return false;mono::off();int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);if(d<0||d>=(int)displays.size()||b<0||b>=4)return false;
     const std::wstring display=displays[d].name;settings::readable(p);
     try{if(!previewOn){previewSnap=nv.capture(display);previewDisplay=display;previewBrowser=browsers[b];previewAudio.clear();}
         if(!p.extended){auto g=p.gamma,gg=p.greenGamma,gb=p.blueGamma,vol=p.volume;p=previewSnap.profile;p.gamma=g;p.greenGamma=gg;p.blueGamma=gb;p.volume=vol;p.extended=true;} /* gamma only: the rest stays as it was */
@@ -933,7 +940,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
     // Sidebar items are plain text with an icon; the open one gets a cobalt tint and a bar on its left edge.
     // Cards keep a cobalt outline when chosen.
     bool side=home&&origin.x<220;
-    bool quiet=home&&(id==63||id==64||id==65||id==66||id==69||id==70||id==34||id==20||id==21);
+    bool quiet=(home&&(id==63||id==64||id==65||id==66||id==69||id==70||id==34||id==20||id==21))||(!home&&GetPropW(ds->hwndItem,L"BlueAsh.Quiet")); // a page icon button (BlueAsh.Quiet): no box, a soft hover
     if(side){if(selected)roundBox(dc,r,tint,tint,14);else{softBox(dc,r,well,well,mh,14);softBox(dc,r,tint,tint,mp,14);}if(selected){HBRUSH b=CreateSolidBrush(blue);RECT bar={r.left,r.top+11,r.left+3,r.bottom-11};FillRect(dc,&bar,b);DeleteObject(b);}}
     else if(quiet){if(id!=70){softBox(dc,r,well,well,mh,12);softBox(dc,r,tint,tint,mp,12);}} // 세부 설정 is a text link: no box
     else if(card){
@@ -1447,7 +1454,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+183:donateWatch.remember(wp);return 0;
     case WM_APP+184:maintenanceDone((int)(wp&255)-1,(int)lp,(int)(wp>>8)-1);return 0;
     case WM_APP+187:{std::unique_ptr<std::wstring> t((std::wstring*)lp);replyArrived(*t);return 0;}
-    case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;
+    case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;gameswitch::setDirs();
         if(IsWindow(gameswitch::notify)&&GetDlgItem(gameswitch::notify,60)){addGameRows(gameswitch::notify);}return 0;}
     case WM_APP+186:{std::unique_ptr<std::wstring> id((std::wstring*)lp);gameswitch::changed(*id);return 0;}
     case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)){InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();upask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();tarkovSetup.poll();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);gameCheck.poll();refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
@@ -1530,14 +1537,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
     if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
         auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
-        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.37.1")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.38.0")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
             if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
             DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.37.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.38.0")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1552,7 +1559,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.37.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.38.0",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

@@ -98,6 +98,12 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         // Same order as every other page: close on the left, the main action (blue) at the right edge.
         pageButton(h,i18n::text(L"닫기"),540,556,120,244);
         pageButton(h,i18n::text(L"보내기"),676,556,140,245,true);
+        // The screen of the last price miss (the price worker saves it, 1600 px, after an inspect it could not read) is
+        // put in as the first picture when it is under 30 minutes old: it is what shows why. Clicking it takes it out.
+        {wchar_t local[MAX_PATH]={};if(SUCCEEDED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local))){std::wstring miss=std::wstring(local)+dataSub()+L"\\price-miss-frame.jpg";
+         WIN32_FILE_ATTRIBUTE_DATA a={};FILETIME now={};GetSystemTimeAsFileTime(&now);
+         if(GetFileAttributesExW(miss.c_str(),GetFileExInfoStandard,&a)){ULONGLONG t=((ULONGLONG)a.ftLastWriteTime.dwHighDateTime<<32)|a.ftLastWriteTime.dwLowDateTime,n=((ULONGLONG)now.dwHighDateTime<<32)|now.dwLowDateTime;
+          if(n>t&&n-t<30ull*60*10000000&&addShot(h,new Gdiplus::Bitmap(miss.c_str())))feedbackStatus(h,i18n::text(L"최근 시세 인식에 실패한 화면을 사진에 넣었습니다. 보내지 않으려면 사진을 누르세요."));}}}
         SetFocus(text);return 0;}
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);paintShots(dc);EndPaint(h,&ps);return 0;}
     // Without its scroll bar the text box may pass the wheel up to the page: scroll it here (3 lines a notch).

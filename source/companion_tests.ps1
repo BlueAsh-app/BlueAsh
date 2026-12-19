@@ -26,4 +26,10 @@ $hits=@(Match-Exits @('탈출지점 03 7+1이1','탈출지점02 z바101로~') @(
 Assert ($hits.Count -eq 1 -and $hits[0] -eq 'ZB-1011') ('look-alike digits: '+($hits -join ', '))
 $hits=@(Match-Exits @('탈출지점04 Old Gas Station','탈출지점01 Railroad') @([pscustomobject]@{Name='ZB-1011'},[pscustomobject]@{Name='ZB-1013'}))
 Assert ($hits.Count -eq 0) ('words are not digits: '+($hits -join ', '))
+# Real Customs read with an Afterburner overlay on screen: its "1012MHz" lit the code-locked Smugglers' Bunker (ZB-1012).
+$bunker=@([pscustomobject]@{Name='Smugglers'' Bunker (ZB-1012)'},[pscustomobject]@{Name='ZB-1013'},[pscustomobject]@{Name='Dorms V-Ex'})
+$hits=@(Match-Exits @('FPS 113 26 (I%L) | GPU 096 44 0C 1012MHz 0.800V 133 W 1429RPM 7001 MHz | CPU 9% 91 0C 3986MHz 56.8 W | 지연시간 2.7ms Oms','시즌 캐릭터 1 33 일 1012') $bunker)
+Assert ($hits.Count -eq 0) ('performance overlay and stray numbers are not exits: '+($hits -join ', '))
+$hits=@(Match-Exits @('탈출지점02 7+1013','탈출지점 04 1012','달줄지점01 00「ms V-Ex') $bunker)
+Assert ($hits.Count -eq 3) ('exit rows still match (code, Dorms read as 00「ms): '+($hits -join ', '))
 'PASS: webhook restriction, notice state classification, extraction-name matching (OCR-tolerant)'

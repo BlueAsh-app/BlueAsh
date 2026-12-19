@@ -321,15 +321,7 @@ namespace ModePulse {
     y+=rowH;}
    rosterRect=box;}
   // Open eye = their drawings show; closed eye (lid and lashes) = hidden on this PC.
-  void DrawEye(Graphics g,Rectangle r,bool open,bool hot){float k=SK;var old=g.SmoothingMode;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-   if(hot)using(var b=new SolidBrush(Color.FromArgb(40,255,255,255)))g.FillEllipse(b,r);
-   var col=hot?Theme.Ink:open?Color.FromArgb(200,214,226,255):Color.FromArgb(150,Theme.Muted);float cx=r.X+r.Width/2f,cy=r.Y+r.Height/2f,w=r.Width*0.62f,h=r.Height*0.36f;
-   using(var p=new Pen(col,1.6f*k){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round}){
-    if(open){using(var path=new System.Drawing.Drawing2D.GraphicsPath()){path.AddBezier(cx-w/2,cy,cx-w/4,cy-h,cx+w/4,cy-h,cx+w/2,cy);path.AddBezier(cx+w/2,cy,cx+w/4,cy+h,cx-w/4,cy+h,cx-w/2,cy);g.DrawPath(p,path);}
-     float d=h*0.95f;using(var b=new SolidBrush(col))g.FillEllipse(b,cx-d/2,cy-d/2,d,d);}
-    else{float y0=cy-h*0.15f;g.DrawBezier(p,cx-w/2,y0,cx-w/4,y0+h*0.9f,cx+w/4,y0+h*0.9f,cx+w/2,y0);
-     for(int i=-1;i<=1;i++){float t=0.5f+i*0.28f,x=cx-w/2+w*t,yy=y0+h*0.68f*(1-(float)Math.Pow(2*t-1,2))+h*0.1f;g.DrawLine(p,x,yy,x+i*w*0.08f,yy+h*0.5f);}}}
-   g.SmoothingMode=old;}
+  void DrawEye(Graphics g,Rectangle r,bool open,bool hot){EyeIcon.Draw(g,r,open,hot,SK);}
   public bool RosterStale(){if(Share==null||!Share.InRoom)return false;var now=DateTime.UtcNow;return Share.Members.Any(m=>m.JoinedAt>DateTime.MinValue&&now-m.JoinedAt<MapShareClient.JustJoined+TimeSpan.FromSeconds(1.2));}
   void DrawShareBanner(Graphics g){CheckMapRect();DrawFriends(g);DrawRoster(g);DrawMidRing(g);bannerRect=bannerBtn=Rectangle.Empty;bannerMap="";if(Share==null||!Share.InRoom)return;var who=Share.Drawer(ShareMapId);if(who==null)return;
    float k=SK;bool here=who.DrawMap==ShareMapId;var mapName=ShareMapName!=null?ShareMapName(who.DrawMap):who.DrawMap;

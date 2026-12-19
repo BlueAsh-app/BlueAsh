@@ -58,5 +58,11 @@ try{
  [ModePulse.Story]::SetDone("pve",$other[0].Id,$true);Assert ([ModePulse.Story]::StateOf($side[-1],"pve") -ne "skipped" -and [ModePulse.Story]::StateOf($other[-1],"pve") -ne "skipped" -and [ModePulse.Story]::ChapterState($fs,"pve") -ne "done") "ticks on both sides skip neither"
  [ModePulse.Story]::ClearChapter("pve","falling-skies");Assert ([ModePulse.Story]::ChapterState($fs,"pve") -eq "open") "chapter cleared"
  $u=[ModePulse.Story]::Find("the-unheard");[ModePulse.Story]::FinishChapter("pve","the-unheard");Assert ([ModePulse.Story]::ChapterState($u,"pve") -eq "done") "finish a chapter without choices"
+ # quests hidden from the map are saved and read back with the progress file
+ [void][ModePulse.Story]::HiddenQuests.Add('5936d90786f7742b1420ba5b');[ModePulse.Story]::Save();[ModePulse.Story]::Use((Join-Path $tmp 'other.json'));Assert ([ModePulse.Story]::HiddenQuests.Count -eq 0) 'another file has its own hidden list';[ModePulse.Story]::Use($file);Assert ([ModePulse.Story]::HiddenQuests.Contains('5936d90786f7742b1420ba5b')) 'hidden quest read back'
+ # ticked objectives and quests added by hand: saved, read back, and the added one is tracked on the map
+ $key=[ModePulse.Story]::StepKey('q1','Find the room');[void][ModePulse.Story]::DoneSteps.Add($key);[void][ModePulse.Story]::AddedQuests.Add('q2');[ModePulse.Story]::Save();[ModePulse.Story]::Use((Join-Path $tmp 'other.json'));Assert ([ModePulse.Story]::DoneSteps.Count -eq 0 -and [ModePulse.Story]::AddedQuests.Count -eq 0) 'another file has its own ticks';[ModePulse.Story]::Use($file)
+ Assert ([ModePulse.Story]::DoneSteps.Contains($key) -and [ModePulse.Story]::AddedQuests.Contains('q2')) 'ticks and added quests read back'
+ Assert ([ModePulse.Quests]::Tracked($tmp,'pve').Contains('q2')) 'added quest is tracked even with no log'
 }finally{Remove-Item -Recurse -Force $tmp}
 'PASS: story chapters, Korean text, states, per-mode progress, placement, spoiler levels'

@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.37.1";
+const wchar_t* appVersion=L"2.38.0";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -56,15 +56,20 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail){
  HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* s=(std::wstring*)p;relayRequest(L"GET",*s);delete s;return 0;},path,0,nullptr);if(t)CloseHandle(t);else delete path;
 }
 // Runs on a worker thread: everything it needs is copied in, the result goes back to the main window (WM_APP+178).
+// Set once the relay is unreachable but blueash.app/mirror answers (mainland China blocks *.workers.dev): the update
+// feed then goes through the mirror too (the updater fetches the parts next to the feed's manifest).
+std::atomic<bool> updateMirror{false};
 UpdateInfo fetchUpdate(std::wstring path){
- UpdateInfo u;HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr,r=nullptr;std::string body;
- if(s){WinHttpSetTimeouts(s,5000,5000,8000,8000);c=WinHttpConnect(s,updateHost,INTERNET_DEFAULT_HTTPS_PORT,0);}
- if(c)r=WinHttpOpenRequest(c,L"GET",path.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH);
- DWORD status=0,size=sizeof(status);
- if(r&&WinHttpSendRequest(r,nullptr,0,nullptr,0,0,0)&&WinHttpReceiveResponse(r,nullptr)&&WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr)&&status==200){
-  char buf[4096];DWORD n=0;while(WinHttpReadData(r,buf,sizeof(buf),&n)&&n&&body.size()<65536)body.append(buf,n);
- }else u.error=status?i18n::text(L"업데이트 서버 응답 ")+std::to_wstring(status)+i18n::text(L" · 잠시 뒤 다시 확인해 주세요"):i18n::text(L"업데이트 서버에 연결하지 못했습니다 · 인터넷 연결을 확인하세요");
- for(HINTERNET h:{r,c,s})if(h)WinHttpCloseHandle(h);
+ UpdateInfo u;std::string body;DWORD status=0;
+ auto get=[&](const wchar_t* host,const std::wstring& p){HINTERNET s=WinHttpOpen(L"BlueAsh",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,nullptr,nullptr,0),c=nullptr,r=nullptr;DWORD size=sizeof(status);status=0;body.clear();
+  if(s){WinHttpSetTimeouts(s,5000,5000,8000,8000);c=WinHttpConnect(s,host,INTERNET_DEFAULT_HTTPS_PORT,0);}
+  if(c)r=WinHttpOpenRequest(c,L"GET",p.c_str(),nullptr,nullptr,nullptr,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH);
+  if(r&&WinHttpSendRequest(r,nullptr,0,nullptr,0,0,0)&&WinHttpReceiveResponse(r,nullptr)&&WinHttpQueryHeaders(r,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&size,nullptr)&&status==200){
+   char buf[4096];DWORD n=0;while(WinHttpReadData(r,buf,sizeof(buf),&n)&&n&&body.size()<65536)body.append(buf,n);}
+  for(HINTERNET h:{r,c,s})if(h)WinHttpCloseHandle(h);};
+ get(updateHost,path);
+ if(!status&&path.rfind(L"/update/",0)==0){get(L"blueash.app",L"/mirror"+path);if(status==200)updateMirror=true;}
+ if(status!=200)u.error=status?i18n::text(L"업데이트 서버 응답 ")+std::to_wstring(status)+i18n::text(L" · 잠시 뒤 다시 확인해 주세요"):i18n::text(L"업데이트 서버에 연결하지 못했습니다 · 인터넷 연결을 확인하세요");
  int wn=MultiByteToWideChar(CP_UTF8,0,body.data(),(int)body.size(),nullptr,0);std::wstring text(wn,0);if(wn)MultiByteToWideChar(CP_UTF8,0,body.data(),(int)body.size(),&text[0],wn);
  size_t at=0;while(at<text.size()){size_t e=text.find(L'\n',at);if(e==std::wstring::npos)e=text.size();std::wstring line=text.substr(at,e-at);at=e+1;
   if(!line.empty()&&line.back()==L'\r'){line.pop_back();}auto eq=line.find(L'=');if(eq==std::wstring::npos){continue;}auto k=line.substr(0,eq),v=line.substr(eq+1);
@@ -223,7 +228,7 @@ void launchUpdater(){
  if(!CreateDirectoryW(folder.c_str(),nullptr)){fail(i18n::text(L"업데이트 작업 폴더를 만들지 못했습니다."));return;}
  for(auto name:{L"Update.ps1",L"UpdateCore.ps1",L"UpdateLanguage.ps1"}){auto from=bundle+L"\\updater\\"+name,to=folder+L"\\"+name;if(!CopyFileW(from.c_str(),to.c_str(),TRUE)){fail(i18n::text(L"내장 업데이트 파일을 찾지 못했습니다."));return;}}
  std::wstring shell=std::wstring(system)+L"\\WindowsPowerShell\\v1.0\\powershell.exe";
- std::wstring args=L"\""+shell+L"\" -NoProfile -ExecutionPolicy Bypass -File \""+folder+L"\\Update.ps1\" -ParentId "+std::to_wstring(GetCurrentProcessId())+L" -Window "+std::to_wstring((LONG_PTR)win)+L" -Install \""+root+L"\" -CurrentVersion "+appVersion+L" -Mode online -Feed \"https://"+updateHost+(betaChannel()?L"/update/beta.json\"":L"/update/manifest.json\"");
+ std::wstring args=L"\""+shell+L"\" -NoProfile -ExecutionPolicy Bypass -File \""+folder+L"\\Update.ps1\" -ParentId "+std::to_wstring(GetCurrentProcessId())+L" -Window "+std::to_wstring((LONG_PTR)win)+L" -Install \""+root+L"\" -CurrentVersion "+appVersion+L" -Mode online -Feed \"https://"+(updateMirror?std::wstring(L"blueash.app/mirror"):std::wstring(updateHost))+(betaChannel()?L"/update/beta.json\"":L"/update/manifest.json\"");
  FILETIME started={};GetSystemTimeAsFileTime(&started);updateWatch.statusSince=((ULONGLONG)started.dwHighDateTime<<32)|started.dwLowDateTime;updateWatch.run={L"working",i18n::text(L"업데이트를 준비하는 중…"),L"",L"",-1,L""};
  STARTUPINFOW startup={};startup.cb=sizeof(startup);PROCESS_INFORMATION p={};
  // Elevated (Tarkov runs as administrator): the updater runs with the desktop shell's normal user token, since it works in

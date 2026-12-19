@@ -32,25 +32,45 @@ namespace ModePulse {
   }
   // In-game transit lines are Korean ("리저브로 이동"); Fandom names them "Transit to Reserve".
   static readonly string[,] transitMaps={{"리저브","reserve"},{"공장","factory"},{"팩토리","factory"},{"인터체인지","interchange"},{"해안선","shoreline"},{"쇼어라인","shoreline"},{"세관","customs"},{"커스텀","customs"},{"삼림","woods"},{"숲","woods"},{"등대","lighthouse"},{"라이트하우스","lighthouse"},{"연구소","lab"},{"렙","lab"},{"시내","streets"},{"스트리트","streets"},{"그라운드","ground zero"},{"터미널","terminal"},{"미궁","labyrinth"},{"아이스브레이커","icebreaker"}};
+  // Each OCR row represents one destination. Prefer a full name to a substring, and an exact hit to a fuzzy one.
   public static List<string> Match(IEnumerable<string> lines,IEnumerable<Pin> pins){
    var result=new List<string>();var seen=new HashSet<string>();var list=new List<Pin>(pins);
-   foreach(var line in lines){string text=line??"";string key=Normalize(text);string digits=Regex.Replace(text,"[^0-9]","");
-    // Digits misread as look-alikes within one word ("ZB-1011" read as "7+1이1": 이 = 0 1, o/ㅇ = 0, l/I/| = 1).
-    var folded=new List<string>();foreach(var w in Regex.Split(text,@"\s+")){var f=Regex.Replace(Regex.Replace(Regex.Replace(w.Replace("이","01"),"[oOㅇ]","0"),"[lI|]","1"),"[^0-9]","");if(f.Length>0)folded.Add(f);}
-    foreach(var pin in list){string raw=pin.Name??"";
-     // Transit: the Korean destination in the line names the map in "Transit to <map>".
+   foreach(var line in lines){
+    string text=Regex.Replace(line??"",@"\b\d{1,2}:\d{2}(?::\d{2})?\b"," ");
+    string key=Normalize(text),best=null;int bestErrors=int.MaxValue,bestLength=0;
+    if(key.Length==0)continue;
+    // A performance overlay on screen (Afterburner, Steam, the game's own FPS line) is read with the exit list: its numbers
+    // ("1012MHz") matched the code-locked ZB-1012 and marked it usable. Such a line is never an exit row.
+    if(Regex.IsMatch(text,@"(?i)\b(fps|gpu|cpu|mhz|rpm)\b|\d\s*(mhz|rpm)\b|지연시간"))continue; /* not "ms": "Dorms" reads as "00「ms" */
+    // An exit row: its "탈출지점 NN" prefix (also misread: 지검, 지 점) or the bunker code's ZB / 7+ form. A bare number
+    // elsewhere on screen is not enough to light a numbered exit.
+    bool row=Regex.IsMatch(text,@"(?i)지\s*[점검심]|exfil|z[b8]|[7z]\s*[+\-]");
+    // Keep digit groups separate: row numbers and the raid timer must not combine into a bunker number.
+    var folded=new List<string>();foreach(var w in Regex.Split(text,@"\s+")){
+     var f=Regex.Replace(Regex.Replace(Regex.Replace(w.Replace("이","01"),"[oOㅇ]","0"),"[lI|]","1"),"[^0-9]","");
+     if(f.Length>=3)folded.Add(f);}
+    foreach(var pin in list){
+     string raw=pin.Name??"",name=Normalize(Regex.Replace(raw,@"\s*\([^)]*\)",""));int errors=0;
      if(raw.StartsWith("Transit to",StringComparison.OrdinalIgnoreCase)){
-      if(key.Contains(Normalize(raw))){if(seen.Add(raw))result.Add(raw);continue;}
-      if(text.Contains("이동")){for(int i=0;i<transitMaps.GetLength(0);i++){if(text.Contains(transitMaps[i,0])&&raw.ToLowerInvariant().Contains(transitMaps[i,1])){if(seen.Add(raw))result.Add(raw);break;}}}
-      continue;}
-     // Numbered exits ("ZB-1013", read as "7+1013"): the digit run decides.
-     var runs=new List<string>();foreach(System.Text.RegularExpressions.Match m in Regex.Matches(raw,@"\d{3,}"))runs.Add(m.Value);
-     if(runs.Count>0){int ok=0;foreach(var r in runs){bool hit=digits.Contains(r);if(!hit)foreach(var f in folded)if(f.Contains(r)){hit=true;break;}if(hit)ok++;}if(ok==runs.Count){if(seen.Add(raw))result.Add(raw);continue;}}
-     // Words: notes in brackets differ between the game and the wiki ("(조명탄 탈출구)" / "(Flare)"), so they are ignored.
-     string name=Normalize(Regex.Replace(raw,@"\s*\([^)]*\)",""));if(name.Length<3)continue;
-     // One misread character allowed per 4 (none for short names like "Gate 3", which differ by one digit).
-     if(key.Contains(name)||(name.Length>=7&&Distance(key,name)<=name.Length/4)){if(seen.Add(raw))result.Add(raw);}
+      bool hit=key.Contains(name);
+      if(!hit&&text.Contains("이동"))for(int i=0;i<transitMaps.GetLength(0);i++){
+       if(text.Contains(transitMaps[i,0])&&Regex.IsMatch(raw,@"\b"+transitMaps[i,1]+@"\b",RegexOptions.IgnoreCase)){hit=true;break;}}
+      if(!hit)continue;
+     }else{
+      if(key.Contains(Normalize("Transit to"))||text.Contains("이동"))continue;
+      var code=Regex.Match(raw,@"\d{3,}");
+      bool exactCode=row&&code.Success&&folded.Exists(f=>f==code.Value||f=="7"+code.Value);
+      if(name=="d2"){if(!Regex.IsMatch(text,@"(?i)(?<![a-z])d[\s-]*2(?!\d)"))continue;}
+      else if(name.Length<3)continue;
+      else if(!exactCode&&!(Regex.IsMatch(raw,@"\d\s*$")?Regex.IsMatch(key,Regex.Escape(name)+@"(?![\dol])"):key.Contains(name))){
+       if(name.Length<7||Regex.IsMatch(name,@"\d"))continue;
+       errors=Distance(key,name);if(errors>name.Length/4)continue;
+      }
+     }
+     if(errors<bestErrors||(errors==bestErrors&&name.Length>bestLength)){best=raw;bestErrors=errors;bestLength=name.Length;}
+     else if(errors==bestErrors&&name.Length==bestLength&&best!=raw)best=null;
     }
+    if(best!=null&&seen.Add(best))result.Add(best);
    }
    return result;
   }

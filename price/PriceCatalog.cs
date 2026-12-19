@@ -18,7 +18,9 @@ namespace ModeSwitchPrice {
   public string Parts{get;set;}
   // Rounds: penetration and damage per shot (all pellets). Ammo packs (Box) carry the values of the round inside, and Buy holds
   // the trader offers of the pack and of that round (either one means a trader sells it).
-  public int Pen{get;set;} public int Damage{get;set;} public bool Box{get;set;} }
+  public int Pen{get;set;} public int Damage{get;set;} public bool Box{get;set;}
+  // Short name in the game language ("AK-74M"): weapon titles show it instead of the full name; Gun = tarkov.dev type "gun".
+  public string Short{get;set;} public bool Gun{get;set;} }
  // Per-mode price table. Lookups never wait for the network: a disk cache is served
  // immediately and refreshed on a below-normal background thread.
  public class Catalog {
@@ -26,7 +28,7 @@ namespace ModeSwitchPrice {
   static readonly HttpClient http=MakeClient();
   internal static HttpClient Http{get{return http;}}
   static HttpClient MakeClient(){var h=new HttpClientHandler();h.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;var c=new HttpClient(h);c.Timeout=TimeSpan.FromSeconds(30);c.MaxResponseContentBufferSize=60000000;c.DefaultRequestHeaders.UserAgent.ParseAdd("BlueAsh/2.8.1");return c;}
-  class Snapshot { public Dictionary<string,Item> Exact; public Item[] Rows; public string[] Folded; public Dictionary<string,List<int>> ByCategory; public string[] Categories; public DateTime Time; }
+  class Snapshot { public Dictionary<string,Item> Short=new Dictionary<string,Item>(); public Dictionary<string,Item> Exact; public Item[] Rows; public string[] Folded; public Dictionary<string,List<int>> ByCategory; public string[] Categories; public DateTime Time; }
   public readonly string Mode,Locale;readonly string cachePath,displayPath;volatile Snapshot snap;volatile Dictionary<string,string> displayNames;Task refresh;DateTime retryAt=DateTime.MinValue;
   public string Error{get;private set;}public string ErrorDetail{get;private set;}
   // locale = the game's text language (GameLanguage.Api): names in that language are what the titles are matched to.
@@ -67,13 +69,13 @@ namespace ModeSwitchPrice {
     var key=v.Contains("name")?Convert.ToString(v["name"]):null;var name=key!=null&&names.Contains(key)?Convert.ToString(names[key]):null;
     if(string.IsNullOrEmpty(name)&&key!=null&&!hexName.IsMatch(key))name=key;if(string.IsNullOrEmpty(name))continue;
     var types=v.Contains("types")?v["types"] as IEnumerable:null;if(types==null)continue;
-    bool banned=false,ammo=false,grenade=false,box=false,plate=false,keyType=false;foreach(var t in types){if("armorPlate".Equals(t))plate=true;if("keys".Equals(t))keyType=true;if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;if("ammoBox".Equals(t))box=true;}ammo&=!grenade;string tid;
+    bool banned=false,ammo=false,grenade=false,box=false,plate=false,keyType=false,gun=false;foreach(var t in types){if("gun".Equals(t))gun=true;if("armorPlate".Equals(t))plate=true;if("keys".Equals(t))keyType=true;if("noFlea".Equals(t))banned=true;if("ammo".Equals(t))ammo=true;if("grenade".Equals(t))grenade=true;if("ammoBox".Equals(t))box=true;}ammo&=!grenade;string tid;
     if(box){var inside=v.Contains("containsItems")?v["containsItems"] as IEnumerable:null;if(inside!=null)foreach(var c in inside){var ci=c as IDictionary;if(ci!=null&&ci["item"]!=null){boxRound[id]=Convert.ToString(ci["item"]);break;}}}
     var allProps=v.Contains("properties")?v["properties"] as IDictionary:null;int cap=0,cls=0;string mat="";
     if(allProps!=null){if("ItemPropertiesBackpack".Equals(allProps["propertiesType"]))cap=(int)(Number(allProps,"capacity")??0);if(allProps.Contains("material")&&allProps["material"]!=null){mat=Convert.ToString(allProps["material"]);cls=(int)(Number(allProps,"class")??0);}}
     int pen=0,dmg=0;var props=ammo&&v.Contains("properties")?v["properties"] as IDictionary:null;if(props!=null){pen=(int)(Number(props,"penetrationPower")??0);dmg=(int)((Number(props,"damage")??0)*Math.Max(1,Number(props,"projectileCount")??1));}
     result.Add(new Item{Id=id,Name=name,Banned=banned,Price=Number(v,"lastLowPrice"),Offers=Number(v,"lastOfferCount"),Updated=v.Contains("updated")?Convert.ToString(v["updated"]):"",Mode=mode,Category=Leaf(v,handbook),Grid=v.Contains("hasGrid")&&true.Equals(v["hasGrid"]),TraderPrice=BestTrader(v,out tid),TraderId=tid,
-     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v),Parts=PresetParts(v),Pen=pen,Damage=dmg,Box=box,Capacity=cap,ArmorClass=cls,Material=mat,Plate=plate,Key=keyType});
+     Base=Number(v,"basePrice")??0,Slots=(int)((Number(v,"width")??1)*(Number(v,"height")??1)),Stack=(int)(Number(v,"stackMaxSize")??1),Ammo=ammo,Buy=Offers(v),Parts=PresetParts(v),Pen=pen,Damage=dmg,Box=box,Capacity=cap,ArmorClass=cls,Material=mat,Plate=plate,Key=keyType,Gun=gun,Short=ShortOf(v,names)});
    }
    var byId=new Dictionary<string,Item>();foreach(var r in result)byId[r.Id]=r;
    foreach(var r in result){string rid;Item round;if(r.Box&&boxRound.TryGetValue(r.Id,out rid)&&byId.TryGetValue(rid,out round)){r.Pen=round.Pen;r.Damage=round.Damage;if(!string.IsNullOrEmpty(round.Buy))r.Buy=string.IsNullOrEmpty(r.Buy)?round.Buy:r.Buy+";"+round.Buy;}}
@@ -81,6 +83,7 @@ namespace ModeSwitchPrice {
    return result;
   }
   // The trader paying the most for the item (tarkov.dev sellToTrader, in roubles): shown when the flea market has no number.
+  static string ShortOf(IDictionary v,IDictionary names){var k=v.Contains("shortName")?Convert.ToString(v["shortName"]):"";if(string.IsNullOrEmpty(k))return "";return names.Contains(k)?Convert.ToString(names[k]):Regex.IsMatch(k,"^[a-fA-F0-9]{24}\\s")?"":k;}
   static double? BestTrader(IDictionary v,out string id){id="";double? best=null;var list=v.Contains("sellToTrader")?v["sellToTrader"] as IEnumerable:null;if(list==null)return null;
    foreach(var o in list){var t=o as IDictionary;if(t==null||!t.Contains("priceRUB")||t["priceRUB"]==null)continue;double p=Convert.ToDouble(t["priceRUB"],System.Globalization.CultureInfo.InvariantCulture);if(p>0&&(best==null||p>best)){best=p;id=Convert.ToString(t["trader"]);}}return best;}
   static string PresetParts(IDictionary v){var t=v.Contains("types")?v["types"] as IList:null;if(t==null||!t.Contains("preset"))return "";var list=v.Contains("containsItems")?v["containsItems"] as IEnumerable:null;if(list==null)return "";
@@ -108,7 +111,7 @@ namespace ModeSwitchPrice {
     if(live){if(min==null||r.Price<min)min=r.Price;if(max==null||r.Price>max)max=r.Price;}
    }
    return new Item{Id=same[0].Id,Name=same[0].Name,Banned=banned,Price=min,PriceMax=max.HasValue&&min.HasValue&&max.Value>min.Value*1.15?max:null,
-    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy,Parts=same[0].Parts,Pen=same[0].Pen,Damage=same[0].Damage,Box=same[0].Box,Capacity=same[0].Capacity,ArmorClass=same[0].ArmorClass,Material=same[0].Material,Plate=same[0].Plate,Key=same[0].Key};
+    Offers=min.HasValue?offers:0,Updated=updated,Mode=same[0].Mode,Category=same[0].Category,Ids=JoinIds(same),Grid=same[0].Grid,TraderPrice=same[0].TraderPrice,TraderId=same[0].TraderId,Base=same[0].Base,Slots=same[0].Slots,Stack=same[0].Stack,Ammo=same[0].Ammo,Buy=same[0].Buy,Parts=same[0].Parts,Pen=same[0].Pen,Damage=same[0].Damage,Box=same[0].Box,Capacity=same[0].Capacity,ArmorClass=same[0].ArmorClass,Material=same[0].Material,Plate=same[0].Plate,Key=same[0].Key,Short=same[0].Short,Gun=same[0].Gun};
   }
   static Snapshot Build(IList<Item> rows,DateTime time){
    var groups=new Dictionary<string,List<Item>>();
@@ -119,7 +122,10 @@ namespace ModeSwitchPrice {
    var byCat=new Dictionary<string,List<int>>();
    for(int i=0;i<unique.Count;i++){var c=unique[i].Category??"";if(c.Length==0)continue;List<int> l;if(!byCat.TryGetValue(c,out l))byCat[c]=l=new List<int>();l.Add(i);}
    var cats=new string[byCat.Count];byCat.Keys.CopyTo(cats,0);
-   return new Snapshot{Exact=exact,Rows=unique.ToArray(),Folded=folded,ByCategory=byCat,Categories=cats,Time=time};
+   // Short names: the single gun carrying it (a gun and its own parts share "AK-74M").
+   var shortGroups=new Dictionary<string,List<Item>>();foreach(var r in unique){var k=Core.Normalize(r.Short);if(k.Length<3)continue;List<Item> g;if(!shortGroups.TryGetValue(k,out g))shortGroups[k]=g=new List<Item>();g.Add(r);}
+   var shorts=new Dictionary<string,Item>();foreach(var g in shortGroups){var guns=g.Value.FindAll(r=>r.Gun);if(guns.Count==1)shorts[g.Key]=guns[0];} /* guns only: only weapon titles show the short name, and short names of other items ("TA02", "PIN") are easy to read by chance off other screens */
+   return new Snapshot{Exact=exact,Short=shorts,Rows=unique.ToArray(),Folded=folded,ByCategory=byCat,Categories=cats,Time=time};
   }
   public void Load(IList<Item> rows,DateTime time){snap=Build(rows,time);BuildAlt();}
 
@@ -145,7 +151,7 @@ namespace ModeSwitchPrice {
   // a near match there must not beat the exact English name of another item (M855).
   public Item Find(string text){
    if(string.IsNullOrEmpty(text))return null;var key=Core.Normalize(text);Item hit;var s=snap;var a=alt;
-   if(s!=null&&s.Exact.TryGetValue(key,out hit))return hit;if(a!=null&&a.Exact.TryGetValue(key,out hit))return hit;
+   if(s!=null&&s.Exact.TryGetValue(key,out hit))return hit;if(a!=null&&a.Exact.TryGetValue(key,out hit))return hit;if(s!=null&&s.Short.TryGetValue(key,out hit))return hit;
    return Find(s,text)??Find(a,text);}
   static Item Find(Snapshot s,string text){
    if(s==null||string.IsNullOrEmpty(text))return null;Item hit;
@@ -159,8 +165,9 @@ namespace ModeSwitchPrice {
    // Only part of the title was read (its start cut off on screen): accept the single item whose name contains
    // it. At least 6 characters with 3 letters, so a lone word shared by several items matches nothing.
    var part=Core.Fold(t);int letters=0;foreach(var ch in part)if(char.IsLetter(ch))letters++;if(part.Length<6||letters<3)return null;
-   Item one=null;for(int j=0;j<s.Folded.Length;j++)if(s.Folded[j].Contains(part)){if(one!=null&&!ReferenceEquals(one,s.Rows[j]))return null;one=s.Rows[j];}
-   return one;
+   Item one=null;bool many=false;for(int j=0;j<s.Folded.Length;j++)if(s.Folded[j].Contains(part)){if(one!=null&&!ReferenceEquals(one,s.Rows[j])){many=true;break;}one=s.Rows[j];}
+   if(one!=null&&!many)return one;
+   int best=Core.Likeliest(t,s.Folded);return best>=0?s.Rows[best]:null;
   }
 
   // Second chance when the title read badly ("F-I 丁五" for "F-1 수류탄"): restrict to the item's handbook
@@ -182,19 +189,19 @@ namespace ModeSwitchPrice {
    try{
     if(OwnDisplay&&File.Exists(displayPath))try{displayNames=new JavaScriptSerializer{MaxJsonLength=int.MaxValue}.Deserialize<Dictionary<string,string>>(File.ReadAllText(displayPath,Encoding.UTF8));}catch{}
     if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);
-    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5"&&head[0]!="v6"&&head[0]!="v7"&&head[0]!="v8"&&head[0]!="v9")||head[1]!=Mode)return false;
+    var head=lines.Length>0?lines[0].Split('\t'):new string[0];if(head.Length!=3||(head[0]!="v2"&&head[0]!="v3"&&head[0]!="v4"&&head[0]!="v5"&&head[0]!="v6"&&head[0]!="v7"&&head[0]!="v8"&&head[0]!="v9"&&head[0]!="v10")||head[1]!=Mode)return false;
     var rows=new List<Item>();
     for(int i=1;i<lines.Length;i++){var f=lines[i].Split('\t');if(f.Length<7)continue;rows.Add(new Item{Id=f[0],Name=f[1],Banned=f[2]=="1",Price=Opt(f[3]),Offers=Opt(f[4]),Updated=f[5],Mode=Mode,Category=f[6],Grid=f.Length>7&&f[7]=="1",TraderPrice=f.Length>8?Opt(f[8]):null,TraderId=f.Length>9?f[9]:"",
-     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:"",Parts=f.Length>15?f[15]:"",Pen=f.Length>16?(int)(Opt(f[16])??0):0,Damage=f.Length>17?(int)(Opt(f[17])??0):0,Box=f.Length>18&&f[18]=="1",Capacity=f.Length>19?(int)(Opt(f[19])??0):0,ArmorClass=f.Length>20?(int)(Opt(f[20])??0):0,Material=f.Length>21?f[21]:"",Plate=f.Length>22&&f[22]=="1",Key=f.Length>23&&f[23]=="1"});}
-    if(rows.Count<1)return false;Load(rows,head[0]!="v9"?DateTime.MinValue /* older caches lack the armour and backpack columns: refreshed at once */:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
+     Base=f.Length>10?(Opt(f[10])??0):0,Slots=f.Length>11?(int)(Opt(f[11])??1):1,Stack=f.Length>12?(int)(Opt(f[12])??1):1,Ammo=f.Length>13&&f[13]=="1",Buy=f.Length>14?f[14]:"",Parts=f.Length>15?f[15]:"",Pen=f.Length>16?(int)(Opt(f[16])??0):0,Damage=f.Length>17?(int)(Opt(f[17])??0):0,Box=f.Length>18&&f[18]=="1",Capacity=f.Length>19?(int)(Opt(f[19])??0):0,ArmorClass=f.Length>20?(int)(Opt(f[20])??0):0,Material=f.Length>21?f[21]:"",Plate=f.Length>22&&f[22]=="1",Key=f.Length>23&&f[23]=="1",Short=f.Length>24?f[24]:"",Gun=f.Length>25&&f[25]=="1"});}
+    if(rows.Count<1)return false;Load(rows,head[0]!="v10"?DateTime.MinValue /* older caches lack the armour and backpack columns: refreshed at once */:new DateTime(long.Parse(head[2]),DateTimeKind.Utc));LoadEnNames();return true;
    }catch{return false;}
   }
   static double? Opt(string s){double d;return double.TryParse(s,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out d)?d:(double?)null;}
   static string Cell(string s){return (s??"").Replace('\t',' ').Replace('\r',' ').Replace('\n',' ');}
   static string Num(double? d){return d.HasValue?d.Value.ToString("R",System.Globalization.CultureInfo.InvariantCulture):"";}
   void SaveCache(IList<Item> rows,DateTime time){
-   var sb=new StringBuilder();sb.Append("v9\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
-   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\t').Append(Cell(r.Parts)).Append('\t').Append(r.Pen).Append('\t').Append(r.Damage).Append('\t').Append(r.Box?"1":"0").Append('\t').Append(r.Capacity).Append('\t').Append(r.ArmorClass).Append('\t').Append(Cell(r.Material)).Append('\t').Append(r.Plate?"1":"0").Append('\t').Append(r.Key?"1":"0").Append('\n');
+   var sb=new StringBuilder();sb.Append("v10\t").Append(Mode).Append('\t').Append(time.Ticks).Append('\n');
+   foreach(var r in rows)sb.Append(Cell(r.Id)).Append('\t').Append(Cell(r.Name)).Append('\t').Append(r.Banned?"1":"0").Append('\t').Append(Num(r.Price)).Append('\t').Append(Num(r.Offers)).Append('\t').Append(Cell(r.Updated)).Append('\t').Append(Cell(r.Category)).Append('\t').Append(r.Grid?"1":"0").Append('\t').Append(Num(r.TraderPrice)).Append('\t').Append(Cell(r.TraderId)).Append('\t').Append(Num(r.Base)).Append('\t').Append(r.Slots).Append('\t').Append(r.Stack).Append('\t').Append(r.Ammo?"1":"0").Append('\t').Append(Cell(r.Buy)).Append('\t').Append(Cell(r.Parts)).Append('\t').Append(r.Pen).Append('\t').Append(r.Damage).Append('\t').Append(r.Box?"1":"0").Append('\t').Append(r.Capacity).Append('\t').Append(r.ArmorClass).Append('\t').Append(Cell(r.Material)).Append('\t').Append(r.Plate?"1":"0").Append('\t').Append(r.Key?"1":"0").Append('\t').Append(Cell(r.Short)).Append('\t').Append(r.Gun?"1":"0").Append('\n');
    var temp=cachePath+".tmp";File.WriteAllText(temp,sb.ToString(),new UTF8Encoding(false));if(File.Exists(cachePath))File.Replace(temp,cachePath,null);else File.Move(temp,cachePath);
   }
 

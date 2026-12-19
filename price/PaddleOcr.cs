@@ -16,7 +16,7 @@ namespace ModeSwitchPrice {
  // manifest.json (SHA-256) and kept in %LOCALAPPDATA%\BlueAsh\ocr. Until then, and whenever anything fails,
  // callers keep using Windows OCR. Sources: relay/public/ocr, built by source/ocr-models.mjs.
  public static class OcrModels {
-  public const string BaseUrl="https://modepulse-relay.modepulse.workers.dev/ocr/";
+  public const string BaseUrl="https://modepulse-relay.modepulse.workers.dev/ocr/",MirrorUrl="https://blueash.app/mirror/ocr/"; // mainland China blocks *.workers.dev
   // Tarkov text language (GameLanguage.Api) -> model.
   public static string ModelFor(string api){
    switch(api){
@@ -50,10 +50,11 @@ namespace ModeSwitchPrice {
    lock(gate){if((job==null||job.IsCompleted)&&DateTime.UtcNow>=retryAt)job=Task.Run(()=>{
     var t=Thread.CurrentThread;t.Priority=ThreadPriority.BelowNormal;
     try{Status="downloading";var js=new JavaScriptSerializer{MaxJsonLength=int.MaxValue};
-     var m=js.DeserializeObject(Catalog.Http.GetStringAsync(BaseUrl+"manifest.json").Result) as IDictionary<string,object>;
-     foreach(var e in (IDictionary<string,object>)m["runtime"])Fetch(BaseUrl+"runtime/"+e.Key,Path.Combine(root,"runtime",e.Key),(IDictionary<string,object>)e.Value,copy==null?null:Path.Combine(copy,"runtime",e.Key));
+     string baseUrl=BaseUrl,raw;try{raw=Catalog.Http.GetStringAsync(baseUrl+"manifest.json").Result;}catch{baseUrl=MirrorUrl;raw=Catalog.Http.GetStringAsync(baseUrl+"manifest.json").Result;}
+     var m=js.DeserializeObject(raw) as IDictionary<string,object>;
+     foreach(var e in (IDictionary<string,object>)m["runtime"])Fetch(baseUrl+"runtime/"+e.Key,Path.Combine(root,"runtime",e.Key),(IDictionary<string,object>)e.Value,copy==null?null:Path.Combine(copy,"runtime",e.Key));
      var files=(IDictionary<string,object>)((IDictionary<string,object>)((IDictionary<string,object>)m["models"])[model])["files"];
-     foreach(var e in files)Fetch(BaseUrl+model+"/"+e.Key,Path.Combine(root,model,e.Key),(IDictionary<string,object>)e.Value,copy==null?null:Path.Combine(copy,model,e.Key));
+     foreach(var e in files)Fetch(baseUrl+model+"/"+e.Key,Path.Combine(root,model,e.Key),(IDictionary<string,object>)e.Value,copy==null?null:Path.Combine(copy,model,e.Key));
      File.WriteAllText(ok,DateTime.UtcNow.ToString("o"));Status="ready";}
     catch(Exception e){Status="failed: "+(e.GetBaseException().Message);retryAt=DateTime.UtcNow.AddMinutes(10);}});}
    return null;}
@@ -138,6 +139,9 @@ namespace ModeSwitchPrice {
    var input=new float[3*H*W];
    using(var r=new Bitmap(w,H,PixelFormat.Format24bppRgb)){using(var g=Graphics.FromImage(r)){g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;g.DrawImage(source,new Rectangle(0,0,w,H));}
     var d=r.LockBits(new Rectangle(0,0,w,H),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);var px=new byte[d.Stride*H];Marshal.Copy(d.Scan0,px,0,px.Length);r.UnlockBits(d);
+    // Low-contrast line (Windows HDR washes SDR games out): stretch it to full range like a normal title; normal lines untouched.
+    {int lo=255,hi=0;for(int y=0;y<H;y++)for(int x=0;x<w*3;x++){int v=px[y*d.Stride+x];if(v<lo)lo=v;if(v>hi)hi=v;}
+     if(hi-lo>=30&&hi-lo<200)for(int y=0;y<H;y++)for(int x=0;x<w*3;x++){int o=y*d.Stride+x;px[o]=(byte)((px[o]-lo)*255/(hi-lo));}}
     for(int y=0;y<H;y++)for(int x=0;x<w;x++){int o=y*d.Stride+x*3;for(int c=0;c<3;c++)input[(c*H+y)*W+x]=px[o+c]/127.5f-1f;}} // memory order B,G,R = channel 0,1,2
    var handle=GCHandle.Alloc(input,GCHandleType.Pinned);IntPtr tensor=IntPtr.Zero,result=IntPtr.Zero,shapeInfo=IntPtr.Zero;
    try{Check(Fn<TensorFn>(S_CreateTensor)(memory,handle.AddrOfPinnedObject(),(UIntPtr)(input.Length*4),new long[]{1,3,H,W},(UIntPtr)4,1/*FLOAT*/,out tensor));

@@ -47,7 +47,7 @@ namespace ModeSwitchPrice {
  public sealed class PriceApp {
   static string P(string s){return Language.T(s);}
   static string P(string s,params object[] v){return Language.T(s,v);}
-  sealed class Hit{public Item Item;public string Mode;public int Th,Right,Left,Bottom,Top,Start,Cx,Cy,R,W;public bool FullOnly,Old;}
+  sealed class Hit{public Item Item;public string Mode;public int Th,Right,Left,Bottom,Top,Start,Cx,Cy,R,W;public bool FullOnly,Old;public int Pass;}
   sealed class Slot{public PriceTag Price,Quest,Hide,Grade;public KeyButton Key;public RecipeButton Recipe;public Hit Shown;public long At,Next;public int Z;public bool Covered;}
   sealed class Job{public long At;public string Kind;public int X,Y;public bool Dbl,Deep;public Slot Slot;}
   readonly int parentId;readonly Process parent;readonly string store,statusPath,missPath,levelsPath,keysPath,raidState,gameIni;string logRoot,gameLang,paddleModel;
@@ -326,7 +326,7 @@ namespace ModeSwitchPrice {
     if(string.IsNullOrEmpty(mode)){Status(P("게임 모드(PvE·PvP)를 알 수 없습니다 · 레이드 시작 알림 설정에서 로그 폴더를 확인하세요."));return null;}
     var catalog=catalogs[mode];catalog.RefreshIfStale(refreshAge);
     int w,h;var pixels=Desktop.Sample(frame,2048,out w,out h);
-    var bars=Core.TitleBars(pixels,w,h).ToList();pixels=null;lastBars=bars.Count;
+    var bars=Core.TitleBars(pixels,w,h).ToList();int pass=Core.Found;pixels=null;lastBars=bars.Count;
     if(bars.Count==0)return null;
     if(!catalog.Ready){Status(P("{0} · 시세 데이터를 받는 중입니다. 잠시 뒤 다시 조사해 주세요.",mode));return null;}
     double f=(double)frame.Width/w;var bounds=Desktop.Bounds(game);double cx=(clickX-bounds.X)/f,cy=(clickY-bounds.Y)/f;
@@ -369,7 +369,7 @@ namespace ModeSwitchPrice {
       // Close button: TitleBars ends the title 5 sampled px before the red button starts; centre is ~1/3 bar height in.
       int start=bounds.X+(int)((bar.X+bar.W+5)*f);
       var hit=new Hit{Item=item,Mode=mode,Th=th,Right=bounds.X+right,Left=bounds.X+(int)(bar.X*f),Bottom=bounds.Y+bottom,Top=bounds.Y+top,Start=start,
-       Cx=start+(int)(th*0.33),Cy=bounds.Y+top+(int)(th*0.33),R=Math.Max(6,(int)(th*0.2)),W=(int)(bar.W*f)};
+       Cx=start+(int)(th*0.33),Cy=bounds.Y+top+(int)(th*0.33),R=Math.Max(6,(int)(th*0.2)),W=(int)(bar.W*f),Pass=pass};
       // A window whose price is already shown (same item, same place): look for the newly opened one first.
       bool isOld=false;if(skip!=null)foreach(var o in skip)if(o!=null&&item.Id==o.Item.Id&&Math.Abs(hit.Top-o.Top)<=o.Th&&Math.Abs(start-o.Start)<=o.Th)isOld=true;
       if(isOld){hit.Old=true;old=hit;continue;}
@@ -377,7 +377,7 @@ namespace ModeSwitchPrice {
     }
     if(old!=null)return old;
     // Early quick attempts often see a window still being drawn: only the later (deep) ones report a miss.
-    if(deep){Status(P("{0} · 아이템 이름을 읽지 못했습니다: {1}",mode,string.Join(" / ",texts))+" · "+frame.Width+"x"+frame.Height); /* the captured size: misses differ by screen shape */if(texts.Count>0)LogMiss(mode,texts);}return null;
+    if(deep){Status(P("{0} · 이름을 읽지 못했습니다 (조사 창이 아니었다면 괜찮습니다): {1}",mode,string.Join(" / ",texts))+" · "+frame.Width+"x"+frame.Height); /* the captured size: misses differ by screen shape */if(texts.Count>0)LogMiss(mode,texts);}return null;
    }finally{if(frame!=null)frame.Dispose();}
   }
   // Full search: is an inspect title bar still at the shown window's place (within one bar height)?
@@ -387,7 +387,7 @@ namespace ModeSwitchPrice {
    Bitmap frame=null;count=0;
    try{
     frame=Desktop.Grab(game);int w,h;var px=Desktop.Sample(frame,2048,out w,out h);double f=(double)frame.Width/w;var bounds=Desktop.Bounds(game);
-    var bars=Core.TitleBars(px,w,h).ToList();count=bars.Count;Found moved=null;
+    var bars=Core.TitleBars(px,w,h,shown!=null?shown.Pass:0).ToList();count=bars.Count;Found moved=null;
     foreach(var bar in bars){
      int th=(int)(bar.H*f),top=bounds.Y+(int)(bar.Y*f),start=bounds.X+(int)((bar.X+bar.W+5)*f);
      if(Math.Abs(top-shown.Top)<=shown.Th&&Math.Abs(start-shown.Start)<=shown.Th)return new Found{Cx=start+(int)(th*0.33),Cy=top+(int)(th*0.33)};

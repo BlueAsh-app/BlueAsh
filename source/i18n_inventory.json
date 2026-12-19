@@ -6180,6 +6180,14 @@
     "exclusion": ""
   },
   {
+    "key": "최근 시세 인식에 실패한 화면을 사진에 넣었습니다. 보내지 않으려면 사진을 누르세요.",
+    "files": [
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "보낼 내용을 적어 주세요.",
     "files": [
       "feedback_ui.h"
@@ -11135,7 +11143,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.37.1\r\n알림: ",
+    "key": "BlueAsh 2.38.0\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -12023,6 +12031,38 @@
     "exclusion": ""
   },
   {
+    "key": "감마만 바꾸기 (선명도·색조는 그대로)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "프로필에서 따로 설정한 게임만 (끄면 모든 게임)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "자동 전환 설정",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 켜서 자동으로 게임 모드가 될 때만 적용됩니다.",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "목록에서 게임을 고르고 원하는 설정값을 지정해 저장하면, 그 게임이 시작될 때 자동으로 게임 모드로 바뀝니다.",
     "files": [
       "settings_ui.h"
@@ -12111,7 +12151,7 @@
     "exclusion": ""
   },
   {
-    "key": "밝기·대비·선명도·색조도 바꾸기 (끄면 감마만 바꿉니다)",
+    "key": "이 프로필에서 밝기·대비·디지털 선명도·색조까지 바꾸기 (끄면 감마만)",
     "files": [
       "settings_ui.h"
     ],
@@ -12119,7 +12159,23 @@
     "exclusion": ""
   },
   {
-    "key": "게임 모드에서 실행 중인 게임(배그·타르코프) 프로필 자동 사용",
+    "key": "게임 모드에서 배그·타르코프 전용 프로필 쓰기 (끄면 공통 게임 모드 프로필)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 켜면 게임 모드로 자동 전환",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "모드를 바꿀 때 화면 조정도 하기 (끄면 브라우저 볼륨만 바꿉니다)",
     "files": [
       "settings_ui.h"
     ],
