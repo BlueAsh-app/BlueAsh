@@ -31,7 +31,9 @@ struct PriceWatch {
   if(code==0){balloon::show(i18n::text(L"글자 인식 언어 설치 완료"),i18n::text(L"이제 아이템 이름을 더 잘 읽습니다."),L"");bool was=running();stop();retryAfter=0;if(was||tarkovRunning())start();}
   else{message=i18n::text(L"글자 인식 언어를 설치하지 못했습니다. Windows 설정 > 시간 및 언어에서 언어를 추가해 주세요.");reportProblem(L"ocr-install");render();}}
  std::wstring keyName(){auto k=hotkeyVk,m=hotkeyMods;hotkeyVk=key;hotkeyMods=mods;auto name=hotkeyName();hotkeyVk=k;hotkeyMods=m;return name;}
- void registerKey(){UnregisterHotKey(win,2);shortcut=RegisterHotKey(win,2,mods|MOD_NOREPEAT,key)!=FALSE;if(!shortcut)message=i18n::text(L"시세 단축키 등록 실패 · 다른 키를 선택하세요.");}
+ // No price shortcut any more (2026-12-19): the worker follows Tarkov and the game page switch, and a global hotkey took
+ // numpad + away from every other program while BlueAsh ran (report #56). Only releases a key an older run may hold.
+ void registerKey(){UnregisterHotKey(win,2);shortcut=true;}
  void load(){unsigned k,m;auto binding=regString(configPath,L"PriceHotkeyV2");auto comma=binding.find(L',');
   if(comma!=std::wstring::npos&&settings::integer(binding.substr(0,comma),m)&&settings::integer(binding.substr(comma+1),k)&&m<=15&&k>=8&&k<=254&&k!=VK_F12){key=k;mods=m;}
   autoMode=regString(configPath,L"PriceAuto")!=L"0";registerKey();
@@ -92,15 +94,11 @@ LRESULT CALLBACK priceProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
   addSetting(h,L"EDIT",L"",WS_BORDER|ES_READONLY|ES_MULTILINE|ES_AUTOVSCROLL,24,60,688,70,190);
   pageButton(h,i18n::text(L"지금 켜기"),24,142,160,191);
   pageLabel(h,i18n::text(L"게임 도우미에서 켜 두면 타르코프와 함께 자동으로 켜지고 꺼집니다."),198,150,514,24,1);
-  pageLabel(h,i18n::text(L"켜고 끄는 단축키"),24,212,688,28,2);
-  pageLabel(h,L"",24,250,240,26,0,194);
-  pageButton(h,i18n::text(L"직접 눌러 지정"),276,244,200,192);
-  pageButton(h,i18n::text(L"기본값 (숫자패드 +)"),488,244,224,195);
-  pageLabel(h,i18n::text(L"게임 화면 모드"),24,316,688,28,2);
-  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,24,348,320,44,198);
-  pageLabel(h,i18n::text(L"전체화면에서는 시세가 게임 위에 보이지 않아, 게임이 꺼져 있을 때 전체창모드로 바꿔 둡니다."),360,348,352,60,1);
-  pageLabel(h,i18n::text(L"알아 두기"),24,416,688,28,2);
-  pageLabel(h,i18n::text(L"조사 창 오른쪽에 플리마켓 시세, 왼쪽에 필요한 퀘스트, 가운데에 은신처 재료가 나옵니다.\n내구도·잔량·개조 상태에 따라 실제 판매가는 다를 수 있습니다. 화면은 이 PC 안에서만 읽습니다."),24,448,688,48,1);
+  pageLabel(h,i18n::text(L"게임 화면 모드"),24,212,688,28,2);
+  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,24,244,320,44,198);
+  pageLabel(h,i18n::text(L"전체화면에서는 시세가 게임 위에 보이지 않아, 게임이 꺼져 있을 때 전체창모드로 바꿔 둡니다."),360,244,352,60,1);
+  pageLabel(h,i18n::text(L"알아 두기"),24,322,688,28,2);
+  pageLabel(h,i18n::text(L"조사 창 오른쪽에 플리마켓 시세, 왼쪽에 필요한 퀘스트, 가운데에 은신처 재료가 나옵니다.\n내구도·잔량·개조 상태에 따라 실제 판매가는 다를 수 있습니다. 화면은 이 PC 안에서만 읽습니다."),24,354,688,48,1);
   pageButton(h,i18n::text(L"글자 인식 언어 설치"),24,556,260,196);ShowWindow(GetDlgItem(h,196),priceWatch.ocrMissing.empty()?SW_HIDE:SW_SHOW);
   pageButton(h,i18n::text(L"닫기"),592,556,120,193);
   priceWatch.render();return 0;

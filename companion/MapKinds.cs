@@ -31,12 +31,15 @@ namespace ModePulse {
   // One font for the bar: the paint runs 20 times a second while marks pulse, new fonts each time were GDI churn.
   static Font kindFont;static float kindFontDpi;
   Font KindFont{get{if(kindFont==null||kindFontDpi!=DeviceDpi){if(kindFont!=null)kindFont.Dispose();kindFont=BlueAshUi.UiFont.New(I18n.FontName,9f,FontStyle.Bold);kindFontDpi=DeviceDpi;}return kindFont;}}
+  // The open quest / story card covers the canvas from its left edge: the bar is laid out left of it (it was cut under the card).
+  public Func<Rectangle> CardArea;
   void DrawKinds(Graphics g){kindRects.Clear();if(kindTop<0)return;float k=KindK,h=30*k,pad=10*k,icon=18*k,gap=6*k;var f=KindFont;
+   float room=Width;var card=CardArea!=null?CardArea():Rectangle.Empty;if(!card.IsEmpty&&card.Left>200*k&&card.Left<Width)room=card.Left;
    // A narrow window (detached map on a portrait screen): icons and counts only, so every pill stays on screen.
    bool compact=false;Func<KindChip,string> text=c=>compact?(c.On&&c.Count>0?c.Count.ToString():""):ChipText(c);
    Func<List<float>> measure=()=>Kinds.Select(c=>{var t=text(c);return icon+(t.Length>0?6*k+g.MeasureString(t,f).Width:0)+2*pad;}).ToList();
-   var widths=measure();float total=widths.Sum()+gap*(Kinds.Count-1)+10*k;if(total>Width-16*k){compact=true;widths=measure();total=widths.Sum()+gap*(Kinds.Count-1)+10*k;}
-   float y=Height-h-30*k;var bar=new RectangleF(Math.Max(8*k,(Width-total)/2),y-5*k,total,h+10*k);
+   var widths=measure();float total=widths.Sum()+gap*(Kinds.Count-1)+10*k;if(total>room-16*k){compact=true;widths=measure();total=widths.Sum()+gap*(Kinds.Count-1)+10*k;}
+   float y=Height-h-30*k;var bar=new RectangleF(Math.Max(8*k,(room-total)/2),y-5*k,total,h+10*k);
    Theme.Round(g,bar,bar.Height/2,Color.FromArgb(225,10,16,32),Color.FromArgb(120,90,120,170),1f);float x=bar.X+5*k;
    for(int i=0;i<Kinds.Count;i++){var c=Kinds[i];var r=new RectangleF(x,y,widths[i],h);kindRects.Add(new KeyValuePair<RectangleF,KindChip>(r,c));bool hot=c.Key==kindHot;
     if(c.On||hot)Theme.Round(g,r,h/2,hot?Color.FromArgb(c.On?70:40,120,150,210):Color.FromArgb(40,120,150,210),Color.Empty,0f);

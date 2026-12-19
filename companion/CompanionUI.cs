@@ -1492,7 +1492,7 @@ namespace ModePulse {
    // Bosses: a white skull, cultists: a black hooded figure (red stays for "you are here" only).
    if(kind=="boss"){DrawSkull(g,x,y,r*1.6f);return;}if(kind=="cultist"){DrawHooded(g,x,y,r*1.7f);return;}
    PointF[] shape=null;float e=r*1.6f;if(kind=="grey")kind="exit";
-   if(kind=="pmc"){float s=r*1.5f;shape=new[]{new PointF(x-s,y-s*0.8f),new PointF(x+s,y-s*0.8f),new PointF(x,y+s)};}
+   if(kind=="pmc"){float s=r*1.05f; /* 30% smaller than 1.5 (user, 2026-12-19): the spawn triangles crowded the map */shape=new[]{new PointF(x-s,y-s*0.8f),new PointF(x+s,y-s*0.8f),new PointF(x,y+s)};}
    else if(kind=="boss"||kind=="cultist"){float s=r*1.8f;shape=new[]{new PointF(x,y-s),new PointF(x+s,y),new PointF(x,y+s),new PointF(x-s,y)};}
    using(var b=new SolidBrush(c))using(var halo=new Pen(Color.FromArgb(215,0,0,0),4.2f){LineJoin=LineJoin.Round})using(var rim=new Pen(Color.FromArgb(240,255,255,255),1.3f)){
     if(shape==null){g.DrawEllipse(halo,x-e,y-e,2*e,2*e);g.FillEllipse(b,x-e,y-e,2*e,2*e);g.DrawEllipse(rim,x-e,y-e,2*e,2*e);}
@@ -1655,6 +1655,14 @@ namespace ModePulse {
  // an x to remove. Hovering a row highlights that key's locks on the map. Stored per mode in my-keys.json; nothing is
  // read from the game. Icons are tarkov.dev's 64 px item icons, cached under %LOCALAPPDATA%\BlueAsh\icons.
  public class KeyLocationEventArgs:EventArgs{public readonly string Id,MapId;public KeyLocationEventArgs(string id,string map){Id=id;MapId=map;}}
+ // A text box that shows its hint while empty. EM_SETCUEBANNER needs the v6 common controls, which the helper does not
+ // load, so the hint was never drawn and the search boxes looked like blank fields.
+ public sealed class CueBox:TextBox{
+  public string Cue="";
+  protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);Invalidate();}
+  protected override void WndProc(ref Message m){base.WndProc(ref m);
+   if(m.Msg==0x0F&&TextLength==0&&Cue.Length>0)using(var g=CreateGraphics())TextRenderer.DrawText(g,Cue,Font,new Rectangle(1,0,ClientSize.Width-2,ClientSize.Height),Theme.Muted,BackColor,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);}
+ }
  public class KeyPanel:Panel {
   public event EventHandler Changed,HoverChanged;
   public event EventHandler<KeyLocationEventArgs> LocateRequested;
@@ -1680,7 +1688,7 @@ namespace ModePulse {
   class Entry{public string Id,Name,Description="",Wiki="";public bool Card;public Dictionary<string,int> Maps=new Dictionary<string,int>();}
   readonly List<Entry> all=new List<Entry>();readonly Dictionary<string,string> mapNames=new Dictionary<string,string>();readonly List<string> mine=new List<string>();
   string myKeysPath="",mode="",mapId="";
-  readonly Label title=new Label(),empty=new Label();readonly TextBox search=new TextBox();readonly ListBox found=new ListBox(),list=new ListBox();
+  readonly Label title=new Label(),empty=new Label();readonly CueBox search=new CueBox();readonly ListBox found=new ListBox(),list=new ListBox();
   readonly Dictionary<string,Image> icons=new Dictionary<string,Image>();readonly HashSet<string> fetching=new HashSet<string>();
   static readonly Color Ink=Theme.Ink,Muted=Theme.Muted,Accent=Theme.AccentText,Back=Theme.Panel,Well=Theme.Field,Line=Theme.Border;
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,string l);
@@ -1693,7 +1701,7 @@ namespace ModePulse {
   string emptyRaw="";
   // Break at spaces ourselves: the label (GDI) cuts Korean words in the middle.
   static string Wrap(string text,Font f,int width){if(width<20)return text;var sb=new System.Text.StringBuilder();foreach(var para in text.Split('\n')){var line="";foreach(var w in para.Split(' ')){var t=line.Length==0?w:line+" "+w;if(line.Length>0&&TextRenderer.MeasureText(t,f).Width>width-4){sb.Append(line).Append('\n');line=w;}else line=t;}sb.Append(line).Append('\n');}return sb.ToString().TrimEnd('\n');}
-  readonly Panel keyAll=new Panel();bool keyAllHot;int allCount;string AllText{get{return I18n.Text("모든 맵")+(allCount>0?" "+allCount:"");}}readonly TextBox qSearch=new TextBox();readonly ListBox qFound=new ListBox();readonly Panel qSync=new Panel();bool syncHot;
+  readonly Panel keyAll=new Panel();bool keyAllHot;int allCount;string AllText{get{return I18n.Text("모든 맵")+(allCount>0?" "+allCount:"");}}readonly CueBox qSearch=new CueBox();readonly ListBox qFound=new ListBox();readonly Panel qSync=new Panel();bool syncHot;
   readonly Panel tabs=new Panel();readonly Label qTitle=new Label(),qEmpty=new Label();readonly ListBox qList=new ListBox();readonly ToolTip qTip=new ToolTip();
   List<QuestRow> qRows=new List<QuestRow>();bool keysOn=true,questsOn;static bool keyTab;int keyCount;string qTipText="";
   bool KeyView{get{return keysOn&&(!questsOn||keyTab);}}
@@ -1763,7 +1771,7 @@ namespace ModePulse {
    Controls.AddRange(new Control[]{tabs,qTitle,qList,qEmpty});qTitle.Visible=qList.Visible=qEmpty.Visible=tabs.Visible=false;
    qSync.Paint+=DrawSync;qSync.Cursor=Cursors.Hand;qSync.MouseEnter+=delegate{syncHot=true;qSync.Invalidate();};qSync.MouseLeave+=delegate{syncHot=false;qSync.Invalidate();};qTip.SetToolTip(qSync,I18n.Text("퀘스트 기록 다시 읽기"));
    qSync.Click+=delegate{if(QuestRescan!=null)QuestRescan(this,EventArgs.Empty);};typeof(Panel).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(qSync,true,null);
-   qSearch.BackColor=Well;qSearch.ForeColor=Ink;qSearch.BorderStyle=BorderStyle.FixedSingle;qSearch.HandleCreated+=delegate{SendMessage(qSearch.Handle,0x1501,new IntPtr(1),I18n.Text("기록에 없는 퀘스트 직접 추가"));};
+   qSearch.BackColor=Well;qSearch.ForeColor=Ink;qSearch.BorderStyle=BorderStyle.FixedSingle;qSearch.Cue=I18n.Text("기록에 없는 퀘스트 직접 추가");
    qFound.DrawMode=DrawMode.OwnerDrawFixed;qFound.BackColor=Well;qFound.ForeColor=Ink;qFound.BorderStyle=BorderStyle.FixedSingle;qFound.IntegralHeight=false;qFound.DrawItem+=DrawFoundQuest;qFound.Visible=false;
    qSearch.TextChanged+=delegate{FindQuest();};
    qSearch.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Down&&qFound.Visible&&qFound.Items.Count>0){qFound.Focus();qFound.SelectedIndex=0;e.Handled=true;}
@@ -1776,7 +1784,7 @@ namespace ModePulse {
    keyAll.Paint+=DrawKeyAll;keyAll.Cursor=Cursors.Hand;keyAll.MouseEnter+=delegate{keyAllHot=true;keyAll.Invalidate();};keyAll.MouseLeave+=delegate{keyAllHot=false;keyAll.Invalidate();};qTip.SetToolTip(keyAll,I18n.Text("다른 맵에서 쓰는 등록 열쇠도 보기"));
    keyAll.Click+=delegate{Story.AllKeysList=!Story.AllKeysList;Story.Save();Fill();};typeof(Panel).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(keyAll,true,null);Controls.Add(keyAll);
    search.BackColor=Well;search.ForeColor=Ink;search.BorderStyle=BorderStyle.FixedSingle;
-   search.HandleCreated+=delegate{SendMessage(search.Handle,0x1501,new IntPtr(1),I18n.Text("열쇠·카드키 이름으로 추가"));}; // cue banner
+   search.Cue=I18n.Text("열쇠·카드키 이름으로 추가"); // cue banner
    foreach(var b in new[]{found,list}){b.DrawMode=DrawMode.OwnerDrawFixed;b.BackColor=Well;b.ForeColor=Ink;b.BorderStyle=BorderStyle.None;b.IntegralHeight=false;b.DrawItem+=DrawRow;}
    found.Visible=false;found.BorderStyle=BorderStyle.FixedSingle;
    empty.ForeColor=Muted;empty.AutoSize=false;empty.Text=I18n.Text("아직 넣은 열쇠가 없습니다. 위 칸에 이름을 입력해 추가하세요.");
@@ -2604,7 +2612,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   public string MapName(string id){try{var root=FandomMarkers.Parsed(Quests.CachePath(Store,Mode));var n=root!=null&&root.Contains("mapNames")?root["mapNames"] as IDictionary:null;if(n!=null&&n.Contains(id))return Convert.ToString(n[id]);}catch{}
    string en;return Story.MapEnglish.TryGetValue(id,out en)?en:id;}
   public Dictionary<string,object> StoryCardData(List<string> ids,string pick){return Story.Card(ids,pick,Mode,MapId,MapName);}
-  bool StoryBrowser(){if(storyFailed||Store.Length==0)return false;if(story!=null)return true;try{if(!HtmlQuestCard.Runtime())return false;story=new HtmlStoryCard(this,Store);Canvas.Controls.Add(story.View);return true;}catch{storyFailed=true;story=null;return false;}}
+  bool StoryBrowser(){if(storyFailed||Store.Length==0)return false;if(story!=null)return true;try{if(!HtmlQuestCard.Runtime())return false;story=new HtmlStoryCard(this,Store);Canvas.Controls.Add(story.View);story.View.VisibleChanged+=delegate{Canvas.Invalidate();};return true;}catch{storyFailed=true;story=null;return false;}}
   public void StoryCardFailed(){storyFailed=true;if(story!=null)story.View.Visible=false;}
   Rectangle CardRect(){float k=DeviceDpi/96f;int w=Math.Min((int)(420*k),Math.Max(200,Canvas.Width-(int)(40*k)));return new Rectangle(Canvas.Width-w-(int)(12*k),(int)(12*k),w,Math.Max(100,Canvas.Height-(int)(24*k)));}
   public void ShowStory(List<string> ids,string pick){if(ids.Count==0)return;CloseCard();Canvas.StoryFocus=pick;Canvas.Invalidate();
@@ -2658,7 +2666,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    Card.InstallBrowser=BrowserMissing?(Action<Button>)WebViewSetup.Run:null;Card.Bounds=bounds;Card.Show(quests,traders,MapId,Store);}
   // The browser card (pictures) when WebView2 works; otherwise QuestCard. A failure is final for this run.
   HtmlQuestCard html;bool htmlFailed;List<KeyValuePair<string,IDictionary>> lastQuests;List<string> lastTraders;Rectangle lastBounds;
-  bool Browser(){if(htmlFailed)return false;if(html!=null)return true;try{if(!HtmlQuestCard.Runtime())return false;html=Create();Canvas.Controls.Add(html.View);return true;}catch{htmlFailed=true;html=null;return false;}}
+  bool Browser(){if(htmlFailed)return false;if(html!=null)return true;try{if(!HtmlQuestCard.Runtime())return false;html=Create();Canvas.Controls.Add(html.View);html.View.VisibleChanged+=delegate{Canvas.Invalidate();};return true;}catch{htmlFailed=true;html=null;return false;}}
   public void Warm(){if(Store.Length==0||!Browser())return;var h=Handle;html.Warm();if(KeyTipBrowser())keyTip.Warm();if(StoryBrowser())story.Warm();}
   HtmlKeyTip keyTip;bool keyTipFailed,keyPinOpen;
   // A key or locked door clicked on the map: the same card as hovering that key in the list (which key, where it is used, wiki photos).
@@ -2672,7 +2680,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   bool CardOpen{get{return Card.Visible||(html!=null&&html.Visible)||(story!=null&&story.Visible);}}
   // Where the open quest card is on the canvas (empty when none), so the key tip goes beside it.
   public Rectangle CardBounds{get{if(html!=null&&html.Visible)return html.View.Bounds;if(story!=null&&story.Visible)return story.View.Bounds;if(Card.Visible)return Card.Bounds;return Rectangle.Empty;}}
-  void CloseCard(){Card.Hide();if(html!=null)html.Hide();if(story!=null)story.Hide();}
+  void CloseCard(){Card.Hide();if(html!=null)html.Hide();if(story!=null)story.Hide();Canvas.Invalidate();}
   public string MyKeys="";
   public IntPtr ReturnTo=IntPtr.Zero;readonly FlowLayoutPanel toolRow=new FlowLayoutPanel{Dock=DockStyle.Right,AutoSize=true,WrapContents=false,BackColor=HeaderBg,Padding=new Padding(0,5,4,0)};Label title=new Label();Panel header=new Panel(),editBar=new Panel();Button editButton;bool binding;
   readonly Dictionary<string,string> knownConditions=new Dictionary<string,string>();
@@ -2741,7 +2749,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    KeyList.QuestRescan+=delegate{Quests.RequestRescan();StoryUpdated();};
    KeyList.QuestToggle+=(s,e)=>{if(Story.AddedQuests.Remove(e.Id)){if(shownPin!=null&&(","+shownPin.Ref+",").IndexOf(","+e.Id+",",StringComparison.Ordinal)>=0){CloseCard();shownPin=null;}Story.Save();StoryUpdated();return;}
     if(!Story.HiddenQuests.Remove(e.Id)){Story.HiddenQuests.Add(e.Id);if(shownPin!=null&&(","+shownPin.Ref+",").IndexOf(","+e.Id+",",StringComparison.Ordinal)>=0){CloseCard();shownPin=null;}}Story.Save();StoryUpdated();};
-   Card.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;Canvas.Controls.Add(Card);
+   Card.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;Canvas.Controls.Add(Card);Canvas.CardArea=()=>CardBounds;Card.VisibleChanged+=delegate{Canvas.Invalidate();};
    filterMenu.Closing+=(s,e)=>{if(e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;};
    Canvas.PinClicked+=(s,e)=>{if(e.Pin.Story=="unknown"){var ids=new List<string>(e.Pin.Ref.Split(','));ShowStory(ids,ids[0]);}else if(e.Pin.Kind=="lock"||e.Pin.Kind=="key"||e.Pin.Kind=="keycard")ShowKeyPin(e.Pin);else ShowQuest(e.Pin);};
    Canvas.MouseDown+=(s,e)=>{if(!keyPinOpen)return;keyPinOpen=false;if(keyTip!=null)keyTip.Hide();Canvas.SetKeyTip("","","",0);}; /* the card a clicked key opened closes on the next click (a key click opens it again) */Card.NeededKeys=q=>Quests.NeededKeys(q,QuestLogs,Store,MyKeys);

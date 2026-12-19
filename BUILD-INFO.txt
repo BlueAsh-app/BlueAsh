@@ -1,2 +1,2 @@
-﻿BlueAsh 2.38.0 — 퀘스트 패널·지도 마크 종류 켜고 끄기·시세 인식 개선·화면 조정 끄기 (2026-12-19)
+﻿BlueAsh 2.38.1 — 2.38.0 다듬기: 시세 단축키 제거(숫자패드 +), 지도 검색칸 안내, 카드 열 때 마크 버튼 위치, PMC 스폰 크기 (2026-12-19)
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).
