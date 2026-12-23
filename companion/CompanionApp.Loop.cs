@@ -14,6 +14,7 @@ using BlueAshUi;
 namespace ModePulse {
  public sealed partial class CompanionApp {
   ExitBinding binding;string bindingStamp="";DateTime nextBindingCheck=DateTime.MinValue;Dictionary<int,TriggerState> triggerStates=new Dictionary<int,TriggerState>();
+  bool mapByHand; /* opened from the tray menu: stays even with the in-game map switched off */
   bool mapsOn=true;DateTime mapsCheck=DateTime.MinValue,nextParentCheck=DateTime.MinValue,nextKeysCheck=DateTime.MinValue,nextStateCheck=DateTime.MinValue,fleaNext=DateTime.MinValue,fleaSentAt=DateTime.MinValue;DateTime? fleaSince,warmAt;
   string keysStamp,lastRaid="",lastSerial="";long stateStamp;sealed class Notice{public string Id;public DateTime Due;public uint Idle;}Notice pendingNotice;
   HashSet<string> announced=new HashSet<string>();List<string> announcedOrder=new List<string>();string sentFile;
@@ -75,9 +76,9 @@ namespace ModePulse {
    if(File.Exists(pagePath)){try{var req=File.ReadAllText(pagePath).Trim();File.Delete(pagePath);OpenPage(req);}catch(Exception ex){Console.Error.WriteLine(ex);}}
    // Sleep until the map key / exit-check key changes, the next exit capture is due, or 250 ms pass.
    // The map switch lives in BlueAsh (게임별 기능 > 타르코프, registry MapEnabled), read every 2 s.
-   if(DateTime.UtcNow>=mapsCheck){mapsCheck=DateTime.UtcNow.AddSeconds(2);mapsOn=Reg("MapEnabled")!="0";if(!mapsOn&&map.Visible)map.HideMap();}
+   if(DateTime.UtcNow>=mapsCheck){mapsCheck=DateTime.UtcNow.AddSeconds(2);mapsOn=Reg("MapEnabled")!="0";if(!map.Visible)mapByHand=false;if(!mapsOn&&map.Visible&&!mapByHand)map.HideMap();}
    var codes=new List<int>();if(mapsOn){codes.Add(config.mapKey);if(binding!=null)foreach(var v in binding.Variants)codes.AddRange(v.Codes);}
-   double waitMs=250;if(captures>0&&exitRead==null)waitMs=Math.Max(15,Math.Min(250,(pendingAt-DateTime.UtcNow).TotalMilliseconds));if(exitRead!=null||autoExits!=null||mapRead!=null||raidPhase=="loading")waitMs=Math.Min(waitMs,50); /* loading: catch GameStarted in raid-state.txt within 0.1 s */if(claimState!=null||sendTask!=null)waitMs=Math.Min(waitMs,100);
+   double waitMs=250;if(captures>0&&exitRead==null)waitMs=Math.Max(15,Math.Min(250,(pendingAt-DateTime.UtcNow).TotalMilliseconds));if(exitRead!=null||autoExits!=null||mapRead!=null||raidPhase=="loading")waitMs=Math.Min(waitMs,50); /* loading: catch GameStarted in raid-state.txt within 0.1 s */if(PrepBusy)waitMs=Math.Min(waitMs,20);if(claimState!=null||sendTask!=null)waitMs=Math.Min(waitMs,100);
    Input.WaitKeys(codes.ToArray(),(int)waitMs);
    var now=DateTime.UtcNow;var game=Desktop.Game();
    if(now>=dualNext){dualNext=now.AddSeconds(5);try{DualCheck(game);}catch{}}
@@ -104,7 +105,7 @@ namespace ModePulse {
     int key=config.mapKey;Input.Watch(new[]{key});bool edge=Input.TakePress(key);if(edge)mapKeyAt=now;
     bool conflict=binding!=null&&binding.Variants.Any(v=>v.Codes.Contains(key));
     // Detached map: the press only takes the game's screenshot (the position updates by itself); it never closes the window.
-    if(edge&&!conflict){if(map.Visible){if(!map.Detached&&!map.Typing)map.HideMap();}else if(game!=IntPtr.Zero)RequestMapOpen(game);}
+    if(edge&&!conflict){if(map.Visible){if(!map.Detached&&!map.Typing&&(game!=IntPtr.Zero||!mapByHand||Form.ActiveForm==map))map.HideMap(); /* opened outside the game: an M typed in another program does not close it */}else if(game!=IntPtr.Zero)RequestMapOpen(game);}
     if(game==IntPtr.Zero)triggerStates.Clear();else if(binding!=null){
      bool triggered=false;
      for(int i=0;i<binding.Variants.Length;i++){
@@ -134,6 +135,7 @@ namespace ModePulse {
      else{var tot=string.Join(" + ",fleaPending.GroupBy(s=>s.Currency).Select(g=>Money(g.Sum(s=>s.Amount),g.Key)));sent=PhoneSend("tarkov.flea.sold.many",new[]{name,first.Count.ToString(CultureInfo.CurrentCulture),Money(first.Amount,first.Currency),(fleaPending.Count-1).ToString(CultureInfo.CurrentCulture),tot});}
      if(sent){fleaPending.Clear();fleaSince=null;fleaSentAt=now;}}}
    try{PollRestock(game,now);}catch{}
+   try{PollPrep(game,now);}catch{}
    PollExitRead();
    PollMapRead(game);
    // A key added or removed from an inspect window (price helper, my-keys.json): redraw the map and its key list.
@@ -160,6 +162,7 @@ namespace ModePulse {
    if(serial!=lastSerial||(raid.Length>0&&raid!=lastRaid)||phase=="ended"){ResetRaid();pendingNotice=null;lastSerial=serial;lastRaid=raid;}
    var mapName=FandomMarkers.CanonicalMapId(state[1]);raidMap=mapName;
    raidRoleKnown=state[2]=="PMC"||state[2]=="SCAV";
+   if(phase=="started")try{Packed.Raid(raid.Length>0?raid:serial,(raidRoleKnown?state[2]:prepSide)=="SCAV");}catch{} /* the packed ticks of the map-select card open again */
    var found=CatalogRow(r=>S(r,"id")==mapName);if(found!=null)map.Maps.SelectedItem=S(found,"displayName");
    // The phone's raid card: phase and map when either changes; the start from the main app's tick when the raid began (line 8).
    var boardPhase=phase=="loading"||phase=="started"?phase:"none";var boardMap=found!=null?S(found,"displayName"):"";

@@ -18,7 +18,7 @@ inline LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         HDC dc=CreateCompatibleDC(screen);HBITMAP bmp=CreateCompatibleBitmap(screen,r.right,r.bottom);HGDIOBJ oldBmp=SelectObject(dc,bmp);FillRect(dc,&r,panelBrush);
         textAt(dc,i18n::text(L"BlueAsh를 삭제하시는 이유가 있을까요?"),{24,22,W-24,52},title,ink);
         textAt(dc,i18n::text(L"선택하면 익명으로 보내져 BlueAsh를 고치는 데 쓰입니다. 건너뛰어도 됩니다."),{24,58,W-24,102},small,muted,DT_LEFT|DT_WORDBREAK);
-        for(int i=0;i<5;i++){RECT c=choice(i);bool on=pick==i,hot=hover==i;roundBox(dc,c,on?RGB(28,48,98):hot?RGB(22,36,72):well,on?blue:hot?RGB(70,100,170):line,12);
+        for(int i=0;i<5;i++){RECT c=choice(i);bool on=pick==i,hot=hover==i;roundBox(dc,c,on?RGB(33,55,119):hot?RGB(25,41,90):well,on?blue:hot?RGB(70,100,170):line,12);
             RECT dot={c.left+16,c.top+14,c.left+30,c.top+28};roundBox(dc,dot,on?blue:panel,on?blue:RGB(90,110,150),14);if(on){RECT in={dot.left+4,dot.top+4,dot.right-4,dot.bottom-4};roundBox(dc,in,RGB(255,255,255),RGB(255,255,255),6);}
             textAt(dc,label(i),{c.left+42,c.top,c.right-14,c.bottom},body,on?RGB(255,255,255):ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         RECT s=sendRect();bool ready=pick>=0;roundBox(dc,s,ready?(hover==10?RGB(67,119,255):blue):well,ready?blue:line,12);textAt(dc,i18n::text(L"보내고 삭제"),s,body,ready?RGB(255,255,255):muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);

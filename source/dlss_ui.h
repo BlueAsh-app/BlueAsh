@@ -23,6 +23,8 @@
 #include "perf_trace.h"
 #include "perf_boost.h"
 #include "pc_check.h"
+#include "art_style.h"
+#include "pc_view.h"
 #include "win_tune.h"
 #include <chrono>
 namespace dlssui {
@@ -223,7 +225,7 @@ struct Scaled{Gdiplus::Bitmap* src=nullptr;int w=0,h=0;Gdiplus::RectF r;HBITMAP 
 void dropScaled(){for(auto& c:scaled){if(c.bmp){DeleteObject(c.bmp);}c=Scaled{};}}
 void blitScaled(HDC to,HDC ref,int i,Gdiplus::Bitmap* src,RECT pa,Gdiplus::RectF r,int x0,int x1){Scaled& c=scaled[i];int w=pa.right-pa.left,h=pa.bottom-pa.top;
     if(!(c.bmp&&c.src==src&&c.w==w&&c.h==h&&c.r.Equals(r))){if(c.bmp){DeleteObject(c.bmp);}c=Scaled{src,w,h,r,CreateCompatibleBitmap(ref,w,h)};
-        HDC t=CreateCompatibleDC(ref);auto o=SelectObject(t,c.bmp);RECT all={0,0,w,h};HBRUSH dark=CreateSolidBrush(RGB(5,9,20));FillRect(t,&all,dark);DeleteObject(dark);
+        HDC t=CreateCompatibleDC(ref);auto o=SelectObject(t,c.bmp);RECT all={0,0,w,h};HBRUSH dark=CreateSolidBrush(RGB(7,11,22));FillRect(t,&all,dark);DeleteObject(dark);
         {Gdiplus::Graphics g(t);g.SetInterpolationMode(cmp.zoom>=2?Gdiplus::InterpolationModeNearestNeighbor:Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);g.DrawImage(src,r);}
         SelectObject(t,o);DeleteDC(t);}
     HDC t=CreateCompatibleDC(ref);auto o=SelectObject(t,c.bmp);BitBlt(to,pa.left+x0,pa.top,x1-x0,h,t,x0,0,SRCCOPY);SelectObject(t,o);DeleteDC(t);}
@@ -239,9 +241,9 @@ LRESULT CALLBACK viewerProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{PAINTSTRUCT ps2;HDC dc=BeginPaint(h,&ps2);HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,rc.right,rc.bottom);auto o=SelectObject(mem,bmp);
-        HBRUSH dark=CreateSolidBrush(RGB(5,9,20));FillRect(mem,&rc,dark);DeleteObject(dark);
+        HBRUSH dark=CreateSolidBrush(RGB(7,11,22));FillRect(mem,&rc,dark);DeleteObject(dark);
         auto pill=[&](const std::wstring& t,bool right){if(mode==3&&!right){RECT n={16,14,rc.right-60,40};RECT sh=n;OffsetRect(&sh,1,1);
-                textAt(mem,t,sh,smallFont,RGB(0,0,0),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(mem,t,n,smallFont,RGB(226,232,244),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);return;}SIZE s={};auto of=SelectObject(mem,smallBold);GetTextExtentPoint32W(mem,t.c_str(),(int)t.size(),&s);SelectObject(mem,of);int maxW=right||mode!=3?rc.right/2-40:rc.right-47-12-9; /* the game name runs up to the enlarge button */if(s.cx+22>maxW){s.cx=maxW-22;}RECT p={right?pa.right-s.cx-82:(mode==3?9:pa.left+12),12,0,48};p.right=p.left+s.cx+22;if(mode==3){p.bottom=49;p.top=11;}else{p.bottom=40;}roundBox(mem,p,RGB(10,16,32),line,p.bottom-p.top);textAt(mem,t,{p.left+11,p.top,p.right-11,p.bottom},smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);};
+                textAt(mem,t,sh,smallFont,RGB(0,0,0),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(mem,t,n,smallFont,RGB(226,232,244),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);return;}SIZE s={};auto of=SelectObject(mem,smallBold);GetTextExtentPoint32W(mem,t.c_str(),(int)t.size(),&s);SelectObject(mem,of);int maxW=right||mode!=3?rc.right/2-40:rc.right-47-12-9; /* the game name runs up to the enlarge button */if(s.cx+22>maxW){s.cx=maxW-22;}RECT p={right?pa.right-s.cx-82:(mode==3?9:pa.left+12),12,0,48};p.right=p.left+s.cx+22;if(mode==3){p.bottom=49;p.top=11;}else{p.bottom=40;}roundBox(mem,p,RGB(11,19,40),line,p.bottom-p.top);textAt(mem,t,{p.left+11,p.top,p.right-11,p.bottom},smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);};
         if(any){bool fast=both&&cmp.drag==1&&v.a!=liveBmp&&v.b!=liveBmp;auto r0=place(ps,v.a);
             if(fast){int sx=(int)std::lround(ps.right*cmp.split);blitScaled(mem,dc,0,v.a,pa,r0,0,sx);blitScaled(mem,dc,1,v.b,pa,r0,sx,ps.right);}
             {Gdiplus::Graphics g(mem);g.SetInterpolationMode(cmp.zoom>=2?Gdiplus::InterpolationModeNearestNeighbor:Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
@@ -272,14 +274,14 @@ LRESULT CALLBACK viewerProc(HWND h,UINT m,WPARAM w,LPARAM l){
                 for(int c=0;c<4;c++){float x=c%2?r2:l,y=c/2?bt:t,dx=c%2?-1.f:1.f,dy=c/2?-1.f:1.f;if(bigView){Gdiplus::PointF q[3]={{x+dx*k,y},{x+dx*k,y+dy*k},{x,y+dy*k}};g.DrawLines(&pen,q,3);}
                     else{Gdiplus::PointF q[3]={{x,y+dy*k},{x,y},{x+dx*k,y}};g.DrawLines(&pen,q,3);}}}
             // Bottom strip: what the picture is. Baseline vs live are different moments, so that is always said.
-            std::wstring why;auto st=livecap.state(&why);auto* game=current();std::wstring note;COLORREF fill=RGB(10,16,32),edge=line,text=ink;
+            std::wstring why;auto st=livecap.state(&why);auto* game=current();std::wstring note;COLORREF fill=RGB(11,19,40),edge=line,text=ink;
             if(mode==1){note=i18n::text(L"왼쪽은 저장한 화면, 오른쪽은 지금 화면입니다. 같은 장면에서 비교하세요.");if(liveSame<.5)note=i18n::text(L"지금 장면이 저장한 화면과 많이 다릅니다. 같은 장면으로 돌아가 비교하세요.");fill=RGB(60,40,12);edge=RGB(140,100,30);text=RGB(255,214,140);}
             else if(mode==2)note=i18n::text(L"같은 순간의 DLSS 5 적용 전(왼쪽)과 후(오른쪽)입니다.");
             else if(mode==3){} // the label on the picture already says 미리보기(예상)
             else if(st==dlsslive::Minimized||st==dlsslive::Failed||st==dlsslive::Ended){note=why;fill=RGB(60,40,12);edge=RGB(140,100,30);text=RGB(255,214,140);}
             else if(game)note=applyText(*game);
             if(!note.empty()){RECT n={12,rc.bottom-40,rc.right-12,rc.bottom-12};roundBox(mem,n,fill,edge,12);textAt(mem,note,{n.left+12,n.top,n.right-12,n.bottom},smallFont,text,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}}
-        else if(v.loading){RECT k=rc;InflateRect(&k,-24,-24);painting::skeleton(mem,k,16,k.left,k.right,RGB(17,29,58),RGB(96,128,200));}
+        else if(v.loading){RECT k=rc;InflateRect(&k,-24,-24);painting::skeleton(mem,k,16,k.left,k.right,RGB(20,33,72),RGB(96,128,200));}
         else{RECT t=rc;InflateRect(&t,-40,-30);textAt(mem,v.title,{t.left,t.top,t.right,rc.bottom/2-6},sectionFont,ink,DT_CENTER|DT_BOTTOM|DT_SINGLELINE|DT_END_ELLIPSIS);
             textAt(mem,v.why,{t.left,rc.bottom/2+6,t.right,t.bottom},smallFont,muted,DT_CENTER|DT_TOP|DT_WORDBREAK);}
         viewerEdge(mem,rc,line,16);
@@ -464,7 +466,7 @@ void layoutNow(){auto* g=current();bool o=g&&opti(*g);
     {int n=(int)listed().size();bool first=view==0,loading=scanning&&!n,grid=first&&(gridMode||(!n&&!loading)),car=first&&!grid&&(n>0||loading);
         for(int id:{320,321,322}){ShowWindow(GetDlgItem(page,id),grid?SW_SHOW:SW_HIDE);}
         for(int i=0;i<3;i++){ShowWindow(GetDlgItem(page,350+i),SW_HIDE);}
-        for(int id:{353,358}){putRaw(GetDlgItem(page,id),(id==353?560:692)+EX,28,124,40);ShowWindow(GetDlgItem(page,id),first&&(n>0||loading)?SW_SHOW:SW_HIDE);SetWindowLongPtrW(GetDlgItem(page,id),GWLP_USERDATA,(id==358)==gridMode?1:0);}
+        for(int id:{353,358}){putRaw(GetDlgItem(page,id),(id==353?560:692)+EX,28,124,40);ShowWindow(GetDlgItem(page,id),first&&(n>0||loading)?SW_SHOW:SW_HIDE);SetWindowLongPtrW(GetDlgItem(page,id),GWLP_USERDATA,(id==358)==gridMode?4:0);}
         for(int id:{371,372})ShowWindow(GetDlgItem(page,id),grid&&n>0&&!showHidden?SW_SHOW:SW_HIDE);
         {HWND e=GetDlgItem(page,370);ShowWindow(e,grid&&n>0&&!showHidden&&(GetWindowTextLengthW(e)>0||GetFocus()==e)?SW_SHOW:SW_HIDE);}
         if(stage){ShowWindow(stage,car?SW_SHOW:SW_HIDE);SetWindowPos(stage,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);if(car)InvalidateRect(stage,nullptr,FALSE);}
@@ -473,7 +475,7 @@ void layoutNow(){auto* g=current();bool o=g&&opti(*g);
             putRaw(GetDlgItem(page,356),40,(st.top+st.bottom)/2-22,44,44);putRaw(GetDlgItem(page,357),pr.right-84,(st.top+st.bottom)/2-22,44,44);}
         // 프레임 설정 (view 4): the limit choices in the right panel, two to a row.
         auto* c=current();bool o=c&&opti(*c);int lim=c?loadLimit(*c):0;RECT R=hubRight();int cw=(R.right-R.left-48-12)/2;
-        for(int i=0;i<6;i++){HWND b=GetDlgItem(page,360+i);int v=chipValue(i);bool show=view==4&&(i<5||(v>0&&v!=60&&v!=90&&v!=120&&v!=144));putRaw(b,R.left+24+(i%2)*(cw+12),R.top+76+(i/2)*56,cw,44);ShowWindow(b,show?SW_SHOW:SW_HIDE);EnableWindow(b,o&&!working);SetWindowLongPtrW(b,GWLP_USERDATA,o&&lim==v?1:0);
+        for(int i=0;i<6;i++){HWND b=GetDlgItem(page,360+i);int v=chipValue(i);bool show=view==4&&(i<5||(v>0&&v!=60&&v!=90&&v!=120&&v!=144));putRaw(b,R.left+24+(i%2)*(cw+12),R.top+76+(i/2)*56,cw,44);ShowWindow(b,show?SW_SHOW:SW_HIDE);EnableWindow(b,o&&!working);SetWindowLongPtrW(b,GWLP_USERDATA,o&&lim==v?4:0);
             if(i==5&&v>0){wchar_t t[64];swprintf(t,64,i18n::text(L"모니터 %d Hz"),v);SetWindowTextW(b,t);}}}
     for(int id:{330,331,332,333,334,335,336,337}){ShowWindow(GetDlgItem(page,id),view==2?SW_SHOW:SW_HIDE);}
     // Viewer toolbar (live / baseline vs live / same frame, baseline capture, pause): under the viewer in both views.
@@ -481,7 +483,7 @@ void layoutNow(){auto* g=current();bool o=g&&opti(*g);
     // Modes on the left (라이브, 기준 vs 라이브, 같은 프레임, 근사 미리보기), 기준 캡처 and 일시정지 on the right (in a row in the editor).
     if(view==0||view>=3){for(int i=0;i<6;i++)ShowWindow(GetDlgItem(page,340+i),SW_HIDE);}
     else if(view==1){const int ids[6]={345,340,341,342,343,344};RECT V=W(viewerRect);int bw=((V.right-V.left)-20)/3; // the modes share the viewer's width, two rows under it
-        for(int i=0;i<6;i++){HWND c=GetDlgItem(page,ids[i]);putRaw(c,V.left+(i%3)*(bw+10),V.bottom+10+(i/3)*48,bw,40);ShowWindow(c,SW_SHOW);if(i<4)SetWindowLongPtrW(c,GWLP_USERDATA,mode==modeOf(ids[i])?1:0);}
+        for(int i=0;i<6;i++){HWND c=GetDlgItem(page,ids[i]);putRaw(c,V.left+(i%3)*(bw+10),V.bottom+10+(i/3)*48,bw,40);ShowWindow(c,SW_SHOW);if(i<4)SetWindowLongPtrW(c,GWLP_USERDATA,mode==modeOf(ids[i])?4:0);}
         SetDlgItemTextW(page,344,paused?i18n::text(L"재개"):i18n::text(L"일시정지"));SetPropW(GetDlgItem(page,344),L"BlueAsh.Icon",(HANDLE)(UINT_PTR)(paused?0xE768:0xE769));EnableWindow(GetDlgItem(page,342),o||(g&&renoAvailable(*g))||(cmp.a&&cmp.b));
         // Bottom bar: the route's actions left, 적용하기 right; 게임 실행 sits on the viewer while the game is not running.
         int x=36;for(int id:{316,317,313,315}){HWND c=GetDlgItem(page,id);if((id==316||id==317)&&!o)continue;int w=id==316?180:id==317?128:id==313?128:116;put(c,x,546,w,40);x+=w+8;} /* 프리셋 만들기 ends before the split (489) so it keeps its size */
@@ -489,15 +491,15 @@ void layoutNow(){auto* g=current();bool o=g&&opti(*g);
         HWND run=GetDlgItem(page,312);putRaw(run,(V.left+V.right)/2-70,(V.top+V.bottom)/2+52,140,40,HWND_TOP);ShowWindow(run,gameUp||mode!=0?SW_HIDE:SW_SHOW);}
     else {int y=vr.bottom+6;const int ids[6]={345,340,341,342,343,344},w1[6]={130,100,150,110,130,100},w2[6]={79,79,79,79,79,79};const int* wd=view==2?w2:w1;int gap=6,x=vr.left,right=vr.right-wd[4]-wd[5]-gap;
         for(int i=0;i<6;i++){HWND c=GetDlgItem(page,ids[i]);int at=view==2||i<4?x:(i==4?right:right+wd[4]+gap);put(c,at,y,wd[i],40);x+=wd[i]+gap;
-            ShowWindow(c,view>=1?SW_SHOW:SW_HIDE);if(i<4)SetWindowLongPtrW(c,GWLP_USERDATA,mode==modeOf(ids[i])?1:0);}
+            ShowWindow(c,view>=1?SW_SHOW:SW_HIDE);if(i<4)SetWindowLongPtrW(c,GWLP_USERDATA,mode==modeOf(ids[i])?4:0);}
         SetDlgItemTextW(page,344,paused?i18n::text(L"재개"):i18n::text(L"일시정지"));SetPropW(GetDlgItem(page,344),L"BlueAsh.Icon",(HANDLE)(UINT_PTR)(paused?0xE768:0xE769));EnableWindow(GetDlgItem(page,342),o||(g&&renoAvailable(*g))||(cmp.a&&cmp.b));}
     ShowWindow(viewer,view==1||view==2||firstPanels?SW_SHOW:SW_HIDE);SetDlgItemTextW(page,322,showHidden?i18n::text(L"숨긴 게임 닫기"):i18n::text(L"숨긴 게임 보기"));
     // Model buttons: the chosen one drawn as primary. Whether the runtime has model B is checked when applying.
-    if(view==2){SetWindowLongPtrW(GetDlgItem(page,330),GWLP_USERDATA,edit.preset==1?1:0);SetWindowLongPtrW(GetDlgItem(page,331),GWLP_USERDATA,edit.preset==2?1:0);checkBox(page,332,edit.autoMask);}
+    if(view==2){SetWindowLongPtrW(GetDlgItem(page,330),GWLP_USERDATA,edit.preset==1?4:0);SetWindowLongPtrW(GetDlgItem(page,331),GWLP_USERDATA,edit.preset==2?4:0);checkBox(page,332,edit.autoMask);}
     // Games not verified for DLSS 5 can be watched live, but nothing is applied or edited for them.
     {auto* c=chosen();bool ok=g?verified(*g):(c&&verified(*c));for(int id:{313,314,315,316,317,355})EnableWindow(GetDlgItem(page,id),!working&&ok);}
     // Buttons on a lighter inner box (rowFill) paint their corners in that colour (ModeSwitch.cpp buttonSurface).
-    {std::set<int> row;if(view==0&&gridMode){row={320,321,322};}else if(view==4){row={360,361,362,363,364,365};}else if(view==1){row={301,313,314,315,316,317};}else if(view==6){row={400,404,414};}else if(view==5){row={385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,400,401,402,403,404,405};}
+    {std::set<int> row;if(view==0&&gridMode){row={320,321,322};}else if(view==4){row={360,361,362,363,364,365};}else if(view==1){row={301,313,314,315,316,317};}else if(view==6){row={400,401,404,414};}else if(view==5){row={385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,400,401,402,403,404,405};}
         for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){bool on=row.count(GetDlgCtrlID(c))>0;if(on!=(GetPropW(c,L"BlueAsh.OnRow")!=nullptr)){if(on){SetPropW(c,L"BlueAsh.OnRow",(HANDLE)1);}else{RemovePropW(c,L"BlueAsh.OnRow");}InvalidateRect(c,nullptr,FALSE);}}}
     warpAll();
     if(!IsWindowVisible(page)){for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){InvalidateRect(c,nullptr,FALSE);}InvalidateRect(page,nullptr,TRUE);}}
@@ -505,7 +507,7 @@ void refreshRuntime(){if(GetFileAttributesW(runtimePath().c_str())==INVALID_FILE
 Gdiplus::Bitmap* coverFor(const dlsslib::Game& g);RECT hubCover();
 Gdiplus::Bitmap* flyFace(int w,int h,Gdiplus::Bitmap* cover,bool back){auto* b=new Gdiplus::Bitmap(w,h,PixelFormat32bppPARGB);Gdiplus::Graphics g(b);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.Clear(Gdiplus::Color(0,0,0,0));
     Gdiplus::GraphicsPath path;painting::path(path,{0,0,w,h},24);
-    if(back||!cover||cover->GetWidth()<16){Gdiplus::LinearGradientBrush bg(Gdiplus::Point(0,0),Gdiplus::Point(0,h),Gdiplus::Color(255,30,52,108),Gdiplus::Color(255,10,18,40));g.FillPath(&bg,&path);}
+    if(back||!cover||cover->GetWidth()<16){Gdiplus::LinearGradientBrush bg(Gdiplus::Point(0,0),Gdiplus::Point(0,h),Gdiplus::Color(255,30,52,108),Gdiplus::Color(255,12,21,46));g.FillPath(&bg,&path);}
     else{g.SetClip(&path);double sw=cover->GetWidth(),sh=cover->GetHeight(),k=std::max(w/sw,h/sh);int dw=(int)(sw*k+.5),dh=(int)(sh*k+.5);g.DrawImage(cover,(w-dw)/2,(int)((h-dh)*.25f),dw,dh);g.ResetClip();}
     Gdiplus::Pen edge(Gdiplus::Color(120,110,150,255),1.5f);g.DrawPath(&edge,&path);return b;}
 void endFly(){if(flyStart>0)timeEndPeriod(1);delete flyFront;delete flyBack;delete flyGlow;flyFront=flyBack=flyGlow=nullptr;for(HBITMAP* b:{&flyBase,&flyFrame}){if(*b){DeleteObject(*b);*b=nullptr;}}flyStart=0;}
@@ -515,7 +517,7 @@ void startFly(RECT from,int dir){endFly();auto* g=current();RECT c=hubCover();in
      Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(Gdiplus::Color(34,GetRValue(blue),GetGValue(blue),GetBValue(blue)));Gdiplus::Color edge(0,GetRValue(blue),GetGValue(blue),GetBValue(blue));int n=1;b.SetSurroundColors(&edge,&n);
      Gdiplus::REAL pos[]={0.f,.55f,1.f},fall[]={0.f,.7f,1.f};b.SetBlend(fall,pos,3);o.FillPath(&b,&p);}
     {RECT r;GetClientRect(page,&r);HDC dc=dpi::getDC(page);HDC mem=CreateCompatibleDC(dc);flyBase=dibOf(r.right,r.bottom);flyFrame=dibOf(r.right,r.bottom);auto old=SelectObject(mem,flyBase);
-     POINT o={};MapWindowPoints(page,win,&o,1);if(!copyBackdrop(mem,r,o))FillRect(mem,&r,backgroundBrush);::roundBox(mem,{12,12,r.right-12,r.bottom-12},panel,line,20);SelectObject(mem,old);DeleteDC(mem);ReleaseDC(page,dc);}
+     POINT o={};MapWindowPoints(page,win,&o,1);if(!copyBackdrop(mem,r,o))FillRect(mem,&r,backgroundBrush);SelectObject(mem,old);DeleteDC(mem);ReleaseDC(page,dc);}
     flyFrom=from;flyDir=dir;flyStart=nowMs();timeBeginPeriod(1);SetTimer(page,5,8,nullptr);} /* 1 ms timer resolution while flying: the default 15.6 ms made frames uneven */
 // Where the chosen card is now, in page pixels: the carousel's middle card or the grid card.
 RECT chosenCardRect(int index);
@@ -565,7 +567,7 @@ const int cardW=200,cardH=300;
 Gdiplus::Bitmap* cardFor(const dlsslib::Game& g){std::wstring k=keyOf(g);auto it=cards.find(k);if(it!=cards.end())return it->second;
     auto* out=new Gdiplus::Bitmap(cardW,cardH,PixelFormat32bppPARGB);Gdiplus::Bitmap* c=coverFor(g);
     {Gdiplus::Graphics o(out);o.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);o.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);o.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);o.Clear(Gdiplus::Color(0,0,0,0));
-        Gdiplus::GraphicsPath p;painting::path(p,{0,0,cardW,cardH},24);Gdiplus::LinearGradientBrush bg(Gdiplus::Point(0,0),Gdiplus::Point(0,cardH),Gdiplus::Color(255,26,46,96),Gdiplus::Color(255,10,18,40));o.FillPath(&bg,&p);
+        Gdiplus::GraphicsPath p;painting::path(p,{0,0,cardW,cardH},24);Gdiplus::LinearGradientBrush bg(Gdiplus::Point(0,0),Gdiplus::Point(0,cardH),Gdiplus::Color(255,32,53,115),Gdiplus::Color(255,12,21,46));o.FillPath(&bg,&p);
         if(c&&c->GetWidth()>15){double iw=c->GetWidth(),ih=c->GetHeight();o.SetClip(&p);
             if(ih>=iw*1.2){double k2=std::max(cardW/iw,cardH/ih);int dw=(int)(iw*k2+.5),dh=(int)(ih*k2+.5);o.DrawImage(c,(cardW-dw)/2,(int)((cardH-dh)*.3),dw,dh);}
             else{int s=(int)(cardW*.52);o.DrawImage(c,(cardW-s)/2,(cardH-s)/2-16,s,s);}o.ResetClip();}
@@ -628,7 +630,7 @@ void paintStage(HDC dc){
     auto& ok=listed();int n=(int)ok.size();
     if(!n&&scanning){for(int d:{-2,2,-1,1,0}){double a=std::abs(d),sc=std::max(.52,1-.21*a)*cardScale,x=carX+(d<0?-1:1)*132*carF*a*(1-.08*a),y=carY+7*carF*a*a;int w=(int)(cardW*sc),hh=(int)(cardH*sc);
             RECT r={(int)(x-w/2.0)-ox,(int)(y-hh/2.0)-oy,(int)(x+w/2.0)-ox,(int)(y+hh/2.0)-oy};double fade=std::clamp(1-.3*a,0.,1.);
-            painting::skeleton(mem,r,24,0,rc.right,painting::mixColor(panel,RGB(20,34,68),fade),painting::mixColor(panel,RGB(96,128,200),fade));}} // games being found: skeleton cards on the ring
+            painting::skeleton(mem,r,24,0,rc.right,painting::mixColor(panel,RGB(23,39,85),fade),painting::mixColor(panel,RGB(96,128,200),fade));}} // games being found: skeleton cards on the ring
     DIBSECTION ds={};GetObject(stageFrame,sizeof(ds),&ds);Gdiplus::Bitmap frame(rc.right,rc.bottom,ds.dsBm.bmWidthBytes,PixelFormat32bppPARGB,(BYTE*)ds.dsBm.bmBits); // GDI+ draws straight into the frame bits: through the HDC every card cost several ms
     if(n){Gdiplus::Graphics g(&frame);g.SetCompositingQuality(Gdiplus::CompositingQualityHighSpeed);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);g.TranslateTransform((float)-ox,(float)-oy);
         for(int i:drawOrder(n)){Slot s=slot(i,n);if(std::fabs(s.d)>2.55)continue;auto& game=games[ok[i]];
@@ -642,7 +644,7 @@ void paintStage(HDC dc){
     BitBlt(dc,0,0,rc.right,rc.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteDC(mem);}
 int cardAt(POINT p,int n){auto o=drawOrder(n);for(auto it=o.rbegin();it!=o.rend();++it){Slot s=slot(*it,n);if(std::fabs(s.d)<=2.55&&s.r.Contains((Gdiplus::REAL)p.x,(Gdiplus::REAL)p.y))return *it;}return -1;}
 // A viewer mode or pause changed: only the mode buttons' highlight, the pause label and 게임 실행 (detail view) change.
-void modeButtons(){const int ids[4]={340,341,342,345};for(int i=0;i<4;i++){HWND c=GetDlgItem(page,ids[i]);LONG_PTR on=mode==modeOf(ids[i])?1:0;if(GetWindowLongPtrW(c,GWLP_USERDATA)!=on){SetWindowLongPtrW(c,GWLP_USERDATA,on);InvalidateRect(c,nullptr,FALSE);}}
+void modeButtons(){const int ids[4]={340,341,342,345};for(int i=0;i<4;i++){HWND c=GetDlgItem(page,ids[i]);LONG_PTR on=mode==modeOf(ids[i])?4:0;if(GetWindowLongPtrW(c,GWLP_USERDATA)!=on){SetWindowLongPtrW(c,GWLP_USERDATA,on);InvalidateRect(c,nullptr,FALSE);}}
     std::wstring pause=paused?i18n::text(L"재개"):i18n::text(L"일시정지");wchar_t now[64]={};GetDlgItemTextW(page,344,now,64);if(pause!=now){SetDlgItemTextW(page,344,pause.c_str());SetPropW(GetDlgItem(page,344),L"BlueAsh.Icon",(HANDLE)(UINT_PTR)(paused?0xE768:0xE769));InvalidateRect(GetDlgItem(page,344),nullptr,FALSE);}
     if(view==1){HWND run=GetDlgItem(page,312);bool want=!gameUp&&mode==0;if((IsWindowVisible(run)!=0)!=want)ShowWindow(run,want?SW_SHOW:SW_HIDE);}}
 void chosenChanged(){inval({12,stageRect.bottom,840,600});} // the name and labels under the carousel; the game itself loads when it is opened
@@ -742,8 +744,8 @@ std::wstring gpuShort(){std::wstring n=wideOf(live.name);for(const wchar_t* cut:
 // The first screen under the carousel: the chosen game's name and state labels; left panel = its live view (the viewer
 // window and three mode tabs, see layout), right panel per tab = presets and system information / frame limit / readings.
 void paintFirst(HDC dc){auto& ok=listed();int n=(int)ok.size();if(gridMode)return;
-    if(!n){RECT a=W({326,466,526,490}),l=W({60,0,792,0});painting::skeleton(dc,a,10,l.left,l.right,RGB(17,29,58),RGB(96,128,200)); /* games being found: the name and labels as skeletons */
-        RECT b=W({296,498,556,522});for(int i=0;i<3;i++){int w=(b.right-b.left-16)/3,x=b.left+i*(w+8);painting::skeleton(dc,{x,b.top,x+w,b.bottom},12,l.left,l.right,RGB(17,29,58),RGB(96,128,200));}return;}
+    if(!n){RECT a=W({326,466,526,490}),l=W({60,0,792,0});painting::skeleton(dc,a,10,l.left,l.right,RGB(20,33,72),RGB(96,128,200)); /* games being found: the name and labels as skeletons */
+        RECT b=W({296,498,556,522});for(int i=0;i<3;i++){int w=(b.right-b.left-16)/3,x=b.left+i*(w+8);painting::skeleton(dc,{x,b.top,x+w,b.bottom},12,l.left,l.right,RGB(20,33,72),RGB(96,128,200));}return;}
     auto& g=*chosen();bool o=opti(g),v=verified(g);
     textW(dc,g.e.name,{60,462,792,492},sectionFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     {auto& pills=pillMemo[keyOf(g)]; /* made once per game until the next layout: each card change of a turn repainted these from disk */
@@ -767,7 +769,7 @@ void paintHub(HDC dc){auto* gp=current();if(!gp)return;auto& g=*gp;bool o=opti(g
         // The right side: skeletons sliding in (from 0.15 s), the name, two labels and the three choices.
         // The right side: the name, the labels and the three choices slide in from the panel's right edge one after another
         // (each 0.4 of the flight, 0.08 apart) and all stop on the same left edge; backwards they leave in reverse order.
-        const COLORREF base=RGB(17,29,58),light=RGB(96,128,200);RECT pr;GetClientRect(page,&pr);int edge=pr.right-12,run=edge-R.left;
+        const COLORREF base=RGB(20,33,72),light=RGB(96,128,200);RECT pr;GetClientRect(page,&pr);int edge=pr.right-12,run=edge-R.left;
         auto dxOf=[&](int k){double q=std::clamp((t-.12-.08*k)/.4,0.0,1.0);return q<=0?run:(int)std::lround((1-(1-std::pow(1-q,4)))*run);};
         {int sv=SaveDC(dc);IntersectClipRect(dc,12,12,edge,pr.bottom-12);
          {int dx=dxOf(0);if(dx<run)painting::skeleton(dc,{R.left+dx,c.top+6,R.left+dx+300,c.top+34},12,R.left,pr.right,base,light);}
@@ -776,7 +778,6 @@ void paintHub(HDC dc){auto* gp=current();if(!gp)return;auto& g=*gp;bool o=opti(g
          RestoreDC(dc,sv);}
         if(w>2){Gdiplus::Graphics gg(dc);gg.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);gg.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);gg.DrawImage(turn>=0?flyFront:flyBack,Gdiplus::Rect(mid-w/2,r.top,w,r.bottom-r.top));} /* the card over the skeletons it passes */
         return;}
-    painting::glow(dc,{c.left-30,c.top-20,c.right+30,c.bottom+30},blue,30);
     if(!painting::art(dc,c,coverFor(g),24,.25f)){::roundBox(dc,c,tint,line,24);int cx=(c.left+c.right)/2,cy=(c.top+c.bottom)/2,w=(c.right-c.left)/4;painting::gamepad(dc,{cx-w,cy-w*4/5,cx+w,cy+w*4/5},mint,3.f);}
     painting::outline(dc,c,RGB(70,110,200),24);
     RECT pr;GetClientRect(page,&pr);{RECT nr={R.left,c.top,pr.right-36-166,c.top+40};SIZE ns={};auto of=SelectObject(dc,sectionFont);GetTextExtentPoint32W(dc,g.e.name.c_str(),(int)g.e.name.size(),&ns);SelectObject(dc,of);
@@ -785,7 +786,7 @@ void paintHub(HDC dc){auto* gp=current();if(!gp)return;auto& g=*gp;bool o=opti(g
         int x=R.left;for(auto& t:pills){int w=pillWidth(dc,t);RECT r={x,c.top+50,x+w,c.top+74};::roundBox(dc,r,rowFill,line,13);::textAt(dc,t,r,smallFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);x+=w+8;}}
     if(view==3){const wchar_t* title[3]={L"화질 향상",L"프레임 설정",L"성능 분석"},*note[3]={L"DLSS 5 프리셋 · 미리보기 · 적용",L"FPS 제한 · 모니터 주사율",L"GPU · VRAM · 온도 · FPS"};const wchar_t icon[3]={0xE91B,0xE916,0xE9D2};
         for(int i=0;i<3;i++){RECT r=hubCard(i);bool on=hubHover==i;::roundBox(dc,r,on?tint:rowFill,on?blue:line,20);int my=(r.top+r.bottom)/2;RECT disc={r.left+24,my-30,r.left+84,my+30};
-            painting::circle(dc,disc,on?blue:RGB(24,44,96),CLR_NONE);glyph(dc,icon[i],disc,tileFont,RGB(236,242,255));
+            painting::circle(dc,disc,on?blue:RGB(30,50,110),CLR_NONE);glyph(dc,icon[i],disc,tileFont,RGB(236,242,255));
             ::textAt(dc,i18n::text(title[i]),{r.left+104,my-30,r.right-56,my},sectionFont,ink,DT_LEFT|DT_BOTTOM|DT_SINGLELINE|DT_END_ELLIPSIS);
             {std::wstring nt=i18n::text(note[i]);COLORREF nc=muted;if(i==2){if(shownFor!=keyOf(g)){shownFor=keyOf(g);shownCmp=loadCmp(g);}if(shownCmp.ok&&shownCmp.v==perf::Improved){nt=fmt(L"최근 최적화 효과 %+.0f FPS (%+.0f%%)",shownCmp.aFps-shownCmp.bFps,shownCmp.bFps>0?(shownCmp.aFps-shownCmp.bFps)/shownCmp.bFps*100:0);nc=RGB(90,200,140);}}
                 ::textAt(dc,nt,{r.left+104,my+4,r.right-56,my+28},smallFont,nc,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS);}
@@ -827,8 +828,8 @@ void paintGrid(HDC dc){auto v=gridList();int total=(int)v.size(),hidden=(int)(ga
     if(showHidden){textW(dc,i18n::text(L"표시하지 않은 게임 (타르코프·배그·안티치트)"),{36,130,816,154},boldFont,ink,one);int y=162,shown=0;
         for(auto& g:games){if(g.v.status!=dlss::Status::Blocked)continue;if(shown==15){break;}textW(dc,g.e.name,{36,y,300,y+24},smallFont,ink,one);textW(dc,i18n::text(g.v.reason),{306,y,816,y+24},smallFont,muted,one);y+=26;shown++;}
         if(!shown){textW(dc,i18n::text(L"없음"),{36,148,816,172},smallFont,muted,one);}return;}
-    if(scanning&&games.empty()){for(int k=0;k<gridCols;k++){RECT c=W(gridCard(gridTop*gridCols+k));RECT l=W(gridCard(0)),rr=W(gridCard(gridCols-1));painting::skeleton(dc,{c.left,c.top,c.right,c.top+168},16,l.left,rr.right,RGB(17,29,58),RGB(96,128,200));
-            painting::skeleton(dc,{c.left+14,c.top+180,c.right-14,c.top+194},8,l.left,rr.right,RGB(17,29,58),RGB(96,128,200));}return;} // games being found: a row of shimmering cards
+    if(scanning&&games.empty()){for(int k=0;k<gridCols;k++){RECT c=W(gridCard(gridTop*gridCols+k));RECT l=W(gridCard(0)),rr=W(gridCard(gridCols-1));painting::skeleton(dc,{c.left,c.top,c.right,c.top+168},16,l.left,rr.right,RGB(20,33,72),RGB(96,128,200));
+            painting::skeleton(dc,{c.left+14,c.top+180,c.right-14,c.top+194},8,l.left,rr.right,RGB(20,33,72),RGB(96,128,200));}return;} // games being found: a row of shimmering cards
     const int first=gridTop*gridCols,last=first+gridCols*gridRows;
     for(int k=first;k<=total&&k<last;k++){RECT c=gridCard(k);RECT art={c.left+6,c.top+6,c.right-6,c.top+174};
         if(k==total){HPEN pen=CreatePen(PS_DOT,1,line);auto op=SelectObject(dc,pen);auto ob=SelectObject(dc,GetStockObject(NULL_BRUSH));RoundRect(dc,art.left,art.top,art.right,art.bottom,20,20);SelectObject(dc,op);SelectObject(dc,ob);DeleteObject(pen);
@@ -836,13 +837,12 @@ void paintGrid(HDC dc){auto v=gridList();int total=(int)v.size(),hidden=(int)(ga
             ::textAt(dc,i18n::text(L"폴더 추가"),{c.left,c.top+178,c.right,c.bottom},smallBold,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);continue;}
         auto& g=games[v[k]];bool sel=chosen()==&g,ver=verified(g);
         // The same card picture as the carousel, a soft glow behind the chosen one.
-        if(sel)painting::glow(dc,{art.left-14,art.top-14,art.right+14,art.bottom+14},blue,60);
         {Gdiplus::Graphics gg(dc);gg.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);gg.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);gg.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
             gg.DrawImage(gridThumb(g),Gdiplus::Rect(art.left,art.top,art.right-art.left,art.bottom-art.top));
             if(sel){Gdiplus::GraphicsPath gp;painting::path(gp,art,20);Gdiplus::Pen pen(Gdiplus::Color(255,90,140,255),2.f);gg.DrawPath(&pen,&gp);}}
         if(!coverFor(g))painting::gamepad(dc,{art.left+24,art.top+56,art.right-24,art.top+110},mint,2.5f);
         // The state on the cover's foot; a check on the chosen card.
-        {std::wstring t=stateWord(g);int w=std::min(pillWidth(dc,t),(int)(art.right-art.left-12));RECT r={art.left+6,art.bottom-30,art.left+6+w,art.bottom-8};::roundBox(dc,r,RGB(10,16,32),ver?blue:line,10);::textAt(dc,t,{r.left+6,r.top,r.right-6,r.bottom},smallFont,ver?ink:muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+        {std::wstring t=stateWord(g);int w=std::min(pillWidth(dc,t),(int)(art.right-art.left-12));RECT r={art.left+6,art.bottom-30,art.left+6+w,art.bottom-8};::roundBox(dc,r,RGB(11,19,40),ver?blue:line,10);::textAt(dc,t,{r.left+6,r.top,r.right-6,r.bottom},smallFont,ver?ink:muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         if(sel){RECT ck={art.right-28,art.top+8,art.right-8,art.top+28};painting::circle(dc,ck,blue,RGB(255,255,255),1.5f);
             Gdiplus::Graphics gg(dc);gg.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen pen(Gdiplus::Color(255,255,255,255),2.f);painting::roundCaps(pen);Gdiplus::PointF m[3]={{ck.left+5.f,ck.top+10.5f},{ck.left+8.5f,ck.top+14.f},{ck.left+15.f,ck.top+6.5f}};gg.DrawLines(&pen,m,3);}
         ::textAt(dc,g.e.name,{c.left+2,c.top+178,c.right-2,c.bottom},smallBold,sel?ink:RGB(200,210,230),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
@@ -891,7 +891,7 @@ void paintDetail(HDC dc){auto* g=current();if(!g)return;bool o=opti(*g),ver=veri
         if(live.ok){swprintf(b,128,L"%u°C · %u W",live.temp,live.watts);tile(dc,t[3],i18n::text(L"온도 · 전력"),b,L"");}else tile(dc,t[3],i18n::text(L"온도 · 전력"),L"-",L"");}
     boxW(dc,{24,538,828,598},rowFill,line,14);}
 void paint(HDC dc){
-    RECT pr;GetClientRect(page,&pr);::roundBox(dc,{12,12,pr.right-12,pr.bottom-12},panel,line,20);
+    RECT pr;GetClientRect(page,&pr);
     if(bigView){auto* g=current();if(!g||view==2){return;}bool o=opti(*g);wchar_t b[96];
         for(int p=0;p<5;p++){bool sup=presetOk(*g,(dlss::Preset)p),sel=(int)preset==p;RECT r=bigPreset(p);::roundBox(dc,r,sel?tint:rowFill,sel?blue:line,14);
             std::wstring l1;if(p==0)l1=i18n::text(L"DLSS 5 끔");else if(!sup)l1=i18n::text(L"미지원");else if(!o)l1=i18n::text(L"게임 기본");
@@ -1107,7 +1107,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(w->kind==1)setStatus(w->error.empty()?i18n::text(L"적용했습니다. 게임을 켜고, 멈추거나 이상하면 '원본 복구'를 누르세요.")+(w->note.empty()?L"":L" ("+i18n::text(w->note)+L")"):i18n::text(w->error),!w->error.empty());
         else setStatus(w->error.empty()?i18n::text(L"실제 전후 화면을 찍었습니다. 이 PC에만 저장됩니다."):i18n::text(w->error),!w->error.empty());
         delete w;loadShots();layout();return 0;}
-    case WM_LBUTTONDOWN:{POINT p={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))},q=unW(p); // p on the page, q in design coordinates
+    case WM_CAPTURECHANGED:pcButton({},false);return 0;
+    case WM_LBUTTONDOWN:{POINT p={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))},q=unW(p);if(pcButton(p,true))return 0; // p on the page, q in design coordinates
         if(view==3&&!bigView){if(flying()){return 0;}int i=hubAt(p);if(i>=0)enterHub(i);return 0;}
         if(view==0&&!bigView&&gridMode){auto ok=listed();
             {if(PtInRect(&searchRect,q)&&!showHidden){HWND e=GetDlgItem(h,370);ShowWindow(e,SW_SHOW);SetFocus(e);inval(searchRect);return 0;}if(PtInRect(&summaryRect,q)){showHidden=!showHidden;layout();return 0;}if(showHidden)return 0;int i=gridAt(p);if(i==-2)command(320);else if(i>=0)open(i);return 0;}}
@@ -1119,11 +1120,15 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_MOUSEWHEEL:if(view==0&&stage&&IsWindowVisible(stage)){turn(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);}
         else if(view==0&&gridMode&&!showHidden){int rows=((int)gridList().size()+gridCols)/gridCols,top=std::clamp(gridTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),0,std::max(0,rows-gridRows));if(top!=gridTop){gridTop=top;InvalidateRect(h,nullptr,FALSE);}}
         return 0;
-    case WM_MOUSELEAVE:if(hubHover>=0){RECT r=hubCard(hubHover);hubHover=-1;InvalidateRect(h,&r,FALSE);}return 0;
-    case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&view==3){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);if(hubAt(c)>=0){SetCursor(LoadCursor(nullptr,IDC_HAND));return TRUE;}}break;
-    case WM_MOUSEMOVE:if(view==3){POINT c={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))};int i=hubAt(c);if(i!=hubHover){for(int k:{hubHover,i}){if(k>=0){RECT r=hubCard(k);InvalidateRect(h,&r,FALSE);}}hubHover=i;TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}return 0;}
+    case WM_MOUSELEAVE:if(pcMouse({},false))return 0;
+        if(hubHover>=0){RECT r=hubCard(hubHover);hubHover=-1;InvalidateRect(h,&r,FALSE);}return 0;
+    case WM_SETCURSOR:if(LOWORD(lp)==HTCLIENT&&pcCursor())return TRUE;
+        if(LOWORD(lp)==HTCLIENT&&view==3){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);if(hubAt(c)>=0){SetCursor(LoadCursor(nullptr,IDC_HAND));return TRUE;}}break;
+    case WM_MOUSEMOVE:if(pcMouse({((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))},true))return 0;
+        if(view==3){POINT c={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))};int i=hubAt(c);if(i!=hubHover){for(int k:{hubHover,i}){if(k>=0){RECT r=hubCard(k);InvalidateRect(h,&r,FALSE);}}hubHover=i;TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}return 0;}
         if(view==2&&!bigView){POINT p=unW({((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))});if(dragKnob>=0)setKnob(dragKnob,p.x);int k=knobAt(p);if(k!=hoverKnob){hoverKnob=k;InvalidateRect(h,nullptr,FALSE);}}return 0;
-    case WM_LBUTTONUP:if(dragKnob>=0){dragKnob=-1;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
+    case WM_LBUTTONUP:if(pcButton({},false))return 0;
+        if(dragKnob>=0){dragKnob=-1;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_COMMAND:if(LOWORD(wp)==370&&HIWORD(wp)==EN_KILLFOCUS){HWND e=(HWND)lp;if(!GetWindowTextLengthW(e)){ShowWindow(e,SW_HIDE);inval(searchRect);}return 0;}
         if((LOWORD(wp)==370&&HIWORD(wp)==EN_CHANGE)||((LOWORD(wp)==371||LOWORD(wp)==372)&&HIWORD(wp)==CBN_SELCHANGE)){gridTop=0;InvalidateRect(h,nullptr,FALSE);return 0;}
         if(HIWORD(wp)==BN_CLICKED){command(LOWORD(wp));}return 0;

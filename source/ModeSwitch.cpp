@@ -147,7 +147,11 @@ public:
     // vibrance and hue have no Windows equivalent and are skipped. Without this the whole mode switch (volume too) was blocked.
     bool generic=false;
     struct Snapshot {settings::Profile profile;DvcInfo dvc;unsigned hue=0;bool generic=false;WORD gdi[3][256]={};};
-    void initialize(){try{nvapi();}catch(const std::wstring&){generic=true;set=nullptr;handle=nullptr;}}
+    void initialize(){
+#ifdef BLUEASH_TT
+        if(getenv("BLUEASH_TT_GENERIC")){generic=true;return;} // tests: the Windows gamma ramp only, the NVIDIA settings stay out of it
+#endif
+        try{nvapi();}catch(const std::wstring&){generic=true;set=nullptr;handle=nullptr;}}
     void nvapi() {
         wchar_t system[MAX_PATH]; GetSystemDirectoryW(system,MAX_PATH);
         module=LoadLibraryW((std::wstring(system)+L"\\nvapi64.dll").c_str());
@@ -317,11 +321,11 @@ HWND win,monitorBox,browserBox,modeLabel,gammaLabel,audioLabel,hotkeyLabel;
 HFONT font,smallFont,titleFont,cardFont,gearFont,boldFont,iconFont,iconBig,headFont,navFont,navBold,sectionFont,tileFont,footFont,footSmall,smallBold,captionFont;
 HBRUSH backgroundBrush,panelBrush,sidebarBrush,rowBrush;
 HICON icons[3]={},logoIcon=nullptr,appSmallIcon=nullptr,appLargeIcon=nullptr;
-// BlueAsh palette (2.21, the chosen preview): deep navy canvas lit by soft blue light, navy panels with a thin blue
-// edge, rows and tiles one step lighter (rowFill), vivid cobalt; shared with the companion theme.
-COLORREF bg=RGB(7,12,27),panel=RGB(13,22,44),ink=RGB(247,249,255),muted=RGB(158,174,204),mint=RGB(225,233,250),blue=RGB(47,108,255),tint=RGB(22,46,104),line=RGB(33,53,96),well=RGB(21,34,66),danger=RGB(255,100,110),rowFill=RGB(17,29,58),sideFill=RGB(8,14,31);
+// BlueAsh palette (2026-12-23, the same as the download site): graphite navy in quiet steps (bg, panel, rowFill, well), hairlines instead of
+// blue frames, and cobalt only for what is chosen, switched on or the one main action. Shared with the companion theme.
+COLORREF bg=RGB(8,16,38),panel=RGB(14,26,58),ink=RGB(238,241,248),muted=RGB(163,173,196),mint=RGB(225,233,250),blue=RGB(52,92,255),tint=RGB(30,50,116),line=RGB(34,54,102),well=RGB(29,47,92),danger=RGB(240,110,122),rowFill=RGB(20,35,74),sideFill=RGB(6,12,30);
 bool active=false,fps=false,gammaTouched=false,ready=false,trayPresent=false,hotkeyEnabled=true,hotkeyRegistered=false,startHidden=false,closeToTray=true;
-int dashLabelRight=414; // dashboard: where the 디스플레이 / 브라우저 볼륨 labels end (sized to the longest translation)
+int dashLabelRight=384; // dashboard: where the 디스플레이 / 브라우저 볼륨 labels end (sized to the longest translation)
 bool languageRestart=false,languageToSettings=true;HWND languageBox=nullptr; // languageToSettings: reopen on 설정 (its drop-down) or on the dashboard (top-right pill)
 MaintenanceState maintenance;HWND maintenanceMenu=nullptr;bool securityNotice=false;ULONGLONG noticeBellAt=0;int bellCount();bool bellUnseen();bool replyNew(); /* maintenance_ui.h */
 int mainPage=0,selectedGame=0;bool pubgJoinOn=true,pubgMapOn=true;
@@ -361,7 +365,11 @@ void setText(HWND h,const std::wstring& s){
     if(old!=s){SetWindowTextW(h,i18n::text(s).c_str());InvalidateRect(h,nullptr,TRUE);}
 }
 void updateOnShow();
-void showWindow(){if(IsIconic(win))ShowWindow(win,SW_RESTORE);else if(!IsWindowVisible(win))ShowWindow(win,SW_SHOW);SetForegroundWindow(editor?editor:win);updateOnShow();}
+void showWindow(){
+#ifdef BLUEASH_TT
+    ShowWindow(win,SW_SHOWNOACTIVATE);updateOnShow();return; // the test build never takes the keyboard from whoever is using the PC
+#endif
+    if(IsIconic(win))ShowWindow(win,SW_RESTORE);else if(!IsWindowVisible(win))ShowWindow(win,SW_SHOW);SetForegroundWindow(editor?editor:win);updateOnShow();}
 void trayUpdate(bool add=false) {
     NOTIFYICONDATAW data={};data.cbSize=sizeof(data);data.hWnd=win;data.uID=1;
     data.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;data.uCallbackMessage=trayMessage;
@@ -380,13 +388,16 @@ void trayUpdate(bool add=false) {
     SendMessageW(win,WM_SETICON,ICON_SMALL,(LPARAM)(appSmallIcon?appSmallIcon:icons[0]));
     SendMessageW(win,WM_SETICON,ICON_BIG,(LPARAM)(appLargeIcon?appLargeIcon:icons[0]));
 }
+const RECT heroRect={252,122,1120,342}; // the dashboard's mode panel; problems and notes are written in it
 void invalidateContent(RECT r){InvalidateRect(win,&r,FALSE);}
 // Moves a control to t (in its parent's coordinates); a drop-down keeps its open-list height.
-void moveChild(HWND k,RECT t,HWND parent){RECT r;GetWindowRect(k,&r);RECT screen=r;MapWindowPoints(nullptr,parent,(POINT*)&r,2);bool sized=t.right-t.left==r.right-r.left&&t.bottom-t.top==r.bottom-r.top;
-    if(sized&&t.left==r.left&&t.top==r.top){return;}int h=t.bottom-t.top;wchar_t cls[16]={};GetClassNameW(k,cls,16);
+// Compared in physical pixels: a rectangle rounded to design units changes with the place of the window on the screen, and controls that
+// were already right were moved (and left unpainted) after the window had been dragged.
+void moveChild(HWND k,RECT t,HWND parent){RECT screen;GetWindowRect(k,&screen);RECT r;{dpi::Raw raw;GetWindowRect(k,&r);MapWindowPoints(nullptr,parent,(POINT*)&r,2);}
+    bool sized=dpi::up(t.right-t.left)==r.right-r.left&&dpi::up(t.bottom-t.top)==r.bottom-r.top;if(sized&&dpi::up(t.left)==r.left&&dpi::up(t.top)==r.top){return;}int h=t.bottom-t.top;wchar_t cls[16]={};GetClassNameW(k,cls,16);
     if(!_wcsicmp(cls,L"ComboBox")){RECT d={};SendMessageW(k,CB_GETDROPPEDCONTROLRECT,0,(LPARAM)&d);h=std::max<int>(h,d.bottom-screen.top);}
     SetWindowPos(k,nullptr,t.left,t.top,t.right-t.left,h,SWP_NOZORDER|SWP_NOACTIVATE|(sized?SWP_NOSIZE:0));}
-void problem(const std::wstring& text){lastProblem=text;setText(gammaLabel,text);trayUpdate();if(win){invalidateContent({252,636,1120,684});}}
+void problem(const std::wstring& text){lastProblem=text;setText(gammaLabel,text);trayUpdate();if(win){invalidateContent(heroRect);}}
 void refreshStatus(); // after featureOn below
 bool saveSettings(){
     int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);
@@ -415,6 +426,12 @@ void audioUpdate() {
         setText(audioLabel,s);
     } catch(const std::wstring& e){setText(audioLabel,e);}
 }
+// The dashboard's volume in 일반 모드: the browser only, no screen values (dragging it used to reset the player's NVIDIA colours).
+bool normalVolume(){int b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);if(b<0||b>=4)return false;
+    try{normalSeen.clear();volume(browsers[b],profiles[0].volume/100.f,&normalSeen);}catch(const std::wstring& e){problem(e);return false;}
+    // 일반 모드 without screen values of its own: tabs that start playing later get the volume too (audioUpdate)
+    if(!active){active=true;normalRestored=true;appliedProfile=profiles[0];appliedProfileIndex=0;}
+    appliedProfile.volume=profiles[0].volume;activeBrowser=browsers[b];trayUpdate();return true;}
 std::wstring footerHint(); // below registerShortcut
 // 야투경 흑백 필터: NumPad * while Tarkov runs turns the screen grayscale (NVIDIA digital vibrance 0, the same driver
 // call the profiles use; the game is not touched) and back to exactly what was on screen before. The key is taken only
@@ -432,7 +449,25 @@ void watch(bool tarkov){bool want=tarkov&&regString(configPath,L"TarkovMonoKey")
 // volume and leave the NVIDIA/Windows display settings as the player set them. screenChanged: the screen is BlueAsh's values now.
 inline bool screenAdjust(){return regString(configPath,L"DisplayAdjust")!=L"0";}
 bool screenChanged=false;
+// The player's own screen as it was before game mode, kept on disk while BlueAsh's values are on it: after a crash, a forced
+// end or a power cut the NVIDIA values stay (they even survive a restart), and the next game mode would have taken them for
+// the player's own. The next start puts the screen back (restoreLeftScreen).
+struct ScreenMark {unsigned size=sizeof(ScreenMark);wchar_t display[64]={};Nvidia::Snapshot snapshot;};
+std::wstring screenMarkPath(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);
+#ifdef BLUEASH_TT
+    return std::wstring(d)+dataSub()+L"\\normal-screen-test.bin";
+#endif
+    return std::wstring(d)+dataSub()+L"\\normal-screen.bin";}
+void markScreen(const std::wstring& display){auto p=screenMarkPath();if(!(fps&&screenChanged&&normalSnapshotValid)){DeleteFileW(p.c_str());return;}
+    static_assert(std::is_trivially_copyable<ScreenMark>::value,"written as bytes");ScreenMark m;wcsncpy(m.display,display.c_str(),63);m.snapshot=normalSnapshot;
+    HANDLE f=CreateFileW((p+L".tmp").c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(f==INVALID_HANDLE_VALUE)return;
+    DWORD n=0;bool ok=WriteFile(f,&m,sizeof(m),&n,nullptr)&&n==sizeof(m);CloseHandle(f);if(ok)MoveFileExW((p+L".tmp").c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING);}
+void restoreLeftScreen(){auto p=screenMarkPath();HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return;
+    ScreenMark m;DWORD n=0;bool ok=ReadFile(f,&m,sizeof(m),&n,nullptr)&&n==sizeof(m)&&m.size==sizeof(m)&&m.snapshot.generic==nv.generic;CloseHandle(f);m.display[63]=0;
+    if(ok){try{nv.apply(m.display,m.snapshot.profile,&m.snapshot);}catch(const std::wstring&){return;} /* that monitor is off: kept for the next start */}DeleteFileW(p.c_str());}
+void endPreview();
 bool changeMode(bool targetFps,int pinnedProfile=-1) {
+    endPreview(); /* a preview on the profile page (shortcut or automatic switch meanwhile): the player's own screen first, or it would be taken for theirs */
     mono::off(); /* never snapshot or restore over the grayscale screen */
     const bool screen=screenAdjust();
     if(!ready&&screen){problem(i18n::text(L"NVIDIA 드라이버 준비 실패. 프로그램을 다시 실행해 주세요."));return false;}
@@ -449,7 +484,7 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
     if(profileIndex==4&&!gameProfiles.count(gameProfileId))profileIndex=1;
     auto effective=restoring?normalSnapshot.profile:(profileIndex==4?gameProfiles[gameProfileId]:profiles[profileIndex]);
     if(autoGammaOnly&&!restoring)effective.extended=false;
-    if(!restoring&&!effective.extended&&active&&appliedProfile.extended){
+    if(!restoring&&!effective.extended&&active&&fps&&appliedProfile.extended){ /* only from game to game: from normal mode the player's own vibrance/hue are on screen and stay */
         // A gamma-only target must not leave the previous game's vibrance/hue behind.
         auto gamma=effective.gamma;auto vol=effective.volume;
         effective=normalSnapshotValid?normalSnapshot.profile:profiles[0];effective.extended=true;settings::allGamma(effective,gamma);effective.volume=vol;
@@ -458,15 +493,18 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
     if(restoring?screenChanged:screen){try{nv.apply(display,effective,restoring?&normalSnapshot:nullptr);}catch(const std::wstring& e){problem(e);return false;}}
     screenChanged=!restoring&&screen&&(targetFps||screenChanged);
     if(targetFps&&!fps){normalSnapshot=candidate;normalAudio.clear();normalSeen.clear();normalSnapshotValid=true;normalRestored=false;}
-    if(restoring){try{normalSeen.clear();auto a=volume(activeBrowser,profiles[0].volume/100.f,&normalSeen);if(a.failed){problem(i18n::text(L"브라우저 볼륨 복원에 실패했습니다."));return false;}}catch(const std::wstring& e){problem(e);return false;}effective.volume=profiles[0].volume;} /* the saved normal value: what the player set in normal mode, or the PC's own at first run */
+    // A volume that cannot be put back (the browser is closing, an audio device went away) is only reported: refusing the switch
+    // left BlueAsh in game mode with the screen already restored, and it could not even be quit.
+    std::wstring soundProblem;
+    if(restoring){try{normalSeen.clear();auto a=volume(activeBrowser,profiles[0].volume/100.f,&normalSeen);if(a.failed)soundProblem=i18n::text(L"브라우저 볼륨 복원에 실패했습니다.");}catch(const std::wstring& e){soundProblem=e;}effective.volume=profiles[0].volume;} /* the saved normal value: what the player set in normal mode, or the PC's own at first run */
     appliedProfile=effective;appliedProfileIndex=profileIndex;
     if(restoring){normalSnapshotValid=false;normalRestored=true;}else if(!targetFps)normalRestored=false;
-    active=true;fps=targetFps;gammaTouched=true;activeDisplay=display;activeBrowser=browsers[b];lastProblem.clear();statusNotice.clear();
+    active=true;fps=targetFps;gammaTouched=true;activeDisplay=display;activeBrowser=browsers[b];lastProblem.clear();statusNotice.clear();markScreen(display);
     EnableWindow(monitorBox,!fps);EnableWindow(browserBox,!fps);
     setText(modeLabel,std::wstring(i18n::text(L"지금: "))+(fps?i18n::text(L"게임 모드"):i18n::text(L"일반 모드"))+(fps&&profileIndex!=1?std::wstring(L" · ")+(profileIndex==4?gameProfileId.substr(gameProfileId.find_last_of(L'\\')+1):std::wstring(i18n::text(settings::profileName(profileIndex))))+i18n::text(L" 프로필"):L""));
     setText(gammaLabel,footerHint());
     for(int id:{1,2,61,62}){InvalidateRect(GetDlgItem(win,id),nullptr,TRUE);}
-    audioUpdate();trayUpdate();saveSettings();refreshStatus();return true;
+    audioUpdate();trayUpdate();saveSettings();refreshStatus();if(!soundProblem.empty())problem(soundProblem);return true;
 }
 // 프로필 미리보기: the values being edited go to the display and the browser at once; leaving the page without 저장
 // puts back exactly what was there before the first change (the NVIDIA snapshot and the browser sessions).
@@ -503,13 +541,15 @@ void toggleStartup(){
 void hideToTray(){
     if(!trayPresent)trayUpdate(true);
     const wchar_t* trayFailed=i18n::text(L"트레이 아이콘을 만들지 못해 창을 유지합니다. 잠시 후 다시 시도하세요.");
-    if(trayPresent){if(lastProblem==trayFailed){lastProblem.clear();setText(gammaLabel,L"");invalidateContent({252,636,1120,684});}ShowWindow(win,SW_HIDE);}
+    if(trayPresent){if(lastProblem==trayFailed){lastProblem.clear();setText(gammaLabel,L"");invalidateContent(heroRect);}ShowWindow(win,SW_HIDE);}
     else problem(trayFailed);
 }
 void quit(){
     // Only a deliberate Quit exits; ordinary close/minimize never restores gamma.
     mono::off();
-    if(fps&&gammaTouched&&!changeMode(false)){showWindow();return;}
+    // If the screen cannot be put back (that monitor is off, the driver was just updated) the first try says so; the second quits anyway.
+    static ULONGLONG refused=0;
+    if(fps&&gammaTouched&&!changeMode(false)&&(!refused||GetTickCount64()-refused>60000)){refused=GetTickCount64();problem(lastProblem+L" "+i18n::text(L"한 번 더 종료하면 그대로 끕니다."));showWindow();return;}
     DestroyWindow(win);
 }
 bool featureOn(int id);
@@ -546,42 +586,28 @@ void roundBox(HDC dc,RECT r,COLORREF fill,COLORREF edge,int radius,HBRUSH textur
     auto oldb=SelectObject(dc,b);auto oldp=SelectObject(dc,p);RoundRect(dc,r.left,r.top,r.right,r.bottom,radius,radius);
     SelectObject(dc,oldb);SelectObject(dc,oldp);if(!texture)DeleteObject(b);DeleteObject(p);
 }
-// The window's backdrop: navy, a soft blue light top right and a fainter one low on the left, the sidebar and its edge.
-// Painted once and kept; the window paint starts from it, and buttons and pages sitting on the bare canvas copy their
-// own piece of it (a flat fill showed as squares over the light).
+// The window's backdrop: the canvas, the sidebar and its edge. Painted once and kept; the window paint starts from it, and
+// buttons and pages sitting on it copy their own piece.
 HBITMAP backdropBitmap=nullptr;int backdropW=0,backdropH=0;
-// The backdrop's lights keep their size whatever the window size, so each is drawn once (painting::glow's soft ellipse)
-// into a premultiplied bitmap and only blended on later: drawing them every time took ~120 ms per resize step, long
-// enough for the plain background colour to flash while the window was dragged larger or smaller.
-void cachedGlow(HDC dc,RECT r,COLORREF c,BYTE strength){
-    if(!painting::token){return;}struct Light {int w,h;COLORREF c;BYTE s;HBITMAP bmp;};static std::vector<Light> lights;int w=r.right-r.left,h=r.bottom-r.top;
-    HBITMAP bmp=nullptr;for(auto& l:lights)if(l.w==w&&l.h==h&&l.c==c&&l.s==strength)bmp=l.bmp;
-    if(!bmp){BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
-        void* bits=nullptr;bmp=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,&bits,nullptr,0);if(!bmp){painting::glow(dc,r,c,strength);return;}
-        {Gdiplus::Bitmap light(w,h,w*4,PixelFormat32bppPARGB,(BYTE*)bits);Gdiplus::Graphics o(&light);o.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);o.Clear(Gdiplus::Color(0,0,0,0)); // same light as painting::glow, kept with its alpha
-            Gdiplus::GraphicsPath p;p.AddEllipse(0.f,0.f,(float)w,(float)h);Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(Gdiplus::Color(strength,GetRValue(c),GetGValue(c),GetBValue(c)));
-            Gdiplus::Color edge(0,GetRValue(c),GetGValue(c),GetBValue(c));int n=1;b.SetSurroundColors(&edge,&n);Gdiplus::REAL pos[]={0.f,.55f,1.f},fall[]={0.f,.7f,1.f};b.SetBlend(fall,pos,3);o.FillPath(&b,&p);}
-        GdiFlush();lights.push_back({w,h,c,strength,bmp});}
-    HDC m=CreateCompatibleDC(dc);auto o=SelectObject(m,bmp);BLENDFUNCTION bf={AC_SRC_OVER,0,255,AC_SRC_ALPHA};GdiAlphaBlend(dc,r.left,r.top,w,h,m,0,0,w,h,bf);SelectObject(m,o);DeleteDC(m);}
 void paintBackdrop(HDC dc,int w,int h){
     RECT all={0,0,w,h};FillRect(dc,&all,backgroundBrush);
-    cachedGlow(dc,{w-600,-430,w+360,330},RGB(38,92,255),72);cachedGlow(dc,{200,h-380,1020,h+360},RGB(30,72,215),34);
-    RECT side={0,0,220,h};FillRect(dc,&side,sidebarBrush);cachedGlow(dc,{-200,-180,250,250},RGB(40,90,255),24);
+    RECT side={0,0,220,h};FillRect(dc,&side,sidebarBrush);
     HBRUSH edge=CreateSolidBrush(line);RECT divider={220,0,221,h};FillRect(dc,&divider,edge);DeleteObject(edge);
 }
 // Copies the backdrop under r (coordinates in dc) for a child whose (0,0) is at origin in the main window.
+// A page (pageWindow) sits on one panel the main window draws from the title's left edge to the content's right edge, so inside it the backdrop is that panel.
+extern HWND pageWindow;RECT pagePanel(){return {252,118,1120,740};}
 bool copyBackdrop(HDC dc,RECT r,POINT origin){
+    {RECT p=pagePanel();InflateRect(&p,2,2); /* at 125/150 % the page's edges can round one unit past the panel, depending on where the window stands */if(pageWindow&&origin.x+r.left>=p.left&&origin.x+r.right<=p.right&&origin.y+r.top>=p.top&&origin.y+r.bottom<=p.bottom){FillRect(dc,&r,panelBrush);return true;}}
     RECT c={};if(!win||!GetClientRect(win,&c)||c.right<1||c.bottom<1)return false;
     if(!backdropBitmap||backdropW!=c.right||backdropH!=c.bottom){if(backdropBitmap){DeleteObject(backdropBitmap);}HDC screen=dpi::getDC(win);backdropBitmap=CreateCompatibleBitmap(screen,c.right,c.bottom);HDC m=CreateCompatibleDC(screen);ReleaseDC(win,screen);
         if(!backdropBitmap){DeleteDC(m);return false;}auto o=SelectObject(m,backdropBitmap);paintBackdrop(m,c.right,c.bottom);SelectObject(m,o);DeleteDC(m);backdropW=c.right;backdropH=c.bottom;}
     HDC m=CreateCompatibleDC(dc);auto o=SelectObject(m,backdropBitmap);BOOL ok=BitBlt(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,m,origin.x+r.left,origin.y+r.top,SRCCOPY);SelectObject(m,o);DeleteDC(m);return ok!=FALSE;
 }
 LRESULT eraseCarbon(HWND h,HDC target){
-    // Painted off-screen and copied once (the fill, then the rounded panel on top, used to show in two steps).
     RECT r={};if(!GetClientRect(h,&r))return 0;HDC dc=CreateCompatibleDC(target);HBITMAP bmp=CreateCompatibleBitmap(target,std::max(1L,r.right),std::max(1L,r.bottom));auto oldBmp=SelectObject(dc,bmp);
     if((GetWindowLongW(h,GWL_STYLE)&WS_CHILD)&&GetParent(h)==win){POINT o={};MapWindowPoints(h,win,&o,1);if(!copyBackdrop(dc,r,o)){SetBrushOrgEx(dc,-o.x,-o.y,nullptr);FillRect(dc,&r,carbonFor(win));}}
     else{SetBrushOrgEx(dc,0,0,nullptr);FillRect(dc,&r,carbonFor(h));}
-    if(r.right>24&&r.bottom>24)roundBox(dc,{12,12,r.right-12,r.bottom-12},panel,line,20);
     BitBlt(target,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);SelectObject(dc,oldBmp);DeleteObject(bmp);DeleteDC(dc);
     return 1;
 }
@@ -591,7 +617,10 @@ HFONT smallerFont(HFONT f,int step){static std::map<std::pair<HFONT,int>,HFONT> 
     LOGFONTW lf{};if(!GetObjectW(f,sizeof lf,&lf))return f;lf.lfHeight=(LONG)std::lround(lf.lfHeight*(1.0-0.06*step));lf.lfWidth=0;HFONT n=CreateFontIndirectW(&lf);return made[k]=n?n:f;}
 // Line breaks at spaces for text that has them: on a Korean Windows GDI treats Cyrillic and Greek like Hangul and breaks
 // inside words ("Уб|ежище"); a word wider than the line is still left to GDI. Text without spaces (Japanese, Chinese) as is.
-std::wstring wrapWords(HDC dc,const std::wstring& t,int width){if(t.find(L' ')==std::wstring::npos)return t;std::wstring out,line;size_t i=0;
+std::wstring wrapWords(HDC dc,const std::wstring& t,int width){if(t.find(L' ')==std::wstring::npos)return t;
+    // Japanese and Chinese break anywhere; their few spaces (around numbers, names) are no better places than the rest.
+    bool han=false,hangul=false;for(wchar_t c:t){han|=(c>=0x3040&&c<=0x30FF)||(c>=0x4E00&&c<=0x9FFF);hangul|=c>=0xAC00&&c<=0xD7A3;}if(han&&!hangul)return t;
+    std::wstring out,line;size_t i=0;
     auto w=[&](const std::wstring& x){SIZE z{};GetTextExtentPoint32W(dc,x.c_str(),(int)x.size(),&z);return (int)z.cx;};
     while(i<=t.size()){size_t j=t.find_first_of(L" \n",i);if(j==std::wstring::npos)j=t.size();std::wstring word=t.substr(i,j-i);
         std::wstring next=line.empty()?word:line+L" "+word;if(!line.empty()&&w(next)>width-1){out+=line+L"\n";line=word;}else line=next;
@@ -605,19 +634,6 @@ void textAt(HDC dc,const std::wstring& text,RECT r,HFONT f,COLORREF color,UINT f
         SelectObject(dc,o);use=c;if(fits)break;}
     auto old=SelectObject(dc,use);SetTextColor(dc,color);SetBkMode(dc,TRANSPARENT);const std::wstring drawn=(flags&DT_WORDBREAK)?wrapWords(dc,shown,r.right-r.left):shown;DrawTextW(dc,drawn.c_str(),-1,&r,flags|DT_NOPREFIX);SelectObject(dc,old);
 }
-// The dashboard headline: white, with the words after the last space in a sky-to-cobalt gradient (all of it for
-// languages written without spaces). Drawn with plain GDI text straight on the paint DC, so Windows' GDI scaling renders it
-// at the screen's resolution like every other text (an off-screen DIB was stretched and looked broken at 150 %): the white
-// part through one clip, the gradient part as thin vertical slices, each clipped and drawn in its own colour.
-void headline(HDC dc,const std::wstring& text,RECT r,HFONT f){
-    if(r.right-r.left<4||text.empty()){return;}auto of=SelectObject(dc,f);SetBkMode(dc,TRANSPARENT);
-    size_t cut=text.find_last_of(L' ');SIZE full={},head={};GetTextExtentPoint32W(dc,text.c_str(),(int)text.size(),&full);if(cut!=std::wstring::npos)GetTextExtentPoint32W(dc,text.c_str(),(int)cut+1,&head);
-    int x0=r.left+head.cx,x1=std::max(x0+1,(int)std::min(r.right,r.left+full.cx));const UINT flags=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS;
-    auto slice=[&](int left,int right,COLORREF c){int saved=SaveDC(dc);IntersectClipRect(dc,left,r.top,right,r.bottom);SetTextColor(dc,c);RECT t=r;DrawTextW(dc,text.c_str(),-1,&t,flags);RestoreDC(dc,saved);};
-    if(x0>r.left)slice(r.left,x0,ink);
-    for(int x=x0;x<r.right;x+=3){double t=std::clamp((x-x0)/(double)(x1-x0),0.0,1.0);slice(x,x+3,RGB((int)(96+(52-96)*t),(int)(214+(116-214)*t),255));}
-    SelectObject(dc,of);
-}
 // Tarkov feature switches (33 raid alert, 37 price, 39 map; defined after the feature headers). Their gear buttons are 133/137/139.
 bool featureOn(int id);
 // 모드 설정 page tabs (90 컬러 & 사운드 / 91 단축키): which one is open.
@@ -625,7 +641,7 @@ int modeTab=0;
 // One icon from Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10), centred in r.
 void glyph(HDC dc,wchar_t g,RECT r,HFONT f,COLORREF c){wchar_t s[2]={g,0};textAt(dc,s,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 // Vector strokes stay antialiased while the bell rotates; the halo fades to transparent at its edge.
-void noticeBell(HDC dc,RECT r,COLORREF c,double deg,bool alert,int badge=0,bool gold=false){ /* gold = an answer to this PC's report is waiting */if(!painting::token){glyph(dc,0xEA8F,r,footFont,c);return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;auto state=g.Save();g.TranslateTransform(cx,cy-7.f);g.RotateTransform((float)deg);Gdiplus::Pen pen(painting::color(c),1.7f);painting::roundCaps(pen);Gdiplus::GraphicsPath bell;bell.AddBezier(-7.f,13.f,-5.8f,11.f,-5.8f,10.f,-5.8f,6.f);bell.AddBezier(-5.8f,6.f,-5.8f,1.8f,-3.4f,0.f,0.f,0.f);bell.AddBezier(0.f,0.f,3.4f,0.f,5.8f,1.8f,5.8f,6.f);bell.AddBezier(5.8f,6.f,5.8f,10.f,5.8f,11.f,7.f,13.f);bell.AddLine(7.f,13.f,-7.f,13.f);g.DrawPath(&pen,&bell);g.DrawArc(&pen,-2.2f,13.f,4.4f,3.f,0.f,180.f);g.Restore(state);if(alert){double p=(1.0+std::sin(GetTickCount64()*6.283185307179586/1250.0))/2.0;float x=r.right-(badge>0?12.f:8.f),y=r.top+(badge>0?11.f:8.f),rad=badge>0?9.5f+(float)p*2.5f:6.5f+(float)p*2.f; /* with a number the light breathes around its circle */Gdiplus::GraphicsPath halo;halo.AddEllipse(x-rad,y-rad,rad*2,rad*2);Gdiplus::PathGradientBrush glow(&halo);glow.SetCenterColor(gold?Gdiplus::Color((BYTE)(150+105*p),255,188,60):Gdiplus::Color((BYTE)(150+105*p),255,45,55));Gdiplus::Color edge=gold?Gdiplus::Color(0,255,188,60):Gdiplus::Color(0,255,45,55);INT count=1;glow.SetSurroundColors(&edge,&count);g.FillPath(&glow,&halo);if(badge>0){Gdiplus::SolidBrush red(gold?Gdiplus::Color(255,255,(BYTE)(190+22*p),(BYTE)(70+30*p)):Gdiplus::Color(255,(BYTE)(226+29*p),(BYTE)(58+34*p),(BYTE)(76+30*p)));float rr=8.3f+0.7f*(float)p;g.FillEllipse(&red,x-rr,y-rr,rr*2,rr*2);Gdiplus::Pen ring(Gdiplus::Color(255,13,22,44),1.6f);g.DrawEllipse(&ring,x-rr,y-rr,rr*2,rr*2);wchar_t num[4];swprintf(num,4,badge>9?L"9+":L"%d",badge);Gdiplus::FontFamily fam(L"Segoe UI");Gdiplus::Font nf(&fam,badge>9?9.f:11.f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);Gdiplus::StringFormat sf;sf.SetAlignment(Gdiplus::StringAlignmentCenter);sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);Gdiplus::SolidBrush white(gold?Gdiplus::Color(255,46,32,6):Gdiplus::Color(255,255,255,255));g.DrawString(num,-1,&nf,Gdiplus::RectF(x-rr,y-rr+0.5f,rr*2,rr*2),&sf,&white);return;}Gdiplus::SolidBrush core(Gdiplus::Color((BYTE)(170+85*p),255,(BYTE)(45+40*p),(BYTE)(55+35*p)));float size=3.f+(float)p;g.FillEllipse(&core,x-size,y-size,size*2,size*2);}}
+void noticeBell(HDC dc,RECT r,COLORREF c,double deg,bool alert,int badge=0,bool gold=false){ /* gold = an answer to this PC's report is waiting */if(!painting::token){glyph(dc,0xEA8F,r,footFont,c);return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;auto state=g.Save();g.TranslateTransform(cx,cy-7.f);g.RotateTransform((float)deg);Gdiplus::Pen pen(painting::color(c),1.7f);painting::roundCaps(pen);Gdiplus::GraphicsPath bell;bell.AddBezier(-7.f,13.f,-5.8f,11.f,-5.8f,10.f,-5.8f,6.f);bell.AddBezier(-5.8f,6.f,-5.8f,1.8f,-3.4f,0.f,0.f,0.f);bell.AddBezier(0.f,0.f,3.4f,0.f,5.8f,1.8f,5.8f,6.f);bell.AddBezier(5.8f,6.f,5.8f,10.f,5.8f,11.f,7.f,13.f);bell.AddLine(7.f,13.f,-7.f,13.f);g.DrawPath(&pen,&bell);g.DrawArc(&pen,-2.2f,13.f,4.4f,3.f,0.f,180.f);g.Restore(state);if(alert){double p=(1.0+std::sin(GetTickCount64()*6.283185307179586/1250.0))/2.0;float x=r.right-(badge>0?12.f:8.f),y=r.top+(badge>0?11.f:8.f),rad=badge>0?9.5f+(float)p*2.5f:6.5f+(float)p*2.f; /* with a number the light breathes around its circle */Gdiplus::GraphicsPath halo;halo.AddEllipse(x-rad,y-rad,rad*2,rad*2);Gdiplus::PathGradientBrush glow(&halo);glow.SetCenterColor(gold?Gdiplus::Color((BYTE)(150+105*p),255,188,60):Gdiplus::Color((BYTE)(150+105*p),255,45,55));Gdiplus::Color edge=gold?Gdiplus::Color(0,255,188,60):Gdiplus::Color(0,255,45,55);INT count=1;glow.SetSurroundColors(&edge,&count);g.FillPath(&glow,&halo);if(badge>0){Gdiplus::SolidBrush red(gold?Gdiplus::Color(255,255,(BYTE)(190+22*p),(BYTE)(70+30*p)):Gdiplus::Color(255,(BYTE)(226+29*p),(BYTE)(58+34*p),(BYTE)(76+30*p)));float rr=8.3f+0.7f*(float)p;g.FillEllipse(&red,x-rr,y-rr,rr*2,rr*2);Gdiplus::Pen ring(Gdiplus::Color(255,15,25,54),1.6f);g.DrawEllipse(&ring,x-rr,y-rr,rr*2,rr*2);wchar_t num[4];swprintf(num,4,badge>9?L"9+":L"%d",badge);Gdiplus::FontFamily fam(L"Segoe UI");Gdiplus::Font nf(&fam,badge>9?9.f:11.f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);Gdiplus::StringFormat sf;sf.SetAlignment(Gdiplus::StringAlignmentCenter);sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);Gdiplus::SolidBrush white(gold?Gdiplus::Color(255,46,32,6):Gdiplus::Color(255,255,255,255));g.DrawString(num,-1,&nf,Gdiplus::RectF(x-rr,y-rr+0.5f,rr*2,rr*2),&sf,&white);return;}Gdiplus::SolidBrush core(Gdiplus::Color((BYTE)(170+85*p),255,(BYTE)(45+40*p),(BYTE)(55+35*p)));float size=3.f+(float)p;g.FillEllipse(&core,x-size,y-size,size*2,size*2);}}
 // Sidebar icons per menu id: home, sliders, gamepad, bell, download, power.
 wchar_t navGlyph(int id){return id==79?0xE7B7:id==89?0xE9D9:id==88?0xE945:id==86?0xE7F4:id==40?0xE80F:id==32?0xE9E9:id==41?0xE7FC:id==44?0xEA8F:id==38?0xE896:id==31?0xE7E8:id==50?0xE713:0;}
 HWND tips=nullptr; // one dark tooltip for the footer icons and the icon buttons (iconButton)
@@ -644,14 +660,24 @@ void iconButton(HWND b,wchar_t icon){if(!b){return;}SetPropW(b,L"BlueAsh.Icon",(
 // Drop-downs keep the system list but draw their closed box themselves: a rounded dark field, the choice, a chevron
 // (the themed control paints a light frame that no colour message reaches). The open list uses WM_CTLCOLORLISTBOX.
 // Parent surface is explicit: dashboard rows and settings switches sit inside panels, profile/game cards sit on the canvas.
+// Which mode the dashboard shows as on (BLUEASH_SHOW_GAME: the test build shows game mode without touching the screen).
+bool gameModeShown(){
+#ifdef BLUEASH_TT
+    if(getenv("BLUEASH_SHOW_GAME"))return true;
+#endif
+    return active&&fps;}
+const COLORREF heroTrack=RGB(8,16,38);HBRUSH heroTrackBrush=CreateSolidBrush(heroTrack);
+POINT pressedAt={-1,-1}; // where the mouse went down on a button (its own coordinates); -1 after a key
+bool onCardGear(HWND card,bool click=false){POINT p=pressedAt;if(!click){GetCursorPos(&p);ScreenToClient(card,&p);}RECT r;GetClientRect(card,&r);return p.x>=r.right-50&&p.x<r.right&&p.y>=0&&p.y<50;} // the gear in a dashboard game card's top right corner
+std::wstring featureState(int id,int& tone); // after the features: what a dashboard tile says; tone 1 good, 0 quiet, 2 look at it
 HBRUSH buttonSurface(HWND child){
  // A page's button sitting on a lighter inner box (rowFill) says so (BlueAsh.OnRow): painting its corners in the page's
  // panel colour showed as dark squares sticking out around it.
  HWND parent=GetParent(child);if(parent!=win)return GetPropW(child,L"BlueAsh.OnRow")?rowBrush:panelBrush;POINT p={};MapWindowPoints(child,win,&p,1);
  if(p.x<220)return sidebarBrush;
  int cid=GetDlgCtrlID(child);if((cid>=82&&cid<=85)||cid==87||cid==38)return backgroundBrush; // window controls sit on the bare background on every page
- int id=GetDlgCtrlID(child);if(mainPage==0&&(id==63||id==64||id==65||id==66||id==69))return rowBrush; // game rows sit on their own cards
- if(mainPage==9||(mainPage==0&&(id==271||id==272||id==273||id==274||id==34||id==63||id==64||id==65||id==66||id==69||id==75||id==76||id==67||id==68||id==70||id==10||id==11||id==61||id==62))||(id>=95&&id<=97))return panelBrush;
+ int id=cid;if(mainPage==1&&id!=42&&id!=43&&id!=45&&id!=94)return panelBrush; // feature rows share one panel
+ if(mainPage==9||(mainPage==0&&(id==271||id==34||id==75||id==70||id==10||id==11||id==61||id==62))||(id>=95&&id<=97))return panelBrush;
  return backgroundBrush;
 }
 HWND hoverControl=nullptr;WNDPROC buttonBase=nullptr;
@@ -695,16 +721,17 @@ void softBox(HDC dc,RECT r,COLORREF fill,COLORREF edge,double k,int radius){if(k
     Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);Gdiplus::GraphicsPath p;painting::path(p,r,radius);
     BYTE a=(BYTE)std::lround(255*k);Gdiplus::SolidBrush b(Gdiplus::Color(a,GetRValue(fill),GetGValue(fill),GetBValue(fill)));g.FillPath(&b,&p);if(edge!=fill){Gdiplus::Pen pen(Gdiplus::Color(a,GetRValue(edge),GetGValue(edge),GetBValue(edge)),1.f);g.DrawPath(&pen,&p);}}
 void switchTick(){ULONGLONG now=GetTickCount64();bool moving=false;for(auto& [h,a]:switchAnims){if(now-a.start<230){moving=true;InvalidateRect(h,nullptr,FALSE);}}if(!moving){KillTimer(win,0xB1C);}}
-// A switch at position pos (0 off .. 1 on): the track fades from the field colour to cobalt as the knob slides.
-void drawSwitch(HDC dc,RECT track,double pos,bool hover){int cy=(track.top+track.bottom)/2;COLORREF edge=painting::mixColor(hover?RGB(64,104,196):line,blue,pos);
-    roundBox(dc,track,painting::mixColor(well,blue,pos),edge,24);int k=(int)std::lround(track.left+3+(track.right-21-(track.left+3))*pos);painting::circle(dc,{k,cy-9,k+18,cy+9},painting::mixColor(muted,RGB(255,255,255),pos),CLR_NONE);}
+// A switch at position pos (0 off .. 1 on): the track fades from grey to cobalt as the knob slides.
+void drawSwitch(HDC dc,RECT track,double pos,bool hover){int cy=(track.top+track.bottom)/2;COLORREF fill=painting::mixColor(hover?RGB(80,94,136):RGB(62,75,112),blue,pos); // off: lighter than any row or button it sits on
+    roundBox(dc,track,fill,fill,24);int k=(int)std::lround(track.left+3+(track.right-21-(track.left+3))*pos);painting::circle(dc,{k,cy-9,k+18,cy+9},painting::mixColor(RGB(198,206,224),RGB(255,255,255),pos),CLR_NONE);}
 HWND drawingButton=nullptr; // the owner-drawn button being painted (drawButtonTo), for drawRow's switch
 LRESULT CALLBACK buttonProc(HWND h,UINT m,WPARAM w,LPARAM l){
  // No erase: WM_DRAWITEM paints the whole button off-screen (drawButton). Filling here first showed as a flicker on every
  // click, hover and switch.
  if(m==WM_ERASEBKGND){return 1;}
+ if(m==WM_LBUTTONDOWN||m==WM_LBUTTONDBLCLK)pressedAt={(short)LOWORD(l),(short)HIWORD(l)};else if(m==WM_KEYDOWN)pressedAt={-1,-1};
  if(m==WM_LBUTTONDBLCLK)m=WM_LBUTTONDOWN;
- if(m==WM_SETCURSOR&&GetParent(h)==win){int id=GetDlgCtrlID(h);if(id==81||id==82||id==83||id==84||id==85||id==38||id==99||id==94||id==87||id==50||id==74||id==31||id==75||id==76){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}
+ if(m==WM_SETCURSOR&&GetParent(h)==win){int id=GetDlgCtrlID(h);if(id==81||id==82||id==83||id==84||id==85||id==38||id==99||id==94||id==87||id==50||id==74||id==31||id==75){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}
  if(m==WM_MOUSEMOVE&&IsWindowEnabled(h)&&hoverControl!=h){HWND previous=hoverControl;hoverControl=h;if(previous)InvalidateRect(previous,nullptr,FALSE);TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,h,0};TrackMouseEvent(&track);InvalidateRect(h,nullptr,FALSE);}
  if(m==WM_MOUSELEAVE&&hoverControl==h){hoverControl=nullptr;InvalidateRect(h,nullptr,FALSE);}
  if(m==WM_NCDESTROY&&hoverControl==h)hoverControl=nullptr;
@@ -761,7 +788,7 @@ WNDPROC editBase=nullptr;
 LRESULT CALLBACK editProc(HWND h,UINT m,WPARAM w,LPARAM l){
     // A multi-line box without its scroll bar ignores the wheel: scroll it here (3 lines a notch).
     if(m==WM_MOUSEWHEEL&&(GetWindowLongW(h,GWL_STYLE)&(ES_MULTILINE|WS_VSCROLL))==ES_MULTILINE){SendMessageW(h,EM_LINESCROLL,0,-3*GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA);return 0;}
-    LRESULT x=CallWindowProcW(editBase,h,m,w,l);
+    LRESULT x=CallWindowProcW(editBase,h,m,w,l);if(GetPropW(h,L"BlueAsh.Plain"))return x; // its page draws the box around it
     // One-line boxes taller than their text: the text sat at the top. Shrink the client area to one line, centred
     // (rects here are in design units; the font is the physical-size copy, so its height is scaled down).
     bool single=!(GetWindowLongW(h,GWL_STYLE)&ES_MULTILINE);
@@ -770,7 +797,7 @@ LRESULT CALLBACK editProc(HWND h,UINT m,WPARAM w,LPARAM l){
     // WM_PRINT (snapshots, PrintWindow) carries its own DC: the frame and bands go there too, never Windows' default edges.
     bool print=(m==WM_PRINT&&(l&PRF_NONCLIENT));
     RECT wr;if((m==WM_NCPAINT||m==WM_PAINT||m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_MOUSEMOVE||print)&&GetWindowRect(h,&wr)){HDC dc=print?(HDC)w:GetWindowDC(h);RECT r=wr;OffsetRect(&r,-r.left,-r.top);
-        HBRUSH b=CreateSolidBrush(GetFocus()==h?blue:line),in=CreateSolidBrush(panel);
+        HBRUSH b=CreateSolidBrush(GetFocus()==h?blue:RGB(52,78,146)),in=CreateSolidBrush(panel);
         // the bands above and below the centred line are non-client now: paint them the box colour
         // (everything around the client: the classic client edge would otherwise leave a thin inner frame on all four sides)
         // the kept-out client rect is taken in physical pixels and rounded inward, so no edge pixel survives the fill
@@ -812,17 +839,18 @@ void newBadge(HDC dc,int x,int cy){RECT b={x,cy-9,x+38,cy+9};roundBox(dc,b,RGB(2
 // Set by TarkovKeys: why the map key is not in the game's screenshot keys (no "my position"), shown in amber on the 인게임 지도 row.
 std::wstring mapShotWarn;
 void drawRow(HDC dc,RECT r,int id,const std::wstring& value,int pill){
-    bool dashboardRow=id==63||id==64;const wchar_t* title=dashboardRow?i18n::text(id==63?L"타르코프":L"배그"):featureTitle(id);
-    const wchar_t* note=dashboardRow?featureTitle(id==63?33:47):featureNote(id);bool warn=id==39&&!mapShotWarn.empty();if(warn)note=mapShotWarn.c_str();RECT t={r.left+18,r.top,r.right-(pill>=0?84:96),r.bottom};
+    const wchar_t* title=featureTitle(id);
+    const wchar_t* note=featureNote(id);bool warn=id==39&&!mapShotWarn.empty();if(warn)note=mapShotWarn.c_str();RECT t={r.left+18,r.top,r.right-(pill>=0?84:96),r.bottom};
     int mid=(r.top+r.bottom)/2;
-    if(dashboardRow){RECT tile={r.left+10,mid-28,r.left+66,mid+28};int game=id==63?0:1;
-        if(!painting::art(dc,tile,gameart::get(game),16,gameart::anchor[game])){roundBox(dc,tile,tint,tint,14);RECT pad=tile;InflateRect(&pad,-12,-12);if(!painting::gamepad(dc,pad,blue,2.f))glyph(dc,0xE7FC,tile,tileFont,blue);}t.left=r.left+82;}
     if(id==34)t.left=r.left+4;
     // 게임 도우미 features: an icon tile per kind of tool - the same picture and colour in every game (alert, price, map, hideout, aim)
     {int kind=-1;COLORREF col=0;switch(id){case 33:kind=0;col=RGB(255,186,82);break;case 37:kind=1;col=RGB(70,208,146);break;case 39:kind=2;col=RGB(92,170,255);break;case 46:kind=3;col=RGB(172,138,255);break;
         case 47:kind=0;col=RGB(255,186,82);break;case 48:kind=2;col=RGB(92,170,255);break;case 79:kind=4;col=RGB(255,104,134);break;case 93:kind=5;col=RGB(64,206,214);break;}
-     if(kind>=0&&painting::token){RECT tile={r.left+14,mid-20,r.left+54,mid+20};painting::feature(dc,tile,kind,col,rowFill);t.left=r.left+70;}}
-    if(note&&r.bottom-r.top>=50){RECT a=t;a.top=dashboardRow?mid-26:a.top+9;a.bottom=a.top+24;textAt(dc,title,a,dashboardRow?sectionFont:boldFont,ink);if(((id==79&&aimLabNew())||(id==93&&soundNew())))newBadge(dc,a.left+std::min(textWidth(dc,boldFont,title),(int)(a.right-a.left)-46)+10,(a.top+a.bottom)/2);a.top=a.bottom+2;a.bottom=dashboardRow?a.top+26:r.bottom-8;textAt(dc,note,a,smallFont,warn?RGB(255,186,82):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+     if(kind>=0&&painting::token){RECT tile={r.left+14,mid-20,r.left+54,mid+20};painting::feature(dc,tile,kind,col,panel);t.left=r.left+70;}}
+    // One long "name · what it means" line on a tall row: the name, and the meaning under it.
+    std::wstring whole=title?i18n::text(title):L"";size_t dot=whole.find(L" · ");
+    if(!note&&dot!=std::wstring::npos&&r.bottom-r.top>=70){textAt(dc,whole.substr(0,dot),{t.left,r.top+11,t.right,r.top+35},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,whole.substr(dot+3),{t.left,r.top+36,t.right,r.bottom-6},smallFont,muted,DT_LEFT|DT_WORDBREAK);}
+    else if(note&&r.bottom-r.top>=50){RECT a=t;a.top+=9;a.bottom=a.top+24;textAt(dc,title,a,boldFont,ink);if(((id==79&&aimLabNew())||(id==93&&soundNew())))newBadge(dc,a.left+std::min(textWidth(dc,boldFont,title),(int)(a.right-a.left)-46)+10,(a.top+a.bottom)/2);a.top=a.bottom+2;a.bottom=r.bottom-8;textAt(dc,note,a,smallFont,warn?RGB(255,186,82):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
     else textAt(dc,title,t,smallFont,ink);
     int cy=(r.top+r.bottom)/2;
     // Toggles are a switch (cobalt track, knob right when on); rows that open something end in "value  >".
@@ -845,36 +873,35 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
     int id=(int)ds->CtlID;bool home=GetParent(ds->hwndItem)==win;
     // Buttons on the bare canvas copy the backdrop under them: the window's own, and the profile tabs (90/91, children of a page).
     {HBRUSH surface=buttonSurface(ds->hwndItem);POINT inWin={};MapWindowPoints(ds->hwndItem,win,&inWin,1);bool canvas=(home&&(surface==backgroundBrush||surface==sidebarBrush))||(!home&&(id==90||id==91));
-        if(!(canvas&&copyBackdrop(dc,r,inWin))){SetBrushOrgEx(dc,-origin.x,-origin.y,nullptr);FillRect(dc,&r,surface);}}
+        if(!home&&(id==90||id==91)){static HBRUSH track=CreateSolidBrush(bg);FillRect(dc,&r,track);}else if(!(canvas&&copyBackdrop(dc,r,inWin))){SetBrushOrgEx(dc,-origin.x,-origin.y,nullptr);FillRect(dc,&r,surface);}}
     bool gameCard=home&&(id==42||id==43||id==45),card=id==1||id==2||gameCard;
     int navPage=id==40?0:id==41?1:id==32?2:id==38?4:id==44?5:id==50?9:id==74?10:id==81?12:id==86?14:id==88?15:id==89?17:-1;bool tab=!home&&(id==90||id==91);
-    // GWLP_USERDATA 1 marks a page's main action (저장): filled cobalt.
-    bool nav=(home&&navPage>=0)||tab,primary=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==1;
-    bool selected=tab?modeTab==id-90:gameCard?(id==45?mainPage==16:selectedGame==(id==43?1:0)&&mainPage!=16):(nav?(mainPage==navPage||(navPage==1&&((mainPage>=6&&mainPage<=8)||mainPage==11||mainPage==13||mainPage==16||mainPage==18||mainPage==19))):(card&&(active?(id==2)==fps:id==1)));COLORREF accent=blue;
+    // GWLP_USERDATA 1 marks a page's main action (저장): filled cobalt; 4 the picked one of a set (tabs, presets): a quieter blue.
+    bool nav=(home&&navPage>=0)||tab,primary=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==1,chosen=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==4;
+    bool selected=chosen?true:tab?modeTab==id-90:gameCard?(id==45?mainPage==16:selectedGame==(id==43?1:0)&&mainPage!=16):(nav?(mainPage==navPage||(navPage==1&&((mainPage>=6&&mainPage<=8)||mainPage==11||mainPage==13||mainPage==16||mainPage==18||mainPage==19))):(card&&(id==2)==gameModeShown()));
     bool pressed=(ds->itemState&ODS_SELECTED)!=0,hover=hoverControl==ds->hwndItem;Motion mo=motionOf(ds->hwndItem,hover,pressed);double mh=mo.hover,mp=mo.press;
     if(home&&id==94){drawTarkovSetup(dc,r,mh,mp);return;}
     if(home&&id==99){ // the dashboard's new-version strip: the whole strip starts the update
-        roundBox(dc,r,painting::mixColor(RGB(16,32,70),RGB(24,46,98),mh),painting::mixColor(RGB(48,86,176),RGB(84,132,255),mh),(r.bottom-r.top)/2);
+        roundBox(dc,r,painting::mixColor(RGB(21,36,79),RGB(32,53,115),mh),painting::mixColor(RGB(48,86,176),RGB(84,132,255),mh),(r.bottom-r.top)/2);
         int cy=(r.top+r.bottom)/2;glyph(dc,0xE896,{r.left+12,cy-14,r.left+40,cy+14},iconFont,RGB(120,166,255));
         std::wstring btn=i18n::text(L"지금 업데이트");SIZE bs={};{HGDIOBJ o=SelectObject(dc,smallBold);GetTextExtentPoint32W(dc,btn.c_str(),(int)btn.size(),&bs);SelectObject(dc,o);}
         RECT pill={r.right-6-(int)bs.cx-28,r.top+6,r.right-6,r.bottom-6};roundBox(dc,pill,painting::mixColor(blue,RGB(78,134,255),std::max(mh,mp)),CLR_NONE,(pill.bottom-pill.top)/2);
         textAt(dc,btn,pill,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         textAt(dc,i18n::text(L"새 버전 ")+updateVersion,{r.left+46,r.top,pill.left-10,r.bottom},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         return;}
-    if(home&&(id==75||id==76)){ // "?" help: a thin ring that lights up on hover
+    if(home&&id==75){ // "?" help: a thin ring that lights up on hover
         bool on=hover||pressed||(helpCard&&helpFor==id);int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;RECT ring={cx-10,cy-10,cx+10,cy+10};COLORREF c=on?ink:muted;
         // The Windows icon font's circled question mark (as in the preview): thin ring, light "?".
         auto mark=[&](HDC d,RECT q,COLORREF k){(void)q;glyph(d,0xE9CE,{ring.left-4,ring.top-4,ring.right+4,ring.bottom+4},footFont,k);};
-        if(on)painting::iconGlow(dc,r,RGB(120,160,255),3,1.6,[&](HDC d,RECT q){mark(d,q,RGB(255,255,255));});
         mark(dc,r,c);return;
     }
-    if(home&&id==38){bool open=mainPage==4,on=hover||pressed;if(open)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(on)roundBox(dc,r,well,line,12);{COLORREF k=open?RGB(164,199,255):on?ink:updateReady?RGB(196,214,255):muted;if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;
+    if(home&&id==38){bool open=mainPage==4,on=hover||pressed;if(open)roundBox(dc,r,RGB(29,48,106),RGB(63,111,214),12);else if(on)roundBox(dc,r,well,line,12);{COLORREF k=open?RGB(164,199,255):on?ink:updateReady?RGB(196,214,255):muted;if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;
             float dy=updateReady?(float)(1.6*std::sin(GetTickCount64()/1000.0*3.14159265*1.25)):0.f;Gdiplus::Pen pen(painting::color(k),1.7f);painting::roundCaps(pen);pen.SetLineJoin(Gdiplus::LineJoinRound);
             g.DrawLine(&pen,cx,cy-7.5f+dy,cx,cy+2.5f+dy);Gdiplus::PointF head[]={{cx-4.2f,cy-1.6f+dy},{cx,cy+2.8f+dy},{cx+4.2f,cy-1.6f+dy}};g.DrawLines(&pen,head,3);
             Gdiplus::GraphicsPath tray;tray.AddLine(cx-8.f,cy+2.f,cx-8.f,cy+5.5f);tray.AddArc(cx-8.f,cy+3.5f,4.f,4.f,180.f,-90.f);tray.AddLine(cx-6.f,cy+7.5f,cx+6.f,cy+7.5f);tray.AddArc(cx+4.f,cy+3.5f,4.f,4.f,90.f,-90.f);tray.AddLine(cx+8.f,cy+5.5f,cx+8.f,cy+2.f);g.DrawPath(&pen,&tray);}
          else glyph(dc,0xE896,r,iconFont,k);}
         if(updateReady){RECT disc={r.right-15,r.top+3,r.right-1,r.top+17};if(!painting::circle(dc,disc,blue,CLR_NONE)||!painting::exclaim(dc,disc,RGB(255,255,255))){textAt(dc,L"!",disc,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}return;}
-    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=bellUnseen();if(maintenanceMenu)roundBox(dc,r,RGB(23,43,83),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount(),replyNew());return;}
+    if(home&&id==87){bool on=hover||pressed||maintenanceMenu,alert=bellUnseen();if(maintenanceMenu)roundBox(dc,r,RGB(29,48,106),RGB(63,111,214),12);else if(hover||pressed)roundBox(dc,r,well,line,12);COLORREF color=alert?RGB(164,199,255):on?ink:muted;ULONGLONG elapsed=noticeBellAt?GetTickCount64()-noticeBellAt:9999;double deg=elapsed<1050?28.0*std::sin(elapsed*3.14159265358979/150.0)*std::pow(1.0-elapsed/1050.0,1.35):0;noticeBell(dc,r,color,deg,alert,bellCount(),replyNew());return;}
     if(home&&(id>=82&&id<=85)){
         // Window controls drawn by BlueAsh (no Windows title bar): language pill "KO ⌄", minimize, close.
         bool on=hover||pressed||(id==82&&languageMenu);COLORREF k=on?RGB(242,246,255):RGB(170,178,196);
@@ -892,99 +919,90 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         return;
     }
     if(home&&(id==81||id==50||id==74||id==31)){
-        // Footer icons: one 20 px symbol centred in the 48 px button, all the same quiet grey. Hover makes it glow white
-        // (완전 종료 glows red, the one action that quits); the open page keeps a quiet tile.
-        COLORREF c=RGB(150,159,178),lit=id==31?RGB(255,128,138):id==81?RGB(255,214,168):RGB(242,246,255);
+        // Footer icons: one 20 px symbol centred in the 48 px button, all the same quiet grey. Hover brightens it on a
+        // quiet tile (완전 종료 turns red, the one action that quits); the open page keeps the tile.
+        COLORREF c=id==81?RGB(226,198,166):RGB(150,159,178),lit=id==31?RGB(255,128,138):id==81?RGB(255,226,190):RGB(242,246,255);
         bool on=hover||pressed;
         int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;RECT symbol={cx-12,cy-12,cx+12,cy+12};
         // The bug and the power sign drew larger than the gear and the cup: drawn a little smaller to match them.
         RECT small={symbol.left+1,symbol.top+1,symbol.right-1,symbol.bottom-1};
-        auto icon=[&](HDC d,RECT q,COLORREF k){if(id==74)painting::bug(d,small,k);else if(id==81)painting::coffee(d,symbol,k,GetTickCount64()/1000.0);else glyph(d,navGlyph(id),q,id==31?footSmall:footFont,k);};
-        // The icon itself gives off light: its own shape, blurred, in its glow colour under the crisp icon.
-        // The open page (설정, 문제·건의, 후원) keeps the same glow as hover, no tile or focus box around it.
+        auto icon=[&](HDC d,RECT q,COLORREF k){if(id==74)painting::bug(d,small,k);else if(id==81)painting::coffee(d,{symbol.left+1,symbol.top-3,symbol.right+1,symbol.bottom-3}/* the steam is faint, so the cup itself is what lines up with its neighbours */,k,GetTickCount64()/1000.0);else glyph(d,navGlyph(id),q,id==31?footSmall:footFont,k);};
         double lv=selected?1.0:std::max(mh,mp);(void)on;
-        if(lv>.02)painting::iconGlow(dc,r,id==31?RGB(255,70,90):id==81?RGB(255,150,70):RGB(150,185,255),4,(id==31||id==81?2.2:1.9)*lv,[&](HDC d,RECT q){icon(d,q,RGB(255,255,255));});
+        RECT tile={cx-20,cy-20,cx+20,cy+20};softBox(dc,tile,well,well,lv,16);
         icon(dc,r,painting::mixColor(c,lit,lv));return;
     }
     if(!home&&(GetWindowLongW(ds->hwndItem,GWL_STYLE)&BS_TYPEMASK)==BS_OWNERDRAW&&(GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==2||GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==3)){
         // A page switch (settings_ui.h pageSwitch): the dashboard's track and knob, then its label.
-        bool on=GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==3,hover=hoverControl==ds->hwndItem;int cy=(r.top+r.bottom)/2;RECT track={r.left+2,cy-12,r.left+52,cy+12};
+        bool on=GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==3,hover=hoverControl==ds->hwndItem;int cy=(r.top+r.bottom)/2;bool atEnd=GetPropW(ds->hwndItem,L"BlueAsh.Right")!=nullptr;RECT track=atEnd?RECT{r.right-52,cy-12,r.right-2,cy+12}:RECT{r.left+2,cy-12,r.left+52,cy+12}; // BlueAsh.Right: label first, the switch at the end of the row
         drawSwitch(dc,track,switchPos(ds->hwndItem,on),hover);
-        wchar_t label[256];GetWindowTextW(ds->hwndItem,label,256);textAt(dc,label,{r.left+66,r.top,r.right-4,r.bottom},smallFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        wchar_t label[256];GetWindowTextW(ds->hwndItem,label,256);textAt(dc,label,atEnd?RECT{r.left,r.top,r.right-66,r.bottom}:RECT{r.left+66,r.top,r.right-4,r.bottom},smallFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=track;InflateRect(&focus,3,3);painting::outline(dc,focus,blue,28);}
         return;
     }
-    if(home&&id>=271&&id<=274){
-        // 현재 상태 tiles (dashboard footer): mode (with its shortcut) · screen (gamma) · browser volume · game alerts on.
-        // The mode tile is lit like the chosen card; each tile opens its page.
-        bool lit=id==271,on=hover||pressed;const auto& now=active?appliedProfile:profiles[0];
-        double lv=std::max(mh,mp);(void)on;roundBox(dc,r,lit?RGB(18,38,90):painting::mixColor(painting::mixColor(rowFill,well,lv),tint,mp*.6),lit?RGB(50,96,210):painting::mixColor(line,RGB(64,104,196),lv),16);
-        int mid=(r.top+r.bottom)/2;RECT icon={r.left+10,mid-18,r.left+48,mid+18};COLORREF ic=lit?RGB(96,150,255):RGB(214,222,240);
-        std::wstring title,sub;
-        if(id==271){title=active&&fps?i18n::text(L"게임 모드"):i18n::text(L"일반 모드");sub=hotkeyRegistered?std::wstring(i18n::text(L"모드 변경 단축키"))+L" · "+hotkeyName():std::wstring(i18n::text(L"등록 실패 · 눌러서 다른 키 선택"));
-            if(!(active&&fps?painting::gamepad(dc,{icon.left+2,icon.top+6,icon.right-2,icon.bottom-6},ic,2.2f):painting::headphones(dc,{icon.left+5,icon.top+3,icon.right-5,icon.bottom-3},ic,2.2f))){glyph(dc,0xE7F6,icon,footFont,ic);}}
-        else if(id==272){title=i18n::text(L"화면 설정");sub=i18n::text(L"감마 ")+settings::gammaText(now.gamma);glyph(dc,0xE7F4,icon,footFont,ic);}
-        else if(id==273){title=i18n::text(L"브라우저 볼륨");sub=std::to_wstring(now.volume)+L"%";glyph(dc,now.volume==0?0xE74F:0xE995,icon,footFont,ic);}
-        else{int n=(featureOn(33)?1:0)+(pubgJoinOn?1:0);title=i18n::text(L"게임 알림");sub=i18n::text(L"켜진 알림 · ")+std::to_wstring(n);glyph(dc,0xEA8F,icon,footFont,ic);}
-        int textRight=r.right-30;
-        textAt(dc,title,{r.left+54,mid-21,textRight,mid},smallBold,lit?RGB(118,160,255):ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(dc,sub,{r.left+54,mid+1,textRight,mid+21},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        if(lit){int cx=r.right-20;painting::glow(dc,{cx-12,mid-12,cx+12,mid+12},RGB(70,130,255),150);painting::circle(dc,{cx-4,mid-4,cx+4,mid+4},RGB(110,160,255),CLR_NONE);}
-        else glyph(dc,0xE76C,{r.right-30,r.top,r.right-8,r.bottom},iconFont,on?ink:muted);
-        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=r;InflateRect(&focus,-3,-3);painting::outline(dc,focus,blue,14);}
+    if(home&&(id==1||id==2)){ // the mode switch: two halves on one dark track, the current one cobalt
+        FillRect(dc,&r,heroTrackBrush);double lv=std::max(mh,mp);
+        if(selected){COLORREF c=painting::mixColor(blue,RGB(78,114,255),lv);roundBox(dc,r,c,c,14);}else softBox(dc,r,well,well,lv,14);
+        const wchar_t* name=i18n::text(id==1?L"일반 모드":L"게임 모드");COLORREF k=selected?RGB(255,255,255):painting::mixColor(muted,ink,lv);
+        int tw=std::min(textWidth(dc,boldFont,name),(int)(r.right-r.left)-62),x=(r.left+r.right-tw-34)/2,cy=(r.top+r.bottom)/2;
+        if(id==1)painting::headphones(dc,{x,cy-11,x+22,cy+11},k,1.9f);else painting::gamepad(dc,{x-2,cy-9,x+24,cy+9},k,1.9f);
+        textAt(dc,name,{x+34,r.top,r.right-8,r.bottom},boldFont,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=r;InflateRect(&focus,-3,-3);painting::outline(dc,focus,ink,12);}
         return;
     }
-    COLORREF fill=primary||(tab&&selected)?blue:selected?tint:panel; // the open tab is filled cobalt like 저장
-    if(!selected)fill=painting::mixColor(fill,primary?RGB(67,119,255):well,mh);
-    fill=painting::mixColor(fill,primary?RGB(25,76,215):tint,mp);
-    // Sidebar items are plain text with an icon; the open one gets a cobalt tint and a bar on its left edge.
+    if(home&&id==271){ // the shortcut line over the mode name: opens the shortcut tab
+        std::wstring sub=hotkeyRegistered?std::wstring(i18n::text(L"모드 변경 단축키"))+L" · "+hotkeyName():std::wstring(i18n::text(L"등록 실패 · 눌러서 다른 키 선택"));COLORREF k=painting::mixColor(hotkeyRegistered?RGB(157,178,255):danger,ink,std::max(mh,mp));
+        int w=std::min(textWidth(dc,smallBold,sub.c_str()),(int)(r.right-r.left)-30);textAt(dc,sub,{r.left+6,r.top,r.left+8+w,r.bottom},smallBold,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        glyph(dc,0xE76C,{r.left+8+w,r.top,r.left+28+w,r.bottom},smallerFont(iconFont,6),k);
+        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT))painting::outline(dc,r,blue,12);
+        return;
+    }
+    if(home&&(id==63||id==64)){ // a game on the dashboard: its cover, the alert it gives and the switch for it; in colour while the alert is on
+        int game=id==63?0:1;bool on=game?pubgJoinOn:featureOn(33);auto* image=gameart::get(game);double pos=switchPos(ds->hwndItem,on);
+        if(!painting::poster(dc,r,image,gameart::anchor[game],std::min(1.0,.25+.75*pos+.15*mh),false,panel,blue,false,.42))roundBox(dc,r,panel,line,22);
+        RECT gear={r.right-46,r.top+12,r.right-12,r.top+46};painting::glass(dc,gear,34,hover&&onCardGear(ds->hwndItem)?230:150);glyph(dc,0xE713,gear,iconFont,ink);
+        textAt(dc,i18n::text(game?L"배그":L"타르코프"),{r.left+18,r.bottom-88,r.right-18,r.bottom-58},cardFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        {const wchar_t* t=featureTitle(game?47:33);bool two=textWidth(dc,smallFont,t)>r.right-r.left-96;textAt(dc,t,{r.left+18,r.bottom-54,r.right-74,r.bottom-10},smallFont,RGB(196,204,222),two?DT_LEFT|DT_WORDBREAK:DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+        drawSwitch(dc,{r.right-66,r.bottom-44,r.right-16,r.bottom-20},pos,hover);
+        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=r;InflateRect(&focus,-5,-5);painting::outline(dc,focus,ink,18);}
+        return;
+    }
+    if(home&&(id==65||(id>=272&&id<=274))){ // a feature with its live state
+        double lv=std::max(mh,mp);roundBox(dc,r,painting::mixColor(panel,rowFill,lv),painting::mixColor(line,RGB(52,78,146),lv),22);
+        COLORREF col=id==65?RGB(92,170,255):id==272?RGB(118,214,120):id==273?RGB(255,186,82):RGB(172,138,255);
+        RECT tile={r.left+16,r.top+16,r.left+56,r.top+56};COLORREF back=painting::mixColor(panel,col,.16);roundBox(dc,tile,back,back,14);glyph(dc,id==65?0xE8EA:navGlyph(id==272?86:id==273?88:89),tile,footFont,col);
+        glyph(dc,0xE76C,{r.right-36,r.top+22,r.right-14,r.top+50},iconFont,painting::mixColor(muted,ink,lv));
+        wchar_t name[128]={};GetWindowTextW(ds->hwndItem,name,128);textAt(dc,name,{r.left+16,r.top+66,r.right-12,r.top+90},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        int tone=0;std::wstring state=featureState(id,tone);COLORREF dot=tone==1?RGB(70,208,146):tone==2?RGB(255,186,82):RGB(108,120,148);int cy=r.top+103;
+        painting::circle(dc,{r.left+17,cy-4,r.left+25,cy+4},dot,CLR_NONE);textAt(dc,state,{r.left+32,cy-11,r.right-12,cy+11},smallFont,tone==2?dot:muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=r;InflateRect(&focus,-4,-4);painting::outline(dc,focus,blue,18);}
+        return;
+    }
+    if(gameCard){ // the game's own cover fills the card, its name at the bottom
+        int game=id==45?-1:id==43?1:0;auto* image=game<0?nullptr:gameart::get(game);bool down=id==42&&maintenance.current==1; /* Tarkov maintenance shows on this card (not the bell) */
+        if(!painting::poster(dc,r,image,image?gameart::anchor[game]:.5f,std::max(mh,mp),selected,panel,blue,down))roundBox(dc,r,selected?tint:panel,selected?blue:line,22);
+        if(game<0)glyph(dc,0xE8C1,{r.left+20,r.top+18,r.left+56,r.top+54},tileFont,selected?ink:muted);
+        const wchar_t* name=i18n::text(id==42?L"타르코프":id==45?L"모드 번역":L"배그");const wchar_t* about=i18n::text(down?L"서버 점검 중입니다. 끝나면 알려 드릴게요. 휴대폰을 연결해 두면 휴대폰으로도 알려 드려요.":id==42?L"레이드 알림 · 시세 · 지도 · 은신처":id==45?L"모드의 영어 메뉴·설명을 번역":L"탑승 알림 · 지도 표시");
+        bool two=!down&&textWidth(dc,smallFont,about)>(r.right-r.left-36)*9/8;int y=r.bottom-(down?100:two?82:64); // a long translation takes two lines rather than tiny letters
+        textAt(dc,name,{r.left+20,y,r.right-(id==43&&pubgNew()?66:20),y+30},cardFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if(id==43&&pubgNew())newBadge(dc,r.left+30+textWidth(dc,cardFont,name),y+16);
+        textAt(dc,about,{r.left+20,y+30,r.right-16,r.bottom-(down?10:12)},down?captionFont:smallFont,down?RGB(255,206,206):RGB(196,204,222),down||two?DT_LEFT|DT_WORDBREAK:DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if((ds->itemState&ODS_FOCUS)&&!(ds->itemState&ODS_NOFOCUSRECT)){RECT focus=r;InflateRect(&focus,-5,-5);painting::outline(dc,focus,ink,18);}
+        return;
+    }
+    bool row=home&&!nav&&!card&&!(id>=95&&id<=97)&&id!=49&&id!=72&&id!=73,pageRow=id==198||id==217||id==218||id==242;COLORREF rest=pageRow?rowFill:row?panel:well; // feature rows and gears are panels on the canvas; every other button is a filled one
+    COLORREF fill=primary?blue:chosen||(tab&&selected)?RGB(44,62,128):selected?tint:tab?bg:rest;
+    if(!selected)fill=painting::mixColor(fill,primary?RGB(78,114,255):row?rowFill:pageRow?well:RGB(39,62,122),mh);
+    fill=painting::mixColor(fill,primary?RGB(36,70,214):row?well:tint,mp);
+    if(!IsWindowEnabled(ds->hwndItem))fill=painting::mixColor(fill,panel,.55);
+    // Sidebar items are plain text with an icon; the open one gets a quiet tile and a cobalt icon.
     // Cards keep a cobalt outline when chosen.
     bool side=home&&origin.x<220;
-    bool quiet=(home&&(id==63||id==64||id==65||id==66||id==69||id==70||id==34||id==20||id==21))||(!home&&GetPropW(ds->hwndItem,L"BlueAsh.Quiet")); // a page icon button (BlueAsh.Quiet): no box, a soft hover
-    if(side){if(selected)roundBox(dc,r,tint,tint,14);else{softBox(dc,r,well,well,mh,14);softBox(dc,r,tint,tint,mp,14);}if(selected){HBRUSH b=CreateSolidBrush(blue);RECT bar={r.left,r.top+11,r.left+3,r.bottom-11};FillRect(dc,&bar,b);DeleteObject(b);}}
+    bool quiet=(home&&(id==33||id==37||id==39||(id>=46&&id<=48)||id==79||id==93||id==133||id==137||id==139||id==147||id==148||id==70||id==34||id==20||id==21))||(!home&&GetPropW(ds->hwndItem,L"BlueAsh.Quiet")); // a page icon button (BlueAsh.Quiet): no box, a soft hover
+    if(side){if(selected)roundBox(dc,r,well,well,16);else{softBox(dc,r,well,well,mh,14);softBox(dc,r,tint,tint,mp,14);}}
     else if(quiet){if(id!=70){softBox(dc,r,well,well,mh,12);softBox(dc,r,tint,tint,mp,12);}} // 세부 설정 is a text link: no box
-    else if(card){
-        // The game-mode card shows a game cover already on this PC (Steam's library cache), blurred and faded in from the
-        // right; an exe icon (the fallback picture) is not used there.
-        Gdiplus::Bitmap* cover=nullptr;float anchor=.5f;if(id==2)for(int game:{1,0})if(auto* b=gameart::get(game))if(gameart::anchor[game]<.5f){cover=b;anchor=gameart::anchor[game];break;}
-        if(!painting::modeCard(dc,r,selected,hover||pressed,cover,anchor,panel,line,RGB(70,130,255),gameCard&&id==42&&maintenance.current==1)){roundBox(dc,r,fill,selected?accent:line,24);}}
-    else roundBox(dc,r,fill,selected?accent:painting::mixColor(primary?blue:line,accent,mh),card?22:14);
-    if(card&&!gameCard){
-        // Mode cards (2.21 preview): a large icon, the name, one line on what the mode is for and its gamma / volume. The
-        // chosen card says 사용 중 in a pill with a lit knob; the other shows an empty ring.
-        RECT c=r;InflateRect(&c,-6,-6);RECT art={c.left+24,c.top+28,c.left+100,c.bottom-28};COLORREF ic=selected?RGB(80,140,255):RGB(214,222,240);
-        bool drawn=id==1?painting::headphones(dc,{art.left+6,art.top,art.right-6,art.bottom},ic,3.2f):painting::gamepad(dc,{art.left-2,art.top+4,art.right+2,art.bottom-4},ic,3.2f);
-        if(!drawn)glyph(dc,id==1?0xE7F6:0xE7FC,art,iconBig,ic);
-        int right=c.right-20;
-        if(selected){std::wstring use=i18n::text(L"사용 중");SIZE ts={};auto of=SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,use.c_str(),(int)use.size(),&ts);SelectObject(dc,of);
-            RECT pill={c.right-18-(ts.cx+56),c.top+16,c.right-18,c.top+46}; /* 14 px inside on both ends */roundBox(dc,pill,RGB(24,54,130),RGB(56,100,214),30);
-            textAt(dc,use,{pill.left+14,pill.top,pill.right-38,pill.bottom},smallFont,RGB(176,204,255));int kx=pill.right-23,ky=(pill.top+pill.bottom)/2;
-            painting::circle(dc,{kx-9,ky-9,kx+9,ky+9},RGB(255,255,255),CLR_NONE);painting::circle(dc,{kx-4,ky-4,kx+4,ky+4},blue,CLR_NONE);right=pill.left-8;}
-        else{int cx=c.right-30,cy=c.top+30;painting::circle(dc,{cx-11,cy-11,cx+11,cy+11},CLR_NONE,hover?ink:muted,1.8f);right=cx-20;}
-        int x=c.left+124;COLORREF note=selected?RGB(196,210,238):muted;
-        textAt(dc,id==1?i18n::text(L"일반 모드"):i18n::text(L"게임 모드"),{x,c.top+20,right,c.top+52},cardFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(dc,id==1?i18n::text(L"일상적인 사용에 최적화된 설정입니다."):i18n::text(L"게임 플레이에 최적화된 설정입니다."),{x,c.top+56,c.right-18,c.top+80},smallFont,note,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(dc,profileText(active&&id==2&&fps?appliedProfile:profiles[id-1]),{x,c.top+86,c.right-18,c.top+110},smallFont,note,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    }else if(card){
-        // Mode cards lead with an icon (headphones = everyday, gamepad = FPS); every card ends in a radio mark.
-        int left=r.left+23;int side=(int)(r.bottom-r.top)-36;RECT tile={r.left+18,r.top+18,r.left+18+side,r.bottom-18}; /* cover 16 px taller (2026-12-14: looked small) */if(gameCard&&id==45){roundBox(dc,tile,tint,tint,18);glyph(dc,0xE8C1,tile,tileFont,blue);left=tile.right+16;} /* 모드 번역: a translate sign instead of a cover */
-        else if(gameCard){int game=id==43?1:0;if(painting::art(dc,tile,gameart::get(game),18,gameart::anchor[game]))left=tile.right+16;}
-        if(!gameCard){RECT art={r.left+22,r.top+30,r.left+90,r.bottom-30};COLORREF ic=selected?blue:muted;// Headphones and controller drawn with the same pen and colour so the two cards read as a pair.
-            bool drawn=id==1?painting::headphones(dc,{art.left+6,art.top+2,art.right-6,art.bottom-2},ic,3.f):painting::gamepad(dc,{art.left-4,art.top+4,art.right+4,art.bottom-4},ic,3.f);
-            if(!drawn){glyph(dc,id==1?0xE7F6:0xE7FC,art,iconBig,ic);}left=r.left+110;}
-        bool down=gameCard&&id==42&&maintenance.current==1; /* Tarkov maintenance shows on this card (not the bell): red card, what is happening */
-        RECT t={left,r.top+(gameCard?24:32),r.right-50,r.top+(gameCard?57:64)};int downTop=0;
-        if(down){t.top=tile.top-5;t.bottom=tile.top+25;downTop=tile.top+27;} /* name + note fill exactly the cover picture height */
-        textAt(dc,gameCard?(id==42?i18n::text(L"타르코프"):id==45?i18n::text(L"모드 번역"):i18n::text(L"배그")):(id==1?i18n::text(L"일반 모드"):i18n::text(L"게임 모드")),t,cardFont,ink);
-        if(id==43&&pubgNew())newBadge(dc,t.left+textWidth(dc,cardFont,i18n::text(L"배그"))+10,(t.top+t.bottom)/2);
-        t.top=down?downTop:r.top+(gameCard?62:76);t.bottom=down?tile.bottom+3:r.bottom-16;if(gameCard)t.right=r.right-16;
-        textAt(dc,gameCard?(id==42?i18n::text(down?L"서버 점검 중입니다. 끝나면 알려 드릴게요. 휴대폰을 연결해 두면 휴대폰으로도 알려 드려요.":L"레이드 알림 · 시세 · 지도 · 은신처"):id==45?i18n::text(L"모드의 영어 메뉴·설명을 번역"):i18n::text(L"탑승 알림 · 지도 표시")):profileText(active&&id==2&&fps?appliedProfile:profiles[id-1]),t,down?captionFont:gameCard?smallFont:font,down?RGB(255,196,196):muted,DT_LEFT|DT_WORDBREAK);
-        int cx=r.right-30,cy=r.top+30;COLORREF mark=down?RGB(240,72,72):blue;painting::circle(dc,{cx-11,cy-11,cx+11,cy+11},selected?mark:CLR_NONE,selected?mark:down?mark:muted,2.f);
-        if(selected)painting::circle(dc,{cx-6,cy-6,cx+6,cy+6},ink,CLR_NONE);
-    }else if(id==133||id==137||id==139||id==147||id==148||id==66||id==69){
+    else roundBox(dc,r,fill,row?line:fill,pageRow&&r.bottom>=70?24:16);
+    if(id==133||id==137||id==139||id==147||id==148){
         glyph(dc,0xE713,r,iconFont,ink);
-    }else if(id==63||id==64){drawRow(dc,r,id,L"",id==63?(featureOn(33)?1:0):(pubgJoinOn?1:0));
-    }else if(home&&id==65){glyph(dc,0xEA8F,{r.left+10,r.top,r.left+58,r.bottom},tileFont,blue);textAt(dc,i18n::text(L"자리 비움 알림"),{r.left+78,r.top,r.right-38,r.bottom},boldFont,ink);glyph(dc,0xE76C,{r.right-32,r.top,r.right-8,r.bottom},iconFont,muted);
     }else if(id==20||id==21||id==47||id==48||id==33||id==37||id==39||id==198||id==217||id==218||id==242){
         drawRow(dc,r,id,L"",(id==20?startupOn():id==21?closeToTray:id==47?pubgJoinOn:id==48?pubgMapOn:featureOn(id))?1:0);
     }else if(home&&(id==34||id==46||id==79||id==93)){
@@ -996,10 +1014,11 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
             // 게임 도우미 uses the same controller as the game-mode card; the other entries are icon-font glyphs.
             if(id!=41||!painting::gamepad(dc,{r.left+13,my-9,r.left+35,my+9},selected?blue:c,1.7f)){glyph(dc,navGlyph(id),{r.left+10,r.top,r.left+38,r.bottom},iconFont,selected?blue:c);}t.left=r.left+44;t.right=r.right-4;if(id==41&&pubgNew()){t.right=r.right-50;newBadge(dc,r.right-46,my);}textAt(dc,label,t,selected?navBold:navFont,c,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         else if(home&&id==70){COLORREF k=hover||pressed?RGB(150,184,255):RGB(96,146,255);RECT link=r;link.right-=22;textAt(dc,label,link,smallFont,k,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);glyph(dc,0xE76C,{r.right-22,r.top,r.right-2,r.bottom},iconFont,k);} // 세부 설정: text against the "?" beside it
+        else if(!home&&id==66)glyph(dc,0xE713,r,iconFont,painting::mixColor(muted,ink,std::max(mh,mp))); // 프로필: how the automatic switch works
         else if(wchar_t ic=(wchar_t)(UINT_PTR)GetPropW(ds->hwndItem,L"BlueAsh.Icon")){SIZE s={};auto of=SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,label,lstrlenW(label),&s);SelectObject(dc,of);
             int need=20+8+s.cx,mid=(r.left+r.right)/2;bool words=need<=r.right-r.left-16;int x=words?mid-need/2:mid-10;COLORREF k=IsWindowEnabled(ds->hwndItem)?ink:muted;
             glyph(dc,ic,{x,r.top,x+20,r.bottom},iconFont,k);if(words){textAt(dc,label,{x+28,r.top,x+need+4,r.bottom},smallFont,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}}
-        else textAt(dc,label,t,smallFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        else textAt(dc,label,t,primary||selected?smallBold:smallFont,!IsWindowEnabled(ds->hwndItem)?muted:primary?RGB(255,255,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         // A new version waiting: a "!" badge on 업데이트 (cobalt disc, white mark), seen without opening the page.
         if(home&&id==38&&updateReady){int cy=(r.top+r.bottom)/2;RECT disc={r.right-34,cy-10,r.right-14,cy+10};
             if(!painting::circle(dc,disc,blue,CLR_NONE)||!painting::exclaim(dc,disc,RGB(255,255,255))){textAt(dc,L"!",disc,boldFont,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}
@@ -1041,6 +1060,7 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "help_ui.h"
 #include "source_ask.h"
 #include "uninstall_ask.h"
+#include "popup_fade.h"
 #include "lang_menu.h"
 #include "maintenance_ui.h"
 #include "tray_menu.h"
@@ -1057,13 +1077,18 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "sound_preview.h"
 #include "sound_page.h"
 bool tarkovMapOn(){return regString(configPath,L"MapEnabled")!=L"0";}
+std::wstring featureState(int id,int& tone){tone=0;
+    if(id==65){int p=phonegame::paired;if(phoneGame.code.empty()&&phoneGame.stamp.dwLowDateTime)p=0;tone=p==1;return i18n::text(p==1?L"연결됨":p==0?L"연결 안 됨":L"확인하는 중…");}
+    if(id==272)return i18n::text(L"게임 화질 향상");
+    if(id==273){bool on=regString(configPath,L"OptMode")==L"1";tone=on;return i18n::text(on?L"최적화 모드 켜짐":L"최적화 모드 꺼짐");}
+    int n=stabui::recentProblems;if(n<0)return i18n::text(L"확인하는 중…");tone=n?2:1;if(!n)return i18n::text(L"최근 30일 문제 없음");wchar_t b[96];swprintf(b,96,i18n::text(L"최근 30일 문제 %d건"),n);return b;}
 bool featureOn(int id){return id==33?raidWatch.enabled:id==37?priceWatch.autoMode:id==39?tarkovMapOn():id==198?tarkovScreen.enabled():id==217?usageStats():id==218?updateAutoOn():id==242?feedbackDiag:false;}
-// The dashboard's 현재 상태 tiles and status line: redrawn when what they show changes (checked every second and after
+// The dashboard's mode panel: redrawn when what they show changes (checked every second and after
 // a mode change or switch).
 void refreshStatus(){
     static std::wstring last;std::wstring now=std::to_wstring(active)+std::to_wstring(fps)+L','+std::to_wstring(appliedProfile.gamma)+L','+std::to_wstring(appliedProfile.volume)+L','+std::to_wstring(profiles[0].gamma)+L','+std::to_wstring(profiles[0].volume)+L','+std::to_wstring(raidWatch.enabled)+std::to_wstring(pubgJoinOn)+std::to_wstring(hotkeyRegistered)+L','+std::to_wstring(hotkeyVk)+L','+std::to_wstring(hotkeyMods)+L','+lastProblem+L'|'+statusNotice;
-    if(now==last||!win){return;}last=now;for(int id=271;id<=274;id++)if(HWND t=GetDlgItem(win,id)){InvalidateRect(t,nullptr,FALSE);} // never InvalidateRect(nullptr): that repaints every window
-    invalidateContent({252,636,1120,684});
+    if(now==last||!win){return;}last=now;for(int id:{1,2,271,273})if(HWND t=GetDlgItem(win,id)){InvalidateRect(t,nullptr,FALSE);} // never InvalidateRect(nullptr): that repaints every window
+    invalidateContent(heroRect);
 }
 // Row click switches the feature; the gear opens its settings. The map switch is read live by the helper (BlueAshHelper.exe).
 void toggleFeature(int id){
@@ -1084,6 +1109,8 @@ const wchar_t* pageNote(){
     case 5:return i18n::text(L"게임이 시작될 때 자리에 없으면 휴대폰으로 알려 줍니다.");case 6:return i18n::text(L"타르코프 · 배치 카운트다운 몇 초 전(1~10초)에 소리로 알려 줍니다.");
     case 7:return i18n::text(L"타르코프 · 아이템을 조사하면 시세·필요한 퀘스트·은신처 재료를 띄웁니다.");case 8:return i18n::text(L"타르코프 · 지도 키로 지도를 열어 탈출구와 퀘스트 위치를 봅니다.");case 9:return i18n::text(L"언어와 프로그램 실행 방식을 설정합니다.");case 15:return i18n::text(L"게임하기 전에 PC 상태를 점검하고, 병목과 업그레이드할 곳을 확인합니다.");case 10:return i18n::text(L"버그나 바라는 점을 개발자에게 바로 보냅니다.");case 11:return i18n::text(L"배그 · 탑승 카운트다운이 끝나면 소리로 알려 줍니다.");case 12:return i18n::text(L"BlueAsh가 도움이 됐다면 커피 한 잔으로 응원해 주세요.");case 13:return i18n::text(L"배그 · M 지도에 띄울 표시와 표시를 켜고 끄는 키를 정합니다.");case 19:return i18n::text(L"배그 · 배그 소리만 프리셋으로 조절합니다. 다른 앱 소리는 그대로입니다.");case 14:return i18n::text(L"NVIDIA DLSS 5로 게임 화질을 높입니다. 지원 게임에 적용하고, 프리셋·프레임 제한·성능 분석도 게임별로 합니다.");case 16:return i18n::text(L"설치한 게임의 모드에서 영어 글을 찾아 지금 언어로 번역합니다.");case 17:return i18n::text(L"갑자기 꺼짐·블루스크린·그래픽 오류·게임 충돌 기록을 찾아 원인과 해결 방법을 알려 줍니다.");case 18:return i18n::text(L"배그 · 반동을 분석해 감도를 추천하고, 반응 속도와 프로 설정을 비교합니다.");}return L"";
 }
+// 게임 도우미: the four feature rows on one panel, parted by hairlines (d: moved down under the setup warning).
+void featurePanel(HDC dc,int d){roundBox(dc,{252,288+d,1120,566+d},panel,line,24);HBRUSH b=CreateSolidBrush(line);for(int y:{361,427,493})painting::hairline(dc,{274,y+d,1098,y+d+1},b);DeleteObject(b);}
 HWND pageWindow=nullptr;bool embedSeen=false;extern HWND embedHost;void placeEmbedHost();
 RECT pageBox(){return {260,118,1112,740};}
 // While the helper's page (알림 5, 지도 설정 8) is starting: a skeleton of a title and two cards shimmers where it will
@@ -1091,8 +1118,8 @@ RECT pageBox(){return {260,118,1112,740};}
 RECT skeletonArea(){return {270,126,1104,560};}
 void paintSkeleton(HDC dc){const COLORREF base=rowFill,light=RGB(96,128,200);const int L=278,R=1094;
     painting::skeleton(dc,{L,134,L+240,160},10,L,R,base,light);painting::skeleton(dc,{L,172,L+480,188},8,L,R,base,light);
-    for(int i=0;i<2;i++){int y=214+i*168;painting::skeleton(dc,{L,y,R,y+148},18,L,R,base,light);roundBox(dc,{L+24,y+28,L+80,y+84},RGB(24,40,78),RGB(24,40,78),28);
-        roundBox(dc,{L+100,y+34,L+360,y+52},RGB(24,40,78),RGB(24,40,78),8);roundBox(dc,{L+100,y+64,L+560,y+78},RGB(24,40,78),RGB(24,40,78),8);roundBox(dc,{R-84,y+38,R-34,y+62},RGB(24,40,78),RGB(24,40,78),24);}}
+    for(int i=0;i<2;i++){int y=214+i*168;painting::skeleton(dc,{L,y,R,y+148},18,L,R,base,light);roundBox(dc,{L+24,y+28,L+80,y+84},RGB(27,46,100),RGB(27,46,100),28);
+        roundBox(dc,{L+100,y+34,L+360,y+52},RGB(27,46,100),RGB(27,46,100),8);roundBox(dc,{L+100,y+64,L+560,y+78},RGB(27,46,100),RGB(27,46,100),8);roundBox(dc,{R-84,y+38,R-34,y+62},RGB(27,46,100),RGB(27,46,100),24);}}
 RECT embedBox(int page){RECT b=pageBox();int h=page==8?600:622,x=(b.left+b.right)/2-426,y=b.top+std::max(0,(int)(b.bottom-b.top-h)/2);return {x,y,x+852,y+h};}
 // The opened page and the helper's embedded pages to their boxes (the window itself is a fixed 1160 x 780).
 void placeContent(){if(!win)return;for(HWND k=GetWindow(win,GW_CHILD);k;k=GetWindow(k,GW_HWNDNEXT)){
@@ -1101,7 +1128,7 @@ void placeContent(){if(!win)return;for(HWND k=GetWindow(win,GW_CHILD);k;k=GetWin
 void selectMainPage(int page,int game=-1){
     if(page<2||page==9){closePage();}mainPage=page;if(game>=0)selectedGame=game;if(page==5)usageFeature(L"page.phone");
     bool redraw=IsWindowVisible(win)!=FALSE;if(redraw)SendMessageW(win,WM_SETREDRAW,FALSE,0);
-    for(int id:{1,2,10,11,61,62,63,64,65,66,69,70,75,76,271,272,273,274})ShowWindow(GetDlgItem(win,id),page==0?SW_SHOW:SW_HIDE);
+    for(int id:{1,2,10,11,61,62,63,64,65,70,75,271,272,273,274})ShowWindow(GetDlgItem(win,id),page==0?SW_SHOW:SW_HIDE);
     ShowWindow(GetDlgItem(win,99),page==0&&updateReady?SW_SHOW:SW_HIDE);
     // Game tools stay together on the game page; the dashboard only exposes mode, devices and alerts.
     for(int id:{67,68})ShowWindow(GetDlgItem(win,id),SW_HIDE);
@@ -1184,7 +1211,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         dlssui::recoverAll();dlssui::perfRecover();gameswitch::start();serverBadge.load();raidWatch.load();pubgJoin.load();pubgMap.load();priceWatch.load();
         font=CreateFontW(-16,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
         smallFont=CreateFontW(-14,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
-        titleFont=CreateFontW(-29,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+        titleFont=CreateFontW(-27,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Pretendard"); // the wordmark, in every language
         cardFont=CreateFontW(-22,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
         gearFont=CreateFontW(-24,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI Symbol");
         boldFont=CreateFontW(-16,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
@@ -1197,16 +1224,16 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             iconFont=CreateFontW(-18,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);iconBig=CreateFontW(-48,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);tileFont=CreateFontW(-26,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);footFont=CreateFontW(-20,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);footSmall=CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,face);}
         navFont=CreateFontW(-16,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));navBold=CreateFontW(-16,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
         headFont=CreateFontW(-38,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,(i18n::fontFamily()));
-        control(L"BUTTON",i18n::text(L"일반 모드"),BS_OWNERDRAW|WS_TABSTOP,246,126,434,140,1); // the card is drawn 6 px inside (room for its glow): its edges line up with the panels below
-        control(L"BUTTON",i18n::text(L"게임 모드"),BS_OWNERDRAW|WS_TABSTOP,692,126,434,140,2);
+        control(L"BUTTON",i18n::text(L"일반 모드"),BS_OWNERDRAW|WS_TABSTOP,288,276,184,48,1);
+        control(L"BUTTON",i18n::text(L"게임 모드"),BS_OWNERDRAW|WS_TABSTOP,476,276,184,48,2);
         modeLabel=control(L"STATIC",i18n::text(L"지금: 일반 모드"),SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS,252,714,520,20);SendMessageW(modeLabel,WM_SETFONT,(WPARAM)smallBold,TRUE);
         gammaLabel=control(L"STATIC",i18n::text(L"게임 모드 카드나 단축키를 누르면 바로 바뀝니다."),0,252,737,868,20);SendMessageW(gammaLabel,WM_SETFONT,(WPARAM)captionFont,TRUE);
         audioLabel=control(L"STATIC",L"",SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS,700,720,398,24);
         // The two labels get the width the longer one needs in this language (100~190 px); the drop-downs take the rest.
         {HDC sdc=dpi::getDC(h);auto of=SelectObject(sdc,font);int need=0;for(const wchar_t* k:{L"디스플레이",L"브라우저 볼륨"}){std::wstring t=i18n::text(k);SIZE ts={};GetTextExtentPoint32W(sdc,t.c_str(),(int)t.size(),&ts);need=std::max(need,(int)ts.cx);}SelectObject(sdc,of);ReleaseDC(h,sdc);
-            dashLabelRight=306+std::clamp(need+4,100,190);}
-        monitorBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,dashLabelRight+6,361,646-dashLabelRight,220,10);
-        browserBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,dashLabelRight+6,491,646-dashLabelRight,200,11);
+            dashLabelRight=276+std::clamp(need+4,100,190);}
+        monitorBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,dashLabelRight+6,414,650-dashLabelRight,220,10);
+        browserBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,dashLabelRight+6,512,650-dashLabelRight,200,11);
         for(HWND c:{monitorBox,browserBox}){SendMessageW(c,CB_SETITEMHEIGHT,(WPARAM)-1,28);} // one row with its icon and label
         std::wstring savedDisplay=regString(configPath,L"Display");int selected=0;
         DISPLAY_DEVICEW dd={};dd.cb=sizeof(dd);
@@ -1224,8 +1251,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         for(auto name:{L"Brave",L"Chrome",L"Edge",L"Firefox"})SendMessageW(browserBox,CB_ADDSTRING,0,(LPARAM)name);
         for(int i=0;i<4;i++)if(savedBrowser==browsers[i])b=i;
         SendMessageW(browserBox,CB_SETCURSEL,b,0);
-        control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,364,816,54,20);
-        control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,430,816,54,21);
+        control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,338,816,54,20);
+        control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,278,404,816,54,21);
         hotkeyLabel=control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,274,642,380,34,34);
         ShowWindow(control(L"BUTTON",i18n::text(L"지금 업데이트"),BS_OWNERDRAW|WS_TABSTOP,800,78,320,40,99),SW_HIDE); // new-version strip (updateBanner)
         control(L"BUTTON",i18n::text(L"대시보드"),BS_OWNERDRAW|WS_TABSTOP,12,112,196,48,40);
@@ -1235,26 +1262,26 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         control(L"BUTTON",i18n::text(L"프로필"),BS_OWNERDRAW|WS_TABSTOP,12,280,196,48,32);
         // 업데이트 is an icon at the top right beside the alerts (the sidebar keeps the features only)
         control(L"BUTTON",i18n::text(L"DLSS 5 적용"),BS_OWNERDRAW|WS_TABSTOP,12,336,196,48,86);control(L"BUTTON",i18n::text(L"윈도우 최적화"),BS_OWNERDRAW|WS_TABSTOP,12,392,196,48,88);control(L"BUTTON",i18n::text(L"PC 안정성"),BS_OWNERDRAW|WS_TABSTOP,12,448,196,48,89);
-        control(L"BUTTON",i18n::text(L"타르코프"),BS_OWNERDRAW|WS_TABSTOP,246,128,286,124,42);
-        control(L"BUTTON",i18n::text(L"배그"),BS_OWNERDRAW|WS_TABSTOP,544,128,286,124,43);
-        control(L"BUTTON",i18n::text(L"모드 번역"),BS_OWNERDRAW|WS_TABSTOP,842,128,286,124,45);
+        control(L"BUTTON",i18n::text(L"타르코프"),BS_OWNERDRAW|WS_TABSTOP,252,122,280,150,42);
+        control(L"BUTTON",i18n::text(L"배그"),BS_OWNERDRAW|WS_TABSTOP,546,122,280,150,43);
+        control(L"BUTTON",i18n::text(L"모드 번역"),BS_OWNERDRAW|WS_TABSTOP,840,122,280,150,45);
         // Tarkov rows: three switches with a gear (settings page), the hideout window, and the site links in one row.
-        int rowY[]={282,348,414};int rowId[]={33,37,39};
-        for(int i=0;i<3;i++){control(L"BUTTON",featureTitle(rowId[i]),BS_OWNERDRAW|WS_TABSTOP,252,rowY[i],806,58,rowId[i]);control(L"BUTTON",(std::wstring(featureTitle(rowId[i]))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1070,rowY[i],50,58,100+rowId[i]);}
-        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,252,484,868,66,46);
-        control(L"BUTTON",i18n::text(L"위키"),BS_OWNERDRAW|WS_TABSTOP,278,618,264,44,95); // three equal buttons across the box
-        control(L"BUTTON",i18n::text(L"보스 스폰 확률"),BS_OWNERDRAW|WS_TABSTOP,554,618,264,44,96);
-        control(L"BUTTON",i18n::text(L"플리마켓 시세"),BS_OWNERDRAW|WS_TABSTOP,830,618,264,44,97);
-        ShowWindow(control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,252,270,868,72,94),SW_HIDE); // tarkov_setup.h: the warning card above the rows
+        int rowY[]={296,362,428};int rowId[]={33,37,39};
+        for(int i=0;i<3;i++){control(L"BUTTON",featureTitle(rowId[i]),BS_OWNERDRAW|WS_TABSTOP,260,rowY[i],796,64,rowId[i]);control(L"BUTTON",(std::wstring(featureTitle(rowId[i]))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1060,rowY[i],52,64,100+rowId[i]);}
+        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,260,494,852,64,46);
+        control(L"BUTTON",i18n::text(L"위키"),BS_OWNERDRAW|WS_TABSTOP,278,626,264,44,95); // three equal buttons across the box
+        control(L"BUTTON",i18n::text(L"보스 스폰 확률"),BS_OWNERDRAW|WS_TABSTOP,554,626,264,44,96);
+        control(L"BUTTON",i18n::text(L"플리마켓 시세"),BS_OWNERDRAW|WS_TABSTOP,830,626,264,44,97);
+        ShowWindow(control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,252,286,868,72,94),SW_HIDE); // tarkov_setup.h: the warning card above the rows
         // PUBG rows: the same height, switch column and gear as the Tarkov rows.
-        control(L"BUTTON",featureTitle(47),BS_OWNERDRAW|WS_TABSTOP,252,282,806,58,47);
-        control(L"BUTTON",(std::wstring(featureTitle(47))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1070,282,50,58,147);
-        control(L"BUTTON",featureTitle(48),BS_OWNERDRAW|WS_TABSTOP,252,348,806,58,48);
-        control(L"BUTTON",(std::wstring(featureTitle(48))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1070,348,50,58,148);
-        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,252,480,868,58,79); // 에임랩 (page 18): the last row, like 은신처 진행도 on the Tarkov page
-        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,252,414,868,58,93); // 사운드 부스트 (page 19): opens like 에임랩; on/off is the page's 적용 안 함 card
+        control(L"BUTTON",featureTitle(47),BS_OWNERDRAW|WS_TABSTOP,260,296,796,64,47);
+        control(L"BUTTON",(std::wstring(featureTitle(47))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1060,296,52,64,147);
+        control(L"BUTTON",featureTitle(48),BS_OWNERDRAW|WS_TABSTOP,260,362,796,64,48);
+        control(L"BUTTON",(std::wstring(featureTitle(48))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1060,362,52,64,148);
+        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,260,494,852,64,79); // 에임랩 (page 18): the last row, like 은신처 진행도 on the Tarkov page
+        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,260,428,852,64,93); // 사운드 부스트 (page 19): opens like 에임랩; on/off is the page's 적용 안 함 card
         // Tool settings pages (6~8) lead back to 게임별 기능 from the header.
-        control(L"BUTTON",i18n::text(L"‹  게임 도우미"),BS_OWNERDRAW|WS_TABSTOP,906,56,214,40,49);
+        control(L"BUTTON",i18n::text(L"‹  게임 도우미"),BS_OWNERDRAW|WS_TABSTOP,960,74,160,36,49);
         // Top right, in place of the Windows title bar: language, minimize, close.
         {std::wstring code=i18n::languageCode();for(auto& c:code)c=towupper(c);HDC sdc=dpi::getDC(h);auto of=SelectObject(sdc,boldFont);SIZE ts={};GetTextExtentPoint32W(sdc,code.c_str(),(int)code.size(),&ts);SelectObject(sdc,of);ReleaseDC(h,sdc);
             int w=std::max(88,(int)ts.cx+56);control(L"BUTTON",i18n::text(L"언어"),BS_OWNERDRAW|WS_TABSTOP,1054-w,12,w,34,82);control(L"BUTTON",i18n::text(L"알림"),BS_OWNERDRAW|WS_TABSTOP,1008-w,12,40,34,87);control(L"BUTTON",i18n::text(L"업데이트"),BS_OWNERDRAW|WS_TABSTOP,962-w,12,40,34,38);} // as wide as its code (ZH-CN, PT-BR), right edge fixed
@@ -1267,25 +1294,21 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         control(L"BUTTON",i18n::text(L"완전 종료"),BS_OWNERDRAW|WS_TABSTOP,164,724,48,48,31);
         // (the four icons: 22 px from the sidebar's left, right and bottom edges alike)
         // 설정 > 문제 해결 (support_ui.h): restart as administrator, diagnostics file.
-        control(L"BUTTON",i18n::text(L"관리자 권한으로 다시 실행"),BS_OWNERDRAW|WS_TABSTOP,518,632,320,40,73);
-        control(L"BUTTON",i18n::text(L"진단 파일 만들기"),BS_OWNERDRAW|WS_TABSTOP,850,632,244,40,72);
-        control(L"BUTTON",i18n::text(L"레이드 시작 알림"),BS_OWNERDRAW|WS_TABSTOP,716,354,334,76,63);
-        control(L"BUTTON",i18n::text(L"비행기 탑승 알림"),BS_OWNERDRAW|WS_TABSTOP,716,446,334,76,64);
-        control(L"BUTTON",i18n::text(L"배그 도구"),BS_OWNERDRAW|WS_TABSTOP,1050,446,50,76,69);
-        control(L"BUTTON",i18n::text(L"자리 비움 알림"),BS_OWNERDRAW|WS_TABSTOP,716,538,386,56,65);
-        control(L"BUTTON",i18n::text(L"레이드 알림 설정"),BS_OWNERDRAW|WS_TABSTOP,1050,354,50,76,66);
+        control(L"BUTTON",i18n::text(L"관리자 권한으로 다시 실행"),BS_OWNERDRAW|WS_TABSTOP,518,606,320,40,73);
+        control(L"BUTTON",i18n::text(L"진단 파일 만들기"),BS_OWNERDRAW|WS_TABSTOP,850,606,244,40,72);
+        control(L"BUTTON",i18n::text(L"레이드 시작 알림"),BS_OWNERDRAW|WS_TABSTOP,694,358,205,256,63);
+        control(L"BUTTON",i18n::text(L"비행기 탑승 알림"),BS_OWNERDRAW|WS_TABSTOP,915,358,205,256,64);
+        {const wchar_t* names[]={L"휴대폰 알림",L"DLSS 5 적용",L"윈도우 최적화",L"PC 안정성"};const int ids[]={65,272,273,274};for(int i=0;i<4;i++)control(L"BUTTON",i18n::text(names[i]),BS_OWNERDRAW|WS_TABSTOP,252+i*221,630,205,126,ids[i]);} // feature tiles with their live state
         control(L"BUTTON",i18n::text(L"타르코프 도구"),BS_OWNERDRAW|WS_TABSTOP,714,592,188,44,67);
         control(L"BUTTON",i18n::text(L"배그 도구"),BS_OWNERDRAW|WS_TABSTOP,914,592,188,44,68);
         // 세부 설정 > ends at the panel's right edge and is as wide as its text; the "?" sits right before it (any language).
         {std::wstring more=i18n::text(L"세부 설정");HDC sdc=dpi::getDC(h);auto of=SelectObject(sdc,smallFont);SIZE ts={};GetTextExtentPoint32W(sdc,more.c_str(),(int)more.size(),&ts);SelectObject(sdc,of);ReleaseDC(h,sdc);
-            int w=std::min(200,(int)ts.cx+30),x=652-w;control(L"BUTTON",more.c_str(),BS_OWNERDRAW|WS_TABSTOP,x,296,w,34,70);
-            control(L"BUTTON",i18n::text(L"화면과 소리 도움말"),BS_OWNERDRAW|WS_TABSTOP,x-38,293,40,40,75);}
-        control(L"BUTTON",i18n::text(L"게임 알림 도움말"),BS_OWNERDRAW|WS_TABSTOP,1066,293,40,40,76);
-        control(L"BlueAshSlider",L"",WS_TABSTOP,274,408,378,44,62);
-        control(L"BlueAshSlider",L"",WS_TABSTOP,274,538,378,44,61);
-        // 현재 상태 tiles: mode · screen · browser volume · game alerts (each opens its page).
-        {const wchar_t* names[]={L"일반 모드",L"화면 설정",L"브라우저 볼륨",L"게임 알림"};for(int i=0;i<4;i++)control(L"BUTTON",i18n::text(names[i]),BS_OWNERDRAW|WS_TABSTOP,268+i*212,686,200,58,271+i);}
-        languageBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,278,258,816,520,60);SendMessageW(languageBox,0x1701/*CB_SETMINVISIBLE*/,13,0);
+            int w=std::min(200,(int)ts.cx+30),x=656-w;control(L"BUTTON",more.c_str(),BS_OWNERDRAW|WS_TABSTOP,x,372,w,34,70);
+            control(L"BUTTON",i18n::text(L"화면과 소리 도움말"),BS_OWNERDRAW|WS_TABSTOP,x-38,369,40,40,75);}
+        control(L"BlueAshSlider",L"",WS_TABSTOP,274,456,382,40,62);
+        control(L"BlueAshSlider",L"",WS_TABSTOP,274,554,382,40,61);
+        control(L"BUTTON",i18n::text(L"모드 변경 단축키"),BS_OWNERDRAW|WS_TABSTOP,278,138,376,28,271);
+        languageBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,278,232,816,520,60);SendMessageW(languageBox,0x1701/*CB_SETMINVISIBLE*/,13,0);
         for(auto name:{L"한국어",L"简体中文",L"日本語",L"English",L"Русский",L"Español",L"Português (Brasil)",L"Deutsch",L"Français",L"Italiano",L"Polski",L"Türkçe",L"繁體中文"})SendMessageW(languageBox,CB_ADDSTRING,0,(LPARAM)name);
         const wchar_t* codes[]={L"ko",L"zh-CN",L"ja",L"en",L"ru",L"es",L"pt-BR",L"de",L"fr",L"it",L"pl",L"tr",L"zh-TW"};int languageIndex=0;for(int i=0;i<13;i++)if(i18n::languageCode()==codes[i])languageIndex=i;SendMessageW(languageBox,CB_SETCURSEL,languageIndex,0);
         footerTooltips();selectMainPage(0);
@@ -1297,11 +1320,12 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         appSmallIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(105),IMAGE_ICON,16,16,LR_DEFAULTCOLOR);appLargeIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,48,48,LR_DEFAULTCOLOR);
         taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");trayUpdate(true);
         try{nv.initialize();ready=true;}catch(const std::wstring& e){problem(e);}
+        if(ready)restoreLeftScreen();
         if(nv.generic)statusNotice=i18n::text(L"NVIDIA가 아닌 그래픽카드: 밝기·대비·감마는 Windows로 조정합니다 (선명도·색조는 NVIDIA 전용)");
         BOOL dark=TRUE;DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
         // Windows 11: rounded corners, a title bar in the window's own colour and a faint edge, so the frame reads as one
         // smooth piece (older Windows ignores these).
-        {COLORREF caption=bg,title=RGB(214,222,238),edge=RGB(30,46,82);roundCorners(h);DwmSetWindowAttribute(h,35,&caption,sizeof(caption));DwmSetWindowAttribute(h,36,&title,sizeof(title));DwmSetWindowAttribute(h,34,&edge,sizeof(edge));}
+        {COLORREF caption=bg,title=RGB(214,222,238),edge=RGB(32,53,115);roundCorners(h);DwmSetWindowAttribute(h,35,&caption,sizeof(caption));DwmSetWindowAttribute(h,36,&title,sizeof(title));DwmSetWindowAttribute(h,34,&edge,sizeof(edge));}
         // Dark tray and context menus: uxtheme ordinal 135 (SetPreferredAppMode, ForceDark = 2; 1809 reads it as AllowDarkModeForApp)
         // and 136 (FlushMenuThemes), Windows 10 1809+; elsewhere menus stay light.
         if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){typedef int(WINAPI*AppMode)(int);typedef void(WINAPI*Flush)();
@@ -1332,41 +1356,42 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         else if(betaChannel()){roundBox(mem,{16,624,204,708},RGB(52,36,8),RGB(255,186,82),16);
             textAt(mem,i18n::text(L"개발자용"),{24,634,196,670},titleFont,RGB(255,196,96),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
             textAt(mem,i18n::text(L"배포 전 시험 빌드"),{24,670,196,698},captionFont,RGB(232,190,120),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
-        if(mainPage==0)headline(mem,pageTitle(),{252,30,904,78},headFont);else textAt(mem,pageTitle(),{252,30,904,78},headFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(mem,pageNote(),{253,84,mainPage==0&&updateReady?788:1120,112},font,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        textAt(mem,pageTitle(),{252,30,904,78},headFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        textAt(mem,pageNote(),{253,84,mainPage==0&&updateReady?788:IsWindowVisible(GetDlgItem(h,49))?944:1120,112},font,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         // The helper's pages (5, 8) are filled with the panel colour; this rounded panel frames them on the backdrop.
-        if(mainPage==5||mainPage==8){roundBox(mem,mainPage==8?RECT{252,108,1120,728}:RECT{252,110,1120,748},panel,line,18);if(!embedSeen){paintSkeleton(mem);}}
+        if(mainPage==5||mainPage==8){roundBox(mem,pagePanel(),panel,panel,24);if(!embedSeen){paintSkeleton(mem);}}
+        if(mainPage>1&&mainPage!=9)roundBox(mem,pagePanel(),panel,panel,24); /* by page, not pageWindow: this paints before the page window exists, and the panel's rim and round corners stayed missing */
         if(mainPage==0){
-            // Two panels (화면과 소리 · 게임 알림) over the 현재 상태 strip; the game rows sit on their own cards.
-            COLORREF accentIcon=RGB(84,140,255);
-            roundBox(mem,{252,280,674,620},panel,line,20);roundBox(mem,{698,280,1120,620},panel,line,20);roundBox(mem,{252,636,1120,756},panel,line,20);
-            glyph(mem,0xE7F4,{270,296,302,330},footFont,accentIcon);{RECT q={476,0,0,0};if(HWND help=GetDlgItem(h,75)){GetWindowRect(help,&q);MapWindowPoints(nullptr,h,(POINT*)&q,2);} // the title stops where the "?" starts
-                textAt(mem,i18n::text(L"화면과 소리"),{310,296,std::max(330L,q.left+4),330},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
-            glyph(mem,0xEA8F,{716,296,748,330},footFont,accentIcon);textAt(mem,i18n::text(L"게임 알림"),{756,296,1060,330},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-            HBRUSH separator=CreateSolidBrush(line);for(RECT divide:std::initializer_list<RECT>{{272,344,654,345},{272,474,654,475}})painting::hairline(mem,divide,separator);DeleteObject(separator);
-            glyph(mem,0xE7F4,{272,361,300,397},iconFont,accentIcon);textAt(mem,i18n::text(L"디스플레이"),{306,361,dashLabelRight,397},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-            glyph(mem,0xE774,{272,491,300,527},iconFont,accentIcon);textAt(mem,i18n::text(L"브라우저 볼륨"),{306,491,dashLabelRight,527},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-            for(RECT card:std::initializer_list<RECT>{{714,352,1104,432},{714,444,1104,524},{714,536,1104,596}})roundBox(mem,card,rowFill,line,16);
-            // 현재 상태: a heartbeat, the title, then one quiet line, or the last problem in red when there is one.
-            painting::pulse(mem,{270,650,298,676},accentIcon,2.f);std::wstring status=i18n::text(L"현재 상태");SIZE ts={};auto of=SelectObject(mem,sectionFont);GetTextExtentPoint32W(mem,status.c_str(),(int)status.size(),&ts);SelectObject(mem,of);
-            textAt(mem,status,{306,648,306+ts.cx+4,678},sectionFont,ink);
-            textAt(mem,!lastProblem.empty()?lastProblem:!statusNotice.empty()?statusNotice:std::wstring(i18n::text(L"지금 실행 중인 기능을 한눈에 확인하세요.")),{306+ts.cx+18,648,1100,678},smallFont,!lastProblem.empty()?danger:!statusNotice.empty()?RGB(120,170,255):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            // The mode now on leads, over the games it is for; the devices and the alerts sit under it as two plain lists.
+            bool game=gameModeShown();if(!painting::hero(mem,heroRect,gameart::anchor[0]<.5f?gameart::get(0):nullptr,gameart::anchor[1]<.5f?gameart::get(1):nullptr,game,panel,line))roundBox(mem,heroRect,panel,line,24);
+            textAt(mem,i18n::text(game?L"게임 모드":L"일반 모드"),{283,166,680,216},headFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            textAt(mem,!lastProblem.empty()?lastProblem:!statusNotice.empty()?statusNotice:std::wstring(i18n::text(game?L"게임 플레이에 최적화된 설정입니다.":L"일상적인 사용에 최적화된 설정입니다.")),{284,218,700,242},font,!lastProblem.empty()?danger:!statusNotice.empty()?RGB(157,178,255):RGB(196,204,222),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            {const auto& now=active?appliedProfile:profiles[game?1:0];painting::glass(mem,{838,258,1104,326},20,168); // the numbers in force, on a plate over the picture
+                std::wstring value[]={settings::gammaText(now.gamma),std::to_wstring(now.vibrance)+L"%",std::to_wstring(now.volume)+L"%"};const wchar_t* name[]={L"감마",L"선명도",L"볼륨"};
+                for(int i=0;i<3;i++){int x=838+i*266/3,e=838+(i+1)*266/3;textAt(mem,value[i],{x+4,264,e-4,296},cardFont,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);textAt(mem,i18n::text(name[i]),{x+6,296,e-6,318},captionFont,RGB(196,204,222),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}}
+            roundBox(mem,{284,272,664,328},heroTrack,heroTrack,20);
+            roundBox(mem,{252,358,678,614},panel,line,22);
+            {RECT q={476,0,0,0};if(HWND help=GetDlgItem(h,75)){GetWindowRect(help,&q);MapWindowPoints(nullptr,h,(POINT*)&q,2);} // the title stops where the "?" starts
+                textAt(mem,i18n::text(L"화면과 소리"),{276,372,std::max(330L,q.left+4),406},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+            HBRUSH separator=CreateSolidBrush(line);for(RECT divide:std::initializer_list<RECT>{{276,502,654,503}})painting::hairline(mem,divide,separator);DeleteObject(separator);
+            textAt(mem,i18n::text(L"디스플레이"),{276,414,dashLabelRight,450},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            textAt(mem,i18n::text(L"브라우저 볼륨"),{276,512,dashLabelRight,548},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         }else if(mainPage==1&&selectedGame==0){
-            int d=tarkovSetup.issue?TarkovSetup::shift:0;roundBox(mem,{252,578+d,1120,680+d},panel,line,18);
-            textAt(mem,featureTitle(45),{278,582+d,1094,612+d},boldFont,ink);
+            int d=tarkovSetup.issue?TarkovSetup::shift:0;featurePanel(mem,d);roundBox(mem,{252,582+d,1120,686+d},panel,line,24);
+            textAt(mem,featureTitle(45),{278,590+d,1094,620+d},boldFont,ink);
         }else if(mainPage==1){
-            roundBox(mem,{252,558,1120,654},panel,line,18);glyph(mem,0xE946,{276,576,304,604},iconFont,RGB(120,160,255));
-            textAt(mem,i18n::text(L"게임 창은 다른 창 뒤에 두세요."),{314,574,1094,606},boldFont,ink);
-            textAt(mem,i18n::text(L"탑승 알림은 카운트다운을 읽습니다. 배그를 최소화하면 화면을 읽을 수 없습니다."),{314,610,1094,646},font,muted,DT_LEFT|DT_WORDBREAK);
+            featurePanel(mem,0);roundBox(mem,{252,582,1120,686},panel,line,24);glyph(mem,0xE946,{276,600,304,628},iconFont,RGB(190,200,222));
+            textAt(mem,i18n::text(L"게임 창은 다른 창 뒤에 두세요."),{314,598,1094,630},boldFont,ink);
+            textAt(mem,i18n::text(L"탑승 알림은 카운트다운을 읽습니다. 배그를 최소화하면 화면을 읽을 수 없습니다."),{314,634,1094,674},font,muted,DT_LEFT|DT_WORDBREAK);
         }else if(mainPage==9){
-            roundBox(mem,{252,148,1120,318},panel,line,18);
-            textAt(mem,i18n::text(L"언어"),{278,168,1094,202},boldFont,ink);
-            textAt(mem,i18n::text(L"언어를 바꾸면 프로그램이 다시 시작됩니다. 기존 설정은 유지됩니다."),{278,206,1094,246},smallFont,muted,DT_LEFT|DT_WORDBREAK);
-            roundBox(mem,{252,338,1120,512},panel,line,18);
-            {HBRUSH separator=CreateSolidBrush(line);painting::hairline(mem,{278,424,1094,425},separator);DeleteObject(separator);}
-            roundBox(mem,{252,534,1120,688},panel,line,18);
-            textAt(mem,i18n::text(L"문제 해결"),{278,548,1094,578},sectionFont,ink);
-            bool admin=adminMismatch();textAt(mem,admin?i18n::text(L"타르코프가 관리자 권한으로 실행 중이라 지도 키와 시세 클릭을 못 읽습니다. 관리자 권한으로 다시 실행하세요."):i18n::text(L"지도나 시세가 동작하지 않으면 왼쪽 아래 벌레 아이콘으로 알려 주세요."),{278,584,1094,626},smallFont,admin?danger:muted,DT_LEFT|DT_WORDBREAK);
+            roundBox(mem,{252,122,1120,292},panel,line,18);
+            textAt(mem,i18n::text(L"언어"),{278,142,1094,176},boldFont,ink);
+            textAt(mem,i18n::text(L"언어를 바꾸면 프로그램이 다시 시작됩니다. 기존 설정은 유지됩니다."),{278,180,1094,220},smallFont,muted,DT_LEFT|DT_WORDBREAK);
+            roundBox(mem,{252,312,1120,486},panel,line,18);
+            {HBRUSH separator=CreateSolidBrush(line);painting::hairline(mem,{278,398,1094,399},separator);DeleteObject(separator);}
+            roundBox(mem,{252,508,1120,662},panel,line,18);
+            textAt(mem,i18n::text(L"문제 해결"),{278,522,1094,552},sectionFont,ink);
+            bool admin=adminMismatch();textAt(mem,admin?i18n::text(L"타르코프가 관리자 권한으로 실행 중이라 지도 키와 시세 클릭을 못 읽습니다. 관리자 권한으로 다시 실행하세요."):i18n::text(L"지도나 시세가 동작하지 않으면 왼쪽 아래 벌레 아이콘으로 알려 주세요."),{278,558,1094,600},smallFont,admin?danger:muted,DT_LEFT|DT_WORDBREAK);
         }
         BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);
         SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);EndPaint(h,&ps);return 0;
@@ -1403,23 +1428,23 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             else if(id==72)writeDiagnostics();else if(id==73)restartAsAdmin();else if(id==74)openPage(feedbackProc,L"BlueAshFeedback",10);else if(id==81)openPage(donateProc,L"BlueAshDonate",12);else if(id==86)openPage(dlssui::proc,L"BlueAshDlss",14);else if(id==88)openPage(dlssui::proc,L"BlueAshOpt",15);else if(id==89)openPage(stabui::proc,L"BlueAshStability",17);else if(id==79){selectedGame=1;if(aimLabNew()){saveString(configPath,L"AimLabSeen",L"1");aimLabSeen=1;for(int b:{41,43,79})InvalidateRect(GetDlgItem(h,b),nullptr,FALSE);}openPage(aimui::proc,L"BlueAshAimLab",18);}
             else if(id==83)ShowWindow(h,SW_MINIMIZE);else if(id==85)ShowWindow(h,IsZoomed(h)?SW_RESTORE:SW_MAXIMIZE);else if(id==84)PostMessageW(h,WM_CLOSE,0,0);
             else if(id==82)showLanguageMenu();else if(id==87){noticeBellAt=GetTickCount64();SetTimer(h,0xB1E,16,nullptr);InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);showMaintenanceMenu();}
+            else if((id==63||id==64)&&onCardGear(GetDlgItem(win,id),true))SendMessageW(h,WM_COMMAND,id==63?133:147,0); // the gear on the card: its settings page
             else if(id==63){toggleFeature(33);InvalidateRect(GetDlgItem(win,63),nullptr,TRUE);}
             else if(id==64){pubgJoin.toggle();InvalidateRect(GetDlgItem(win,64),nullptr,TRUE);}
             else if(id==65)openEmbeddedPage(5);
-            else if(id==66){raidWatch.discoverMissing();openPage(raidProc,L"ModeSwitchRaid",6);}
-            else if(id==69||id==147){selectedGame=1;openPage(pubgPageProc,L"BlueAshPubg",11);}
+            else if(id==147){selectedGame=1;openPage(pubgPageProc,L"BlueAshPubg",11);}
             else if(id==148){selectedGame=1;openPage(pubgMapPageProc,L"BlueAshPubgMap",13);}
             else if(id==45){openPage(modui::proc,L"BlueAshMods",16);}
-            else if(id==75||id==76){showHelp(id);InvalidateRect(GetDlgItem(win,75),nullptr,TRUE);InvalidateRect(GetDlgItem(win,76),nullptr,TRUE);}
+            else if(id==75){showHelp(id);InvalidateRect(GetDlgItem(win,75),nullptr,TRUE);}
             else if(id==67||id==68){selectMainPage(1,id==68?1:0);}
             else if(id==70){modeTab=0;openPage(editorProc,L"ModeSwitchProfiles",2);}
             else if(id==20)toggleStartup();
             else if(id==21){closeToTray=!closeToTray;if(!saveString(configPath,L"CloseToTray",closeToTray?L"1":L"0"))problem(i18n::text(L"설정을 저장하지 못했습니다."));InvalidateRect(GetDlgItem(h,21),nullptr,TRUE);InvalidateRect(h,nullptr,FALSE);}
             else if(id==40||id==41){selectMainPage(id==41?1:0);showWindow();}
-            else if(id>=271&&id<=274)SendMessageW(h,WM_COMMAND,id==271?34:id==274?41:32,0); // 현재 상태 tiles: shortcut tab, profile, profile, game tools
+            else if(id>=271&&id<=274)SendMessageW(h,WM_COMMAND,id==271?34:id==272?86:id==273?88:89,0); // the shortcut line and the feature tiles
             else if(id==42||id==43)selectMainPage(1,id==43?1:0);
             else if(id==30)showWindow();else if(id==31){if(lp&&(HWND)lp==GetDlgItem(win,31))confirmQuit();else quit();}else if(id==32){modeTab=0;openPage(editorProc,L"ModeSwitchProfiles",2);}else if(id==33||id==37||id==39)toggleFeature(id);else if(id==133){raidWatch.discoverMissing();openPage(raidProc,L"ModeSwitchRaid",6);}else if(id==137)openPage(priceProc,L"ModeSwitchPrice",7);else if(id==139)openEmbeddedPage(8);else if(id==49)selectMainPage(1);else if(id>=95&&id<=97)openSite(id-95);else if(id==34){modeTab=1;openPage(shortcutProc,L"ModeSwitchHotkey",2);}else if(id==47){pubgJoin.toggle();InvalidateRect(GetDlgItem(win,47),nullptr,TRUE);}
-            else if(id==93){selectedGame=1;if(soundNew()){saveString(configPath,L"SoundBoostSeen",L"1");soundSeen=1;for(int b:{41,43,93})InvalidateRect(GetDlgItem(h,b),nullptr,FALSE);}openPage(soundPageProc,L"BlueAshSound",19);}else if(id==94)tarkovSetup.fix();else if(id==99){openPage(updateProc,L"ModeSwitchUpdate",4);if(updateWatch.page)PostMessageW(updateWatch.page,WM_COMMAND,212,0);}else if(id==48){pubgMap.toggleSetting();InvalidateRect(GetDlgItem(win,48),nullptr,TRUE);}else if(id==38)openPage(updateProc,L"ModeSwitchUpdate",4);else if(id==44)openEmbeddedPage(5);else if(id==46)openCompanionPage(L"hideout");
+            else if(id==93){selectedGame=1;if(soundNew()){saveString(configPath,L"SoundBoostSeen",L"1");soundSeen=1;for(int b:{41,43,93})InvalidateRect(GetDlgItem(h,b),nullptr,FALSE);}openPage(soundPageProc,L"BlueAshSound",19);}else if(id==94)tarkovSetup.fix();else if(id==99){openPage(updateProc,L"ModeSwitchUpdate",4);if(updateWatch.page)PostMessageW(updateWatch.page,WM_COMMAND,212,0);}else if(id==48){pubgMap.toggleSetting();InvalidateRect(GetDlgItem(win,48),nullptr,TRUE);}else if(id==38)openPage(updateProc,L"ModeSwitchUpdate",4);else if(id==44)openEmbeddedPage(5);else if(id==46)openCompanionPage(L"hideout");else if(id==98)openCompanionPage(L"mapview");
         }return 0;
     }
     case WM_APP+178:updateWatch.done((UpdateInfo*)lp);updateVersion=updateWatch.info.version;ShowWindow(GetDlgItem(h,99),mainPage==0&&updateReady?SW_SHOW:SW_HIDE);InvalidateRect(h,nullptr,FALSE);return 0;
@@ -1431,7 +1456,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         languageRestart=true;quit();if(IsWindow(h)){languageRestart=false;bool restored=saveString(configPath,L"Language",previous);if(restored)resetChoice();problem(i18n::text(restored?L"프로그램을 종료하지 못해 언어 변경을 취소했습니다.":L"이전 언어 설정을 복원하지 못했습니다. 다음 실행에서는 새로 선택한 언어가 적용됩니다."));}return 0;
         return 0;}
     case WM_APP+250:soundboost::rec::toastFor(wp,lp);return 0; // 녹음 (Home): started / saved / failed
-    case WM_APP+177:if(editor)DestroyWindow(editor);quit();return 0;
+    case WM_APP+177:if(editor)DestroyWindow(editor); /* the updater or a newer copy takes over: close even if the screen cannot be put back (quit() stayed open and the update stopped) */
+        mono::off();if(fps&&gammaTouched)changeMode(false);DestroyWindow(win);return 0;
     case WM_HOTKEY:if(wp==5){mono::toggle();return 0;}if(wp==4){recoilcap::toggle();return 0;}if(wp==2){if(GetTickCount64()>=priceWatch.ignoreUntil)priceWatch.toggle();return 0;}if(wp==1&&!editor){if(recoilcap::takes()||aimui::takeHotkey())return 0;if(!changeMode(!fps))showWindow();}return 0;
     case trayMessage:
         if(lp==WM_LBUTTONDBLCLK)showWindow();
@@ -1446,6 +1472,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     // Stability Guard: a power loss / blue screen found at start (230) or a crash Windows just recorded (232) -> the warning window.
     case WM_APP+230:{std::unique_ptr<stability::Incident> c((stability::Incident*)lp);stabui::showAlert(*c);return 0;}
     case WM_APP+233:gameart::arrived((int)wp);return 0; // a game cover finished downloading
+    case WM_APP+252:for(int id:{65,274})InvalidateRect(GetDlgItem(h,id),nullptr,FALSE);return 0; // phone link / 30-day problems known: their tiles
     case WM_APP+251:phoneGame.afkResult(wp!=0);return 0; // Tarkov closed while the PC was idle: crash or idle disconnect (phone_game.h)
     case WM_APP+240:ownerstat::arrived();return 0; // the owner PC's user count / report number arrived
     case WM_LBUTTONDOWN:if(betaChannel()&&ownerstat::on()){POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};RECT card={16,592,204,708};if(PtInRect(&card,p)){ownerstat::open();return 0;}}break;
@@ -1457,7 +1484,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;gameswitch::setDirs();
         if(IsWindow(gameswitch::notify)&&GetDlgItem(gameswitch::notify,60)){addGameRows(gameswitch::notify);}return 0;}
     case WM_APP+186:{std::unique_ptr<std::wstring> id((std::wstring*)lp);gameswitch::changed(*id);return 0;}
-    case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)){InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();upask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();tarkovSetup.poll();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);gameCheck.poll();refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
+    case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h)&&!IsIconic(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)&&!pubggame::foreground(pubggame::gamePid())&&!(tarkovPid&&pubggame::foreground(tarkovPid))){ /* no steam behind a game */InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB22){KillTimer(h,0xB22);if(nv.generic&&fps&&screenChanged){try{nv.apply(activeDisplay,appliedProfile);}catch(const std::wstring& e){problem(e);}}return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();upask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();tarkovSetup.poll();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);gameCheck.poll();refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
     case WM_CLOSE:if(closeToTray)hideToTray();else quit();return 0;
     // Minimize goes to the taskbar like any window; only X (WM_CLOSE) hides to the tray.
     case WM_SIZE:if(wp!=SIZE_MINIMIZED){roundCorners(h);placeContent();if(HWND m=GetDlgItem(h,85))InvalidateRect(m,nullptr,FALSE);}return 0;
@@ -1469,6 +1496,9 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     // Drag the window by the top strip and the logo (controls there take their own clicks).
     case WM_NCHITTEST:{POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};ScreenToClient(h,&p);
         if(p.y>=0&&(p.y<50||(p.x<220&&p.y<104))){return HTCAPTION;}return HTCLIENT;}
+    // Without an NVIDIA driver the values live only in the Windows gamma ramp, which Windows resets when the display changes
+    // or wakes up: put game mode's values on again once it has settled.
+    case WM_DISPLAYCHANGE:case WM_POWERBROADCAST:if(nv.generic&&fps&&screenChanged&&(msg==WM_DISPLAYCHANGE||wp==PBT_APMRESUMEAUTOMATIC))SetTimer(h,0xB22,1500,nullptr);break;
     case WM_QUERYENDSESSION:
         if(fps&&gammaTouched)changeMode(false);
         return TRUE;
@@ -1532,19 +1562,22 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
             STARTUPINFOW si={};si.cb=sizeof(si);PROCESS_INFORMATION pi={};std::wstring line=L"\""+target+L"\" "+command;
             if(CreateProcessW(target.c_str(),&line[0],nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return 0;}}}
     HANDLE mutex=CreateMutexW(nullptr,TRUE,L"Local\\ModeSwitch-DisplayAudio-v1");
+    // Held by a BlueAsh running as administrator: this normal copy may only wait on it, not own it (it exited with code 1
+    // here, and the updater took that for "the new version does not start").
+    if(!mutex&&GetLastError()==ERROR_ACCESS_DENIED){mutex=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\ModeSwitch-DisplayAudio-v1");if(mutex)SetLastError(ERROR_ALREADY_EXISTS);}
     if(!mutex)return 1;
     // An older copy still running (another install folder, or an older version left in the tray) used to stop the new one
     // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
     if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
         auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
-        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.38.1")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.38.2")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
             if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
             DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.38.1")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.38.2")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1559,7 +1592,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.38.1",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.38.2",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame

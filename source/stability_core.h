@@ -251,6 +251,26 @@ inline void analyze(Incident& c,int powerLossCount,const Power& pw){
         c.causes.push_back({L"원인 미확인",{},{L"응답 없음 기록에는 원인이 남지 않습니다"},{L"게임 파일 무결성 검사를 해 보세요"}});c.steps={L"게임 파일 무결성 검사를 해 보세요",L"같은 문제가 반복되는지 확인하세요"};break;
     default:break;}
     if(gpu&&c.kind!=Kind::GpuTimeout)for(auto& e:c.events)if(isLive(e)&&gpuLive(liveCode(e)))addSearch(c,L"LiveKernelEvent "+e.get(L"P1")+L" "+stopName(liveCode(e)));}
+// What happened, in a word or two (the list by date).
+inline const wchar_t* happened(const Incident& c){switch(c.kind){case Kind::PowerLoss:return c.userPower?L"전원 버튼으로 끔":L"갑자기 꺼짐";case Kind::BugCheck:return L"블루스크린";case Kind::GpuTimeout:return L"그래픽 멈춤";case Kind::Hardware:return L"하드웨어 오류";
+    case Kind::Disk:return L"저장 장치 오류";case Kind::GameCrash:return L"게임 튕김";case Kind::GameHang:return L"게임 멈춤";case Kind::BlueAshCrash:return L"BlueAsh 오류";default:return L"";}}
+// The one thing to look at first, as a short name, and its picture (None = not a part of the PC: a program, a driver, unknown).
+enum class Part {None=-1,Power,Gpu,Ram,Disk,Board};
+struct Suspect {const wchar_t* name;Part part;};
+inline Suspect suspect(const Incident& c){if(c.kind==Kind::BlueAshCrash)return {L"BlueAsh",Part::None};
+    std::wstring t=c.causes.empty()?L"":c.causes[0].title;
+    if(t==L"파워 용량 부족"||t==L"파워 노후 또는 그래픽카드 전원 케이블"||t==L"그래픽카드 전원 공급 부족 (파워 용량·케이블)"||t==L"전원 공급 문제 또는 시스템 멈춤")return {L"파워",Part::Power};
+    if(t==L"그래픽 드라이버 또는 그래픽카드"||t==L"그래픽 드라이버 또는 그래픽 설정")return {L"그래픽카드",Part::Gpu};
+    if(t==L"그래픽 드라이버 문제")return {L"그래픽 드라이버",Part::None};
+    if(t==L"메모리 또는 드라이버")return {L"램",Part::Ram};
+    if(t==L"하드웨어 오류 (CPU·메모리·메인보드·전원)"||t==L"하드웨어 불안정 (오버클럭·XMP·전원·부품)")return {L"CPU·램·메인보드",Part::Board};
+    if(t==L"저장 장치 또는 연결 문제")return {L"저장 장치",Part::Disk};
+    if(t==L"드라이버 오류")return {L"드라이버",Part::None};
+    if(t==L"오버레이·화면 도구·모드 충돌"||t==L"오류가 난 모듈과 관련된 프로그램·모드")return {L"오버레이·모드",Part::None};
+    if(t==L"안티치트와 충돌")return {L"안티치트",Part::None};
+    if(c.kind==Kind::GameCrash||c.kind==Kind::GameHang)return {L"게임 프로그램",Part::None};
+    return {L"원인 확인 필요",Part::None};}
+
 inline int countPowerLoss(const std::vector<Event>& all){int n=0;for(auto& e:all)if(kindOf(e)==Kind::PowerLoss)n++;return n;}
 inline std::vector<Incident> build(const std::vector<Event>& all,long long utcOffsetMinutes,const Power& pw=Power()){auto out=group(all,utcOffsetMinutes);int n=countPowerLoss(all);for(auto& c:out)analyze(c,n,pw);
     // Evidence across incidents: the same crash again (same program, module and code), or the graphics card failing to

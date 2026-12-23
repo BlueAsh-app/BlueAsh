@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.38.1";
+const wchar_t* appVersion=L"2.38.2";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -127,7 +127,11 @@ struct UpdateWatch {
  void historyDone(std::vector<PatchEntry>* h){historyLoading=false;if(!h->empty())history=std::move(*h);else historyAt=0;delete h;historyKeyReset();if(page)InvalidateRect(page,nullptr,FALSE);}
  UpdateRun run;ULONGLONG statusSince=0;
  bool available(){return versionNumber(info.version)>versionNumber(appVersion);}
- bool running(){return updaterProcess&&WaitForSingleObject(updaterProcess,0)==WAIT_TIMEOUT;}
+ bool running(){
+#ifdef BLUEASH_TT
+  if(const char* r=getenv("BLUEASH_FAKE_RUN"))return *r=='w'; // pictures of a running update
+#endif
+  return updaterProcess&&WaitForSingleObject(updaterProcess,0)==WAIT_TIMEOUT;}
  bool showingRun(){return running()||run.state==L"error"||run.state==L"cancel";}
  void check(){
     if(busy()){return;}checking=true;next=GetTickCount64()+30*60*1000ULL;lastCheck=GetTickCount64();repaint();
@@ -199,15 +203,13 @@ struct UpdateWatch {
  // Only what shows the update: the sidebar entry (its ! badge) and the page, drawn without erasing first (no flicker
  // while the progress bar moves every 100 ms).
  void repaint(){InvalidateRect(GetDlgItem(win,38),nullptr,FALSE);if(page){layout();InvalidateRect(page,nullptr,FALSE);}}
- // Bottom row: [닫기][지금 업데이트] — 지금 업데이트 only when something newer exists; while updating only 취소 (219).
+ // 지금 업데이트 (or, after a failed update, 설치 파일로 받기) sits in the version card; the bottom row is 닫기, or 취소 (219) while updating.
  // Checking runs every 30 minutes, when the window opens and when this page opens; the refresh icon on the card checks now.
+ bool offers(){return available()&&!running()&&run.state!=L"cancel";} // the card carries a button
  int laidOut=-1; // buttons are moved only when what they show changes, not on every progress tick
  void layout(){if(!page)return;bool a=available()&&!showingRun(),busy=running(),fb=!busy&&run.state==L"error"&&available();int key=(a?1:0)|(busy?2:0)|(fb?4:0);if(key==laidOut)return;laidOut=key;auto show=[&](int id,bool on){ShowWindow(GetDlgItem(page,id),on?SW_SHOW:SW_HIDE);};
   // After a failed update the installer is the way round it (the site's setup replaces the files the same way a fresh install does).
-  show(212,a);show(215,fb);show(214,!busy);show(219,busy);a=a||fb;
-  // The usage-stats switch shares the bottom row: it narrows to make room for 지금 업데이트.
-  SetWindowPos(GetDlgItem(page,217),nullptr,0,0,a?488:644,42,SWP_NOMOVE|SWP_NOZORDER);
-  SetWindowPos(GetDlgItem(page,214),nullptr,a?540:696,556,0,0,SWP_NOSIZE|SWP_NOZORDER);}
+  show(212,a);show(215,fb);show(214,!busy);show(219,busy);}
 } updateWatch;
 // Starts app with the token of the desktop shell (Explorer: the signed-in user, not elevated). An elevated BlueAsh holds
 // the impersonation right this needs. The new process gets that user's own environment.
@@ -241,7 +243,7 @@ void launchUpdater(){
 void cancelUpdater(){if(!updateWatch.running())return;TerminateProcess(updaterProcess,1);updateWatch.run={L"cancel",i18n::text(L"업데이트를 취소했습니다."),i18n::text(L"기존 프로그램과 설정은 그대로입니다."),L"",-1,L""};updateWatch.repaint();}
 std::wstring megabytes(long long b){wchar_t s[32];swprintf(s,32,L"%.1f MB",b/1048576.0);return s;}
 // The page paints its version card and, below it, either the change list or the running update; controls are only the toggles and buttons.
-RECT refreshButton(){return {766,116,804,154};}
+RECT refreshButton(){return updateWatch.offers()?RECT{588,81,626,119}:RECT{764,81,802,119};}
 bool refreshHover=false;ULONGLONG refreshSpinAt=0; // set by a click: the icon turns once (and keeps turning while the check runs)
 // Angle of the refresh icon: one eased turn in 0.7 s; if the check is still running after that, steady turns until it ends.
 // The refresh spin: speeds up gently, turns steadily while the check runs, then eases to rest exactly on a whole turn
@@ -263,7 +265,7 @@ void refreshMark(HDC dc,RECT b,COLORREF c,double deg){if(!painting::token){glyph
 // version than this one (not yet installed) leads with a 새 버전 tag, this install's own version carries 지금 버전.
 // The wheel moves a target and timer 8 eases the list toward it; rows are laid out once per width and data, and only
 // the visible ones are drawn.
-RECT historyBox(){return {36,216,816,490};}
+RECT historyBox(){return {28,226,824,446};}
 struct HistoryRow{int y,h,kind;std::wstring text,date,tag;}; // kind 0 version line, 1 change, 2 divider
 std::vector<HistoryRow> historyRows;int historyKey=-1,historyHeight=0,historyView=300; // historyView: the card height last drawn
 double historyY=0;int historyGoal=0;
@@ -272,9 +274,9 @@ double historyY=0;int historyGoal=0;
 bool showHistory=false,linkHover=false,barHover=false,barDrag=false;RECT historyLink={},historyThumb={};int trackTop=0,trackLen=0,barLen=0,barGrab=0;
 POINT cursorIn(HWND h){POINT p;GetCursorPos(&p);ScreenToClient(h,&p);return p;}
 // The card's title with the switch link on its right.
-void titleRow(HDC dc,const std::wstring& title,const std::wstring& link){textAt(dc,title,{36,182,600,208},boldFont,ink);
- auto of=SelectObject(dc,boldFont);SIZE ts={};GetTextExtentPoint32W(dc,link.c_str(),(int)link.size(),&ts);SelectObject(dc,of);RECT lr={816-ts.cx-24,180,816,210};
- historyLink=lr;if(linkHover)roundBox(dc,lr,tint,tint,10);textAt(dc,link,{lr.left+12,lr.top,lr.right-12,lr.bottom},boldFont,linkHover?ink:RGB(140,176,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+void titleRow(HDC dc,const std::wstring& title,const std::wstring& link){textAt(dc,title,{32,190,600,216},boldFont,ink);if(link.empty())return;
+ auto of=SelectObject(dc,smallBold);SIZE ts={};GetTextExtentPoint32W(dc,link.c_str(),(int)link.size(),&ts);SelectObject(dc,of);RECT lr={824-ts.cx-24,188,824,216};
+ historyLink=lr;if(linkHover)roundBox(dc,lr,tint,tint,14);textAt(dc,link,{lr.left+12,lr.top,lr.right-12,lr.bottom},smallBold,linkHover?ink:RGB(140,176,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 void historyKeyReset(){historyKey=-1;}
 void layoutHistory(HDC dc,int width){
  auto& w=updateWatch;std::vector<const PatchEntry*> list;PatchEntry fresh;
@@ -282,24 +284,29 @@ void layoutHistory(HDC dc,int width){
  for(auto& e:w.history)list.push_back(&e);
  int key=width*7919+(int)list.size()*31+(int)w.available();if(key==historyKey)return;historyKey=key;historyRows.clear();
  std::wstring newTag=i18n::text(L"새 버전 ");while(!newTag.empty()&&newTag.back()==L' ')newTag.pop_back();
- int y=14;auto old=SelectObject(dc,smallFont);
+ int y=18;auto old=SelectObject(dc,smallFont);
  for(size_t i=0;i<list.size();i++){auto& e=*list[i];
   if(i){historyRows.push_back({y+2,1,2,L"",L"",L""});y+=17;}
   std::wstring tag=e.version==appVersion?i18n::text(L"지금 버전"):versionNumber(e.version)>versionNumber(appVersion)?newTag:L"";
   historyRows.push_back({y,28,0,e.version,e.date,tag});y+=34;
-  for(auto& n:e.notes){auto t=i18n::text(n);RECT m={0,0,width-64,0};DrawTextW(dc,t.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK);int h=std::max(20,(int)(m.bottom-m.top));historyRows.push_back({y,h,1,t,L"",L""});y+=h+8;}}
+  auto notes=e.notes;if(notes.empty()&&&e==&fresh)notes.push_back(i18n::text(L"이번 버전의 바뀐 점 설명이 없습니다."));
+  for(auto& n:notes){auto t=wrapWords(dc,n,width-64);RECT m={0,0,width-64,0};DrawTextW(dc,t.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);int h=std::max(20,(int)(m.bottom-m.top));historyRows.push_back({y,h,1,t,L"",L""});y+=h+8;}}
  SelectObject(dc,old);historyHeight=y+14;}
+// The scrolling list is what the page shows below the version card.
+bool listShown(){auto& w=updateWatch;return w.running()||(!w.showingRun()&&(showHistory||w.available()));}
 int historyMax(){return std::max(0,historyHeight-historyView);}
 void paintHistory(HDC dc){
- auto& w=updateWatch;titleRow(dc,i18n::text(L"패치 내역"),i18n::text(L"‹ 돌아가기"));roundBox(dc,historyBox(),well,line,16);
+ auto& w=updateWatch;titleRow(dc,i18n::text(w.available()?L"바뀐 점":L"패치 내역"),w.available()?L"":i18n::text(L"‹ 돌아가기"));roundBox(dc,historyBox(),rowFill,rowFill,24);
  RECT b=historyBox();historyView=b.bottom-b.top;
- historyThumb={};if(w.history.empty()){for(int i=0;i<4;i++){int y=b.top+18+i*48;painting::skeleton(dc,{b.left+22,y,b.left+22+(i%2?170:120),y+16},8,b.left,b.right,RGB(24,38,72),RGB(40,60,104));painting::skeleton(dc,{b.left+40,y+24,b.right-(i%2?200:120),y+36},6,b.left,b.right,RGB(24,38,72),RGB(40,60,104));}return;}
+ historyThumb={};if(w.history.empty()&&!w.available()){for(int i=0;i<4;i++){int y=b.top+18+i*48;painting::skeleton(dc,{b.left+22,y,b.left+22+(i%2?170:120),y+16},8,b.left,b.right,RGB(26,43,94),RGB(40,60,104));painting::skeleton(dc,{b.left+40,y+24,b.right-(i%2?200:120),y+36},6,b.left,b.right,RGB(26,43,94),RGB(40,60,104));}return;}
  layoutHistory(dc,b.right-b.left);historyGoal=std::clamp(historyGoal,0,historyMax());historyY=std::clamp(historyY,0.0,(double)historyMax());
  int saved=SaveDC(dc);IntersectClipRect(dc,b.left+1,b.top+1,b.right-1,b.bottom-1);int top=b.top-(int)std::lround(historyY);
  HBRUSH divider=CreateSolidBrush(line);
  for(auto& r:historyRows){int y=top+r.y;if(y+r.h<b.top||y>b.bottom)continue;
   if(r.kind==2){RECT d={b.left+22,y,b.right-22,y+1};FillRect(dc,&d,divider);continue;}
-  if(r.kind==1){painting::circle(dc,{b.left+25,y+7,b.left+31,y+13},blue,CLR_NONE);textAt(dc,r.text,{b.left+42,y,b.right-22,y+r.h+4},smallFont,ink,DT_LEFT|DT_WORDBREAK);continue;}
+  if(r.kind==1){painting::circle(dc,{b.left+25,y+7,b.left+31,y+13},blue,CLR_NONE);
+   // drawn as it came: textAt would translate the words it knows inside a Korean note
+   RECT n={b.left+42,y,b.right-22,y+r.h+4};auto nf=SelectObject(dc,smallFont);SetTextColor(dc,ink);SetBkMode(dc,TRANSPARENT);DrawTextW(dc,r.text.c_str(),-1,&n,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,nf);continue;}
   std::wstring ver=L"v"+r.text;auto of=SelectObject(dc,boldFont);SIZE vs={},ds={};GetTextExtentPoint32W(dc,ver.c_str(),(int)ver.size(),&vs);SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,r.date.c_str(),(int)r.date.size(),&ds);SelectObject(dc,of);
   int x=b.left+22;textAt(dc,ver,{x,y,x+vs.cx+20,y+r.h},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);x+=vs.cx+14;
   if(!r.tag.empty()){auto tf=SelectObject(dc,smallFont);SIZE ts={};GetTextExtentPoint32W(dc,r.tag.c_str(),(int)r.tag.size(),&ts);SelectObject(dc,tf);bool now=r.text==appVersion;
@@ -307,68 +314,67 @@ void paintHistory(HDC dc){
   textAt(dc,r.date,{b.right-22-ds.cx-4,y,b.right-22,y+r.h},smallFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
  DeleteObject(divider);
  // Soft edges: rows fade into the card at its top and bottom instead of being cut off.
- if(painting::token){Gdiplus::Graphics g(dc);auto solid=painting::color(well),clear=Gdiplus::Color(0,GetRValue(well),GetGValue(well),GetBValue(well));
+ if(painting::token){Gdiplus::Graphics g(dc);auto solid=painting::color(rowFill),clear=Gdiplus::Color(0,GetRValue(rowFill),GetGValue(rowFill),GetBValue(rowFill));
   Gdiplus::LinearGradientBrush t(Gdiplus::Point(0,b.top),Gdiplus::Point(0,b.top+16),solid,clear),u(Gdiplus::Point(0,b.bottom-17),Gdiplus::Point(0,b.bottom),clear,solid);
   if(historyY>0.5){g.FillRectangle(&t,b.left+1,b.top+1,b.right-b.left-2,15);}if(historyY<historyMax()-1.5){g.FillRectangle(&u,b.left+1,b.bottom-17,b.right-b.left-2,16);}}
  RestoreDC(dc,saved);
  // The bar on the right edge shows where in the list the view is; it can be dragged (wider while the mouse is on it).
  int view=b.bottom-b.top-12,total=historyHeight;if(total>view+12){int bar=std::max(36,view*view/total),y=b.top+6+(int)((view-bar)*historyY/std::max(1,historyMax()));bool on=barHover||barDrag;
   trackTop=b.top+6;trackLen=view;barLen=bar;historyThumb={b.right-16,y,b.right-2,y+bar};RECT t={b.right-(on?11:8),y,b.right-4,y+bar};roundBox(dc,t,on?RGB(96,124,186):RGB(60,80,124),on?RGB(96,124,186):RGB(60,80,124),6);}}
-void paintUpdate(HDC dc){historyLink={};
- auto& w=updateWatch;bool a=w.available(),r=w.showingRun();
- roundBox(dc,{36,40,816,166},well,a?blue:line,16);
- textAt(dc,i18n::text(L"지금 버전"),{58,54,330,76},smallFont,muted);
- textAt(dc,appVersion,{58,76,330,116},titleFont,ink);
- if(a){std::wstring tag=i18n::text(L"새 버전 ")+w.info.version;RECT pill={340,58,340+30+(int)tag.size()*12,86};roundBox(dc,pill,tint,blue,14);textAt(dc,tag,pill,boldFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-  std::wstring meta=(w.info.date.empty()?L"":w.info.date+i18n::text(L" 출시"))+(w.info.size>0?(w.info.date.empty()?L"":L"  ·  ")+megabytes(w.info.size):L"");textAt(dc,meta,{340,96,804,120},smallFont,muted);}
- else if(w.checking)textAt(dc,i18n::text(L"새 버전을 확인하는 중…"),{340,66,804,96},boldFont,ink);
- else if(!w.error.empty()){textAt(dc,i18n::text(L"확인하지 못했습니다"),{340,62,804,88},boldFont,ink);textAt(dc,w.error,{340,92,804,116},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
- else if(w.checked){ // up to date: a green pill with a check, like the new-version pill
-  std::wstring t=i18n::text(L"최신 버전입니다");auto of=SelectObject(dc,boldFont);SIZE ts={};GetTextExtentPoint32W(dc,t.c_str(),(int)t.size(),&ts);SelectObject(dc,of);
-  RECT pill={340,58,340+ts.cx+58,90};roundBox(dc,pill,RGB(14,48,38),RGB(64,170,112),16);glyph(dc,0xE73E,{pill.left+12,pill.top,pill.left+36,pill.bottom},iconFont,RGB(95,211,141));textAt(dc,t,{pill.left+38,pill.top,pill.right-10,pill.bottom},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}
- else textAt(dc,i18n::text(L"아직 확인하지 않았습니다"),{340,66,804,96},boldFont,ink);
- wchar_t when[64]=L"";if(w.checked){auto& t=w.checkedAt;swprintf(when,64,i18n::text(L"마지막 확인  %ls %d:%02d"),t.wHour<12?i18n::text(L"오전"):i18n::text(L"오후"),t.wHour%12?t.wHour%12:12,t.wMinute);}
- textAt(dc,when,{58,128,804,152},smallFont,muted);
- // Check now: a refresh icon in the card's bottom-right corner (blue while a check runs).
- if(!w.running()){RECT b=refreshButton();if(refreshHover&&!w.checking)roundBox(dc,b,tint,tint,10);double deg=refreshAngle();
-  refreshMark(dc,b,(w.checking||refreshSpinAt)?blue:refreshHover?ink:muted,deg);}
- if(r){
-  bool bad=w.run.state==L"error"||w.run.state==L"cancel";
-  textAt(dc,bad?(w.run.state==L"cancel"?i18n::text(L"업데이트 취소됨"):i18n::text(L"업데이트하지 못했습니다")):i18n::text(L"업데이트 중"),{36,182,816,208},boldFont,bad?danger:ink);
-  roundBox(dc,{36,216,816,432},well,bad?danger:line,16);
-  textAt(dc,w.run.step,{60,240,792,306},boldFont,ink,DT_LEFT|DT_WORDBREAK);
-  if(!bad){RECT track={60,316,792,326};roundBox(dc,track,line,line,8);
-   if(w.run.part>0){RECT fill=track;fill.right=fill.left+std::max(10,(int)((track.right-track.left)*std::min(1.0,w.run.part)));roundBox(dc,fill,blue,blue,8);}
-   if(w.run.part>=0){wchar_t pct[16];swprintf(pct,16,L"%d%%",(int)(std::min(1.0,w.run.part)*100+0.5));textAt(dc,pct,{60,336,792,360},boldFont,ink,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}}
-  textAt(dc,w.run.detail,{60,bad?316:336,700,bad?346:360},smallFont,muted);
-  if(!bad)textAt(dc,i18n::text(L"다 받으면 BlueAsh가 잠깐 꺼졌다가 새 버전으로 다시 켜집니다."),{60,392,792,416},smallFont,muted);
-  return;
- }
- if(showHistory){paintHistory(dc);return;}
- titleRow(dc,a?i18n::text(L"바뀐 점"):i18n::text(L"업데이트는 이렇게 됩니다"),i18n::text(L"패치 내역 ›"));
-roundBox(dc,historyBox(),well,line,16);
- std::vector<std::wstring> lines=a?w.info.notes:std::vector<std::wstring>{i18n::text(L"30분마다 새 버전을 확인하고, 새 버전이 나오면 알림과 함께 오른쪽 위 업데이트 아이콘에 ! 가 표시됩니다."),i18n::text(L"지금 업데이트를 누르면 이 화면에서 받고 확인한 뒤, 잠깐 꺼졌다가 새 버전으로 다시 켜집니다."),i18n::text(L"설정은 그대로 남고, 바꾸다 실패하면 이전 파일로 되돌립니다."),i18n::text(L"자동 업데이트를 켜 두면 게임이 꺼져 있고 10분 동안 입력이 없을 때 알아서 설치합니다. 15초 전에 알리고, 마우스를 움직이면 취소됩니다.")};
- if(a&&lines.empty())lines.push_back(i18n::text(L"이번 버전의 바뀐 점 설명이 없습니다."));
- int y=232;for(auto& source:lines){auto line=i18n::text(source);RECT t={78,y,796,478};RECT m=t;auto old=SelectObject(dc,smallFont);
-  // measured the way textAt wraps it (wrapWords): a plain measure saw one line where two were drawn and the next item overlapped
-  {std::wstring wrapped=wrapWords(dc,line,t.right-t.left);DrawTextW(dc,wrapped.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);}SelectObject(dc,old);
-  if(y+(m.bottom-m.top)>478){break;}if(!painting::circle(dc,{59,y+7,67,y+15},blue,CLR_NONE)){HBRUSH b=CreateSolidBrush(blue);RECT dot={60,y+8,66,y+14};FillRect(dc,&dot,b);DeleteObject(b);}
-  textAt(dc,line,t,smallFont,a?ink:muted,DT_LEFT|DT_WORDBREAK);y+=m.bottom-m.top+10;}
+// The version card: one large mark (a ring that fills while updating), what is true now in large letters, the details under it.
+void paintUpdateCard(HDC dc){auto& w=updateWatch;bool a=w.available(),busy=w.running(),bad=!busy&&(w.run.state==L"error"||w.run.state==L"cancel");
+ RECT card={28,28,824,172},mark={52,64,124,136};roundBox(dc,card,rowFill,a&&!bad?blue:rowFill,24);
+ const COLORREF soft=RGB(157,178,255),green=RGB(95,211,141);wchar_t icon=0xE73E;COLORREF in=RGB(14,48,46),on=green;std::wstring head,sub;
+ auto add=[&](const std::wstring& s){if(!s.empty())sub+=(sub.empty()?L"":L"  ·  ")+s;};
+ std::wstring mine=std::wstring(i18n::text(L"지금 버전"))+L" "+appVersion;
+ if(busy){icon=0xE896;in=tint;on=soft;head=i18n::text(L"업데이트 중");add(w.run.step);add(w.run.detail);sub+=std::wstring(L"\n")+i18n::text(L"다 받으면 BlueAsh가 잠깐 꺼졌다가 새 버전으로 다시 켜집니다.");}
+ else if(bad){icon=0xE7BA;in=RGB(58,30,48);on=danger;head=w.run.state==L"cancel"?i18n::text(L"업데이트 취소됨"):i18n::text(L"업데이트하지 못했습니다");add(mine);}
+ else if(a){icon=0xE896;in=blue;on=RGB(255,255,255);head=i18n::text(L"새 버전 ")+w.info.version;add(mine);if(!w.info.date.empty())add(w.info.date+i18n::text(L" 출시"));if(w.info.size>0)add(megabytes(w.info.size));}
+ else if(w.checking&&!w.checked){icon=0xE895;in=tint;on=soft;head=i18n::text(L"새 버전을 확인하는 중…");add(mine);}
+ else if(!w.error.empty()){icon=0xE7BA;in=RGB(60,46,40);on=RGB(255,186,82);head=i18n::text(L"확인하지 못했습니다");sub=w.error;}
+ else if(w.checked){head=i18n::text(L"최신 버전입니다");add(mine);wchar_t when[64]=L"";auto& t=w.checkedAt;swprintf(when,64,i18n::text(L"마지막 확인  %ls %d:%02d"),t.wHour<12?i18n::text(L"오전"):i18n::text(L"오후"),t.wHour%12?t.wHour%12:12,t.wMinute);add(when);}
+ else{icon=0xE895;in=tint;on=soft;head=i18n::text(L"아직 확인하지 않았습니다");add(mine);}
+ bool ring=busy&&w.run.part>=0&&painting::token;
+ if(ring){double p=std::min(1.0,w.run.part);{Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen track(painting::color(well),6.f),arc(painting::color(blue),6.f);arc.SetStartCap(Gdiplus::LineCapRound);arc.SetEndCap(Gdiplus::LineCapRound);
+   Gdiplus::RectF r(mark.left+3.f,mark.top+3.f,66.f,66.f);g.DrawEllipse(&track,r);if(p>0)g.DrawArc(&arc,r,-90.f,(float)(360*p));}
+  textAt(dc,std::to_wstring((int)(p*100+.5))+L"%",mark,boldFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+ else{painting::circle(dc,mark,in,CLR_NONE);glyph(dc,icon,mark,tileFont,on);}
+ int right=w.offers()?576:busy?804:750;textAt(dc,head,{148,60,right,100},cardFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,sub,{148,102,right,142},smallFont,RGB(184,194,216),DT_LEFT|DT_WORDBREAK);
+ // Check now: the refresh mark (blue while a check runs).
+ if(!busy){RECT b=refreshButton();painting::circle(dc,b,refreshHover&&!w.checking?RGB(39,62,122):well,CLR_NONE);double deg=refreshAngle();refreshMark(dc,b,(w.checking||refreshSpinAt)?RGB(120,150,255):refreshHover?ink:muted,deg);}
+}
+void paintUpdate(HDC dc){historyLink=historyThumb={};auto& w=updateWatch;paintUpdateCard(dc);
+ if(w.showingRun()&&!w.running()){ // failed or cancelled: what happened and what now, centred in the card
+  RECT card={28,190,824,446},r={64,206,788,430},a=r,b=r;roundBox(dc,card,rowFill,rowFill,24);auto old=SelectObject(dc,boldFont);std::wstring s=wrapWords(dc,w.run.step,r.right-r.left);DrawTextW(dc,s.c_str(),-1,&a,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+  SelectObject(dc,smallFont);s=wrapWords(dc,w.run.detail,r.right-r.left);DrawTextW(dc,s.c_str(),-1,&b,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);
+  int one=a.bottom-a.top,two=b.bottom-b.top,y=std::max((int)r.top,(int)(r.top+r.bottom-one-two-12)/2);textAt(dc,w.run.step,{r.left,y,r.right,y+one+4},boldFont,ink,DT_CENTER|DT_WORDBREAK);textAt(dc,w.run.detail,{r.left,y+one+12,r.right,r.bottom},smallFont,muted,DT_CENTER|DT_WORDBREAK);return;}
+ if(listShown()){paintHistory(dc);return;} // while updating too: something to read meanwhile
+ // Up to date: how updating works, one card a point.
+ titleRow(dc,i18n::text(L"업데이트는 이렇게 됩니다"),i18n::text(L"패치 내역 ›"));
+ const struct{wchar_t icon;const wchar_t* text;}how[]={{0xE823,L"30분마다 새 버전을 확인하고, 새 버전이 나오면 알림과 함께 오른쪽 위 업데이트 아이콘에 ! 가 표시됩니다."},{0xE896,L"지금 업데이트를 누르면 이 화면에서 받고 확인한 뒤, 잠깐 꺼졌다가 새 버전으로 다시 켜집니다."},
+  {0xEA18,L"설정은 그대로 남고, 바꾸다 실패하면 이전 파일로 되돌립니다."},{0xE708,L"자동 업데이트를 켜 두면 게임이 꺼져 있고 10분 동안 입력이 없을 때 알아서 설치합니다. 15초 전에 알리고, 마우스를 움직이면 취소됩니다."}};
+ for(int i=0;i<4;i++){int x=i%2?432:28,y=226+(i/2)*114;roundBox(dc,{x,y,x+392,y+106},rowFill,rowFill,24);RECT tile={x+20,y+31,x+64,y+75};roundBox(dc,tile,tint,tint,14);glyph(dc,how[i].icon,tile,iconFont,RGB(157,178,255));
+  // centred beside its icon: measured first, as DT_VCENTER works for one line only
+  RECT r={x+82,y+12,x+374,y+94},m=r;auto old=SelectObject(dc,smallFont);std::wstring s=wrapWords(dc,i18n::text(how[i].text),r.right-r.left);DrawTextW(dc,s.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,old);
+  if(m.bottom<r.bottom)r.top+=(r.bottom-m.bottom)/2;
+  textAt(dc,how[i].text,r,smallFont,RGB(196,204,222),DT_LEFT|DT_WORDBREAK);}
 }
 LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:
   updateWatch.page=h;
-  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,36,556,488,42,217);
-  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,36,502,780,42,218);
-  pageButton(h,i18n::text(L"닫기"),696,556,120,214);
-  pageButton(h,i18n::text(L"지금 업데이트"),676,556,140,212,true);pageButton(h,i18n::text(L"설치 파일로 받기"),676,556,140,215,true);ShowWindow(GetDlgItem(h,215),SW_HIDE);
-  pageButton(h,i18n::text(L"취소"),696,556,120,219);
+  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,432,458,392,82,217);
+  addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,28,458,392,82,218);
+  pageButton(h,i18n::text(L"닫기"),704,556,120,214);
+  for(int id:{212,215})SetPropW(pageButton(h,i18n::text(id==212?L"지금 업데이트":L"설치 파일로 받기"),638,80,164,id,true),L"BlueAsh.OnRow",(HANDLE)1);
+  ShowWindow(GetDlgItem(h,215),SW_HIDE);
+  pageButton(h,i18n::text(L"취소"),704,556,120,219);
   // A failed or cancelled update is retried from 지금 업데이트 when the page opens again.
   if(!updateWatch.running()&&(updateWatch.run.state==L"error"||updateWatch.run.state==L"cancel"))updateWatch.run={};
   historyY=0;historyGoal=0;historyKey=-1;showHistory=false;linkHover=barHover=barDrag=false;
 #ifdef BLUEASH_TT
   showHistory=getenv("BLUEASH_SHOW_HISTORY")!=nullptr;
+  if(const char* r=getenv("BLUEASH_FAKE_RUN")){if(*r=='w')updateWatch.run={L"working",i18n::text(L"업데이트를 준비하는 중…"),L"3.1 / 7.4 MB  ·  1.9 MB/s",L"",.42,L""};else updateWatch.run={L"error",i18n::text(L"업데이트 도우미가 갑자기 꺼졌습니다. 백신 프로그램이 막았을 수 있습니다."),i18n::text(L"기존 프로그램과 설정은 그대로입니다. '설치 파일로 받기'로 새 버전을 설치해 주세요."),L"",-1,L""};}
 #endif
   historyLink=historyThumb={};barLen=0;updateWatch.loadHistory();
   updateWatch.layout();if(!updateWatch.checked&&!updateWatch.checking)updateWatch.check();else updateWatch.soon();return 0;
@@ -383,23 +389,23 @@ LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
   else if(id==217){saveString(configPath,L"UsageStats",featureOn(id)?L"0":L"1");InvalidateRect(GetDlgItem(h,id),nullptr,TRUE);}
   else if(id==218){saveString(configPath,L"UpdateAutoInstall",updateAutoOn()?L"0":L"1");updateWatch.autoAt=0;InvalidateRect(GetDlgItem(h,id),nullptr,TRUE);}
  }return 0;
- case WM_MOUSEMOVE:{POINT c=cursorIn(h);RECT box=historyBox();
+ case WM_MOUSEMOVE:{POINT c={(short)LOWORD(lp),(short)HIWORD(lp)};RECT box=historyBox();
   if(barDrag){historyY=historyGoal=(int)std::lround(std::clamp((c.y-barGrab-trackTop)/(double)std::max(1,trackLen-barLen),0.0,1.0)*historyMax());InvalidateRect(h,&box,FALSE);return 0;}
-  bool lh=PtInRect(&historyLink,c)!=FALSE,bh=showHistory&&PtInRect(&historyThumb,c)!=FALSE;if(lh!=linkHover){linkHover=lh;InvalidateRect(h,&historyLink,FALSE);}if(bh!=barHover){barHover=bh;InvalidateRect(h,&box,FALSE);}
+  bool lh=PtInRect(&historyLink,c)!=FALSE,bh=PtInRect(&historyThumb,c)!=FALSE;if(lh!=linkHover){linkHover=lh;InvalidateRect(h,&historyLink,FALSE);}if(bh!=barHover){barHover=bh;InvalidateRect(h,&box,FALSE);}
   if(lh||bh){TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}
   POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};RECT b=refreshButton();bool on=PtInRect(&b,p)!=FALSE;if(on!=refreshHover){refreshHover=on;InvalidateRect(h,&b,FALSE);}
   if(on){TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}return 0;}
  case WM_MOUSELEAVE:if(linkHover||barHover){linkHover=barHover=false;InvalidateRect(h,nullptr,FALSE);}if(refreshHover){refreshHover=false;RECT b=refreshButton();InvalidateRect(h,&b,FALSE);}return 0;
  case WM_SETCURSOR:if((HWND)wp==h){POINT c=cursorIn(h);if(PtInRect(&historyLink,c)&&!updateWatch.showingRun()){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}POINT p;GetCursorPos(&p);ScreenToClient(h,&p);RECT b=refreshButton();if(PtInRect(&b,p)&&!updateWatch.running()){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}break;
  case WM_LBUTTONUP:{if(barDrag){ReleaseCapture();return 0;}POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};RECT b=refreshButton();if(PtInRect(&b,p)&&!updateWatch.running()&&!updateWatch.busy()){refreshSpinAt=(ULONGLONG)(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count()*1000);spinStopAt=-1;SetTimer(h,7,10,nullptr);updateWatch.check();}return 0;}
- case WM_LBUTTONDOWN:{if(updateWatch.showingRun())return 0;POINT p=cursorIn(h);
+ case WM_LBUTTONDOWN:{if(updateWatch.showingRun()&&!updateWatch.running())return 0;POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};
   if(PtInRect(&historyLink,p)){showHistory=!showHistory;historyY=0;historyGoal=0;linkHover=false;if(showHistory)updateWatch.loadHistory();InvalidateRect(h,nullptr,FALSE);return 0;}
-  if(showHistory&&barLen&&p.x>=historyThumb.left&&p.x<historyThumb.right&&p.y>=trackTop&&p.y<trackTop+trackLen){
+  if(barLen&&!IsRectEmpty(&historyThumb)&&p.x>=historyThumb.left&&p.x<historyThumb.right&&p.y>=trackTop&&p.y<trackTop+trackLen){
    // On the bar: drag it. Beside it on the track: the bar's middle jumps there (eased), and the drag continues from there.
    if(p.y<historyThumb.top||p.y>=historyThumb.bottom){double k=std::clamp((p.y-barLen/2.0-trackTop)/std::max(1,trackLen-barLen),0.0,1.0);historyY=historyGoal=(int)std::lround(k*historyMax());}
    barDrag=true;barGrab=p.y-(trackTop+(int)((trackLen-barLen)*historyY/std::max(1,historyMax())));SetCapture(h);RECT b=historyBox();InvalidateRect(h,&b,FALSE);}return 0;}
  case WM_CAPTURECHANGED:if(barDrag){barDrag=false;RECT b=historyBox();InvalidateRect(h,&b,FALSE);}return 0;
- case WM_MOUSEWHEEL:if(showHistory&&!updateWatch.showingRun()&&!updateWatch.history.empty()){historyGoal=std::clamp(historyGoal-GET_WHEEL_DELTA_WPARAM(wp)*96/WHEEL_DELTA,0,historyMax());SetTimer(h,8,15,nullptr);}return 0;
+ case WM_MOUSEWHEEL:if(listShown()&&historyMax()>0){historyGoal=std::clamp(historyGoal-GET_WHEEL_DELTA_WPARAM(wp)*96/WHEEL_DELTA,0,historyMax());SetTimer(h,8,15,nullptr);}return 0;
  case WM_TIMER:if(wp==8){ // eased by elapsed time (about 90% of the way in 160 ms), so a slow frame does not slow the scroll
    static ULONGLONG last=0;ULONGLONG now=GetTickCount64();double dt=last&&now-last<100?(double)(now-last):15.0;last=now;double d=historyGoal-historyY;historyY=std::abs(d)<0.6?historyGoal:historyY+d*(1-std::exp(-dt/70.0));RECT b=historyBox();InvalidateRect(h,&b,FALSE);if(historyY==historyGoal)KillTimer(h,8);return 0;}
   if(wp==7){RECT b=refreshButton();refreshAngle();if(!refreshSpinAt)KillTimer(h,7);InvalidateRect(h,&b,FALSE);}return 0;

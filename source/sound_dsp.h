@@ -63,12 +63,34 @@ inline Custom customFrom(const Preset& p){Custom c;for(int k=0;k<6;k++)c.g[k]=st
 //     only 1.2 dB a minute, so a quiet stretch does not make the footsteps the loud ones; it starts at -18 dBFS), not against fixed dBFS: with the game turned down a nearby shot peaks near -23 dBFS and was
 //     taken for quiet (the 2026-12-03 fix: it came out +2.3 dB, its crack +3.6 dB). Sounds near ref are also pulled
 //     preset.tame dB under their own level, so in 발소리 집중 a shot ends up quieter than in the game, not just as loud.
+//  5. A shot keeps its own tone at any distance (the 2026-12-22 fix: a far shot is as quiet as a footstep, got the presence lift
+//     and lost the dullness that says "behind you"). Told apart by shape (Shots): a step is gone 30..60 ms after its peak, a
+//     shot rings on. While a sound counts as a shot the built-in presets' tone bands are flat; only its level is changed.
 //  3. The compressor looks 2 ms ahead (it acts on a delayed signal), so the first milliseconds of a shot are already turned
 //     down instead of slipping through before the gain reduction starts.
+// Is the sound playing now a shot? 0 (no: a step, or anything without a sharp start) .. 1. Fed the dry signal; decides every 32 samples.
+// A sound that starts louder than any footstep (26 dB under the loudest recent sound), or like the last shot within 2 s, counts
+// as a shot at once; the shape then settles it 60 ms after its peak. So only the first 60 ms of a lone, very far shot are missed.
+// shortcut: the limits come from two recordings (sneaker steps, an M4) placed at 2..500 m (docs/sound-validation.md); retune with more guns.
+class Shots {
+    double pw=0,bg=-80,pk=-120,late=0,last=-200,amt=0;int t=-1,tp=0,since=1<<20;bool settled=true,shot=false,sure=false;
+    static constexpr double Tick=32/48.0; // ms
+public:
+    double amount()const{return amt;}
+    void add(double l,double r){pw+=.00415*(std::max(l*l,r*r)-pw);} // 5 ms
+    void tick(double ref){double d=pw>1e-12?10*std::log10(pw):-120;int ms=(int)(t*Tick);if(since<(1<<20))since++;
+        if((t<0||settled)&&d>bg+12&&d>-62){t=tp=0;late=0;pk=-120;settled=false;shot=false;ms=0;}
+        bg+=.0083*(d-bg); // 80 ms
+        if(t>=0){t++;if(!settled){
+                if(d>pk&&ms<60){pk=d;tp=t;late=0;if(pk>ref-26||(since*Tick<2000&&std::fabs(pk-last)<6))shot=true;}
+                double u=(t-tp)*Tick;if(u>30&&u<=60)late+=pw;
+                if(u>60){settled=true;double drop=pk-10*std::log10(std::max(late/45,1e-12));shot=drop<9.3+2*std::clamp((pk-ref+34)/8,0.0,1.0);sure=drop<8.5; /* a clear shot: remembered, and held through its long tail */if(sure){last=pk;since=0;}else if(drop>9.5&&std::fabs(pk-last)<6)last=-200;}}
+            else if(d<pk-(sure?30:20)||t*Tick>700){t=-1;shot=false;}}
+        amt+=std::clamp((shot?1.0:0.0)-amt,-.03,.12);}}; // on within 6 ms, off over 20 ms: no clicks
 class Chain {
     static const int Look=96; // 2 ms, used by the compressor and again by the limiter
     static constexpr double Allow=9; // dB above the game's own level that quiet sounds may reach
-    std::vector<Biquad> fixedEq,dynEq;std::vector<Band> dynBands;double dynQ=-1;int dynTick=0;Preset custom=customPreset(Custom());
+    std::vector<Biquad> fixedEq,dynEq;std::vector<Band> dynBands;double dynQ=-1;int dynTick=0;Preset custom=customPreset(Custom());Shots shots;double dynS=-1;
     const Preset& pick(int i)const{return i==3?custom:preset(i);}
     double thr=0,slope=0,att=0,rel=0,makeup=1,env=-120;int cur=-1,want=0;
     double sideEnv=-120,sideAtt=0,sideRel=0,quiet=1; // the dry input's level, for the dynamic EQ
@@ -81,7 +103,9 @@ class Chain {
         for(auto& b:q.bands){if(b.type!=0){dynBands.push_back(b);dynEq.emplace_back();}else{fixedEq.emplace_back();fixedEq.back().set(b);}}
         dynQ=-1;comp(q);tame=q.tame;env=-120;cur=i;}
     void comp(const Preset& q){thr=q.threshold;slope=1-1/q.ratio;att=std::exp(-1/(q.attackMs*.001*Rate));rel=std::exp(-1/(q.releaseMs*.001*Rate));makeup=std::pow(10,q.makeup/20);}
-    void tuneDyn(){if(std::fabs(quiet-dynQ)<.01)return;dynQ=quiet;for(size_t k=0;k<dynBands.size();k++){Band b=dynBands[k];if(b.db>0)b.db*=quiet;dynEq[k].set(b);}}
+    // (사용자 지정 keeps the player's own cuts on shots too: only its boosts are left out)
+    void tuneDyn(){double s=shots.amount();if(std::fabs(quiet-dynQ)<.01&&std::fabs(s-dynS)<.01)return;dynQ=quiet;dynS=s;
+        for(size_t k=0;k<dynBands.size();k++){Band b=dynBands[k];if(b.db>0)b.db*=quiet*(1-s);else if(cur!=3)b.db*=1-s;dynEq[k].set(b);}}
 public:
     Chain(){lrel=std::exp(-1/(.06*Rate));capRel=std::exp(-1/(.03*Rate));loudRel=std::exp(-1/(.4*Rate));sideAtt=std::exp(-1/(.002*Rate));sideRel=std::exp(-1/(.15*Rate));for(int i=0;i<Look;i++)need[i]=1;apply(0);}
     // on: fade in over 120 ms (from silence) or out over 80 ms. A preset change dips to silence, swaps, and comes back.
@@ -107,7 +131,7 @@ public:
             double dry=std::max(std::fabs(l),std::fabs(r)),ddb=dry>1e-6?20*std::log10(dry):-120;
             sideEnv=ddb>sideEnv?sideAtt*sideEnv+(1-sideAtt)*ddb:sideRel*sideEnv+(1-sideRel)*ddb;
             ref=std::max({ddb,ref-refFall,-40.0});
-            quiet=std::min(std::clamp((-14-sideEnv)/16,0.0,1.0),std::clamp((ref-12-sideEnv)/16,0.0,1.0));if(dynTick--<=0){dynTick=32;tuneDyn();}
+            quiet=std::min(std::clamp((-14-sideEnv)/16,0.0,1.0),std::clamp((ref-12-sideEnv)/16,0.0,1.0));shots.add(l,r);if(--dynTick<=0){dynTick=32;shots.tick(ref);tuneDyn();}
             for(auto& b:fixedEq){l=b.run(0,l);r=b.run(1,r);}for(auto& b:dynEq){l=b.run(0,l);r=b.run(1,r);}
             // compressor: the level is measured as the sample enters the delay line; the gain is applied to the sample leaving it
             double peak=std::max(std::fabs(l),std::fabs(r)),db=peak>1e-6?20*std::log10(peak):-120;

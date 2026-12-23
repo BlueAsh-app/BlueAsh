@@ -59,6 +59,7 @@ void openCompanionPage(const wchar_t* page){
  auto path=companionStateFile();path=path.substr(0,path.find_last_of(L"\\/"))+L"\\companion-page.txt";
  std::wstring w=page;std::string text(w.begin(),w.end());
  HANDLE f=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(f!=INVALID_HANDLE_VALUE){DWORD wrote=0;WriteFile(f,text.data(),(DWORD)text.size(),&wrote,nullptr);CloseHandle(f);}
+ AllowSetForegroundWindow(ASFW_ANY); /* the helper brings its own window to the front */
  openCompanion(true);
 }
 void openCompanion(bool silent=false){

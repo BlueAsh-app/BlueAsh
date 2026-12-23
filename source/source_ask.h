@@ -26,7 +26,7 @@ inline LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         HDC dc=CreateCompatibleDC(screen);HBITMAP bmp=CreateCompatibleBitmap(screen,r.right,r.bottom);HGDIOBJ oldBmp=SelectObject(dc,bmp);FillRect(dc,&r,panelBrush);
         textAt(dc,i18n::text(L"BlueAsh를 어디서 알게 되셨나요?"),{24,20,r.right-24,50},boldFont,ink);
         textAt(dc,i18n::text(L"더 많은 분께 알리는 데 참고합니다. 한 번만 묻고, 답은 익명으로 보냅니다."),{24,54,r.right-24,96},smallFont,muted,DT_LEFT|DT_WORDBREAK);
-        for(int i=0;i<6;i++){RECT c=choice(i);bool on=hover==i;roundBox(dc,c,on?RGB(28,48,98):well,on?blue:line,12);textAt(dc,label(i),c,font,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+        for(int i=0;i<6;i++){RECT c=choice(i);bool on=hover==i;roundBox(dc,c,on?RGB(33,55,119):well,on?blue:line,12);textAt(dc,label(i),c,font,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         RECT s=skipRect(h);roundBox(dc,s,hover==6?well:panel,line,12);textAt(dc,i18n::text(L"건너뛰기"),s,font,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         BitBlt(screen,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);SelectObject(dc,oldBmp);DeleteObject(bmp);DeleteDC(dc);EndPaint(h,&ps);return 0;}
     case WM_ERASEBKGND:return 1;
@@ -72,7 +72,7 @@ inline void send(){if(sending||!usageStats())return;std::wstring a=regString(con
     auto bar=a.find(L'|');if(bar==std::wstring::npos)return;std::wstring f=a.substr(0,bar),g=a.substr(bar+1);if(!srcask::valid(f)||!(g.empty()||srcask::valid(g)))return;
     sending=true;std::thread([id,f,g,a]{if(relayRequest(L"GET",L"/usage/survey?id="+id+L"&q=update&a="+f+L"&b="+g)==200)saveString(configPath,L"UpdateSurveySent",a);sending=false;}).detach();}
 inline void finish(bool answered){saveString(configPath,L"UpdateSurvey",answered&&freq>=0?std::wstring(freqCodes[freq])+L"|"+(pain>=0?painCodes[pain]:L""):std::wstring(L"skip|")); /* skips are counted too (owner, 2026-12-11) */saveString(configPath,L"UpdateAsked",L"1");if(card)DestroyWindow(card);send();}
-inline void option(HDC dc,RECT c,const wchar_t* t,bool on,bool hot){roundBox(dc,c,on?RGB(28,48,98):hot?RGB(22,36,72):well,on?blue:hot?RGB(70,100,170):line,12);textAt(dc,t,c,font,on?RGB(255,255,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+inline void option(HDC dc,RECT c,const wchar_t* t,bool on,bool hot){roundBox(dc,c,on?RGB(33,55,119):hot?RGB(25,41,90):well,on?blue:hot?RGB(70,100,170):line,12);textAt(dc,t,c,font,on?RGB(255,255,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 inline LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_PAINT:{PAINTSTRUCT ps;HDC screen=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);

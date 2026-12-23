@@ -152,9 +152,13 @@ namespace ModeSwitchPrice {
     var o=Loot.BestOffer(item.Buy,history.Ready?history.Completed:null);char g=Loot.AmmoTier(item,o);string who=o==null?"":catalogs[mode].TraderName(o.Trader);if(who.Length==0)who=P("상인");
     string word=g=='S'?P("꼭 챙기기"):g=='A'?P("챙기기"):g=='B'?P("자리 있으면"):g=='C'?P("여유 있을 때만"):P("상인에게 쉽게 구함");
     var gc=g=='S'?Color.FromArgb(196,140,255):g=='A'?Color.FromArgb(104,176,255):g=='B'?Color.FromArgb(128,214,140):g=='C'?Color.FromArgb(205,205,205):Color.FromArgb(150,150,150);
-    string power=Loot.HeavyHitter(item)?P("고데미지 {0}",item.Damage):P("{0}관통",item.Pen/10)+" ("+P("관통력 {0}",item.Pen)+")";
+    string power=Loot.HeavyHitter(item)?P("고데미지 {0}",item.Damage):item.Pen>=10?P("{0}클 확정 관통",item.Pen/10)+" ("+P("관통력 {0}",item.Pen)+")":P("관통력 {0}",item.Pen);string rank=item.CalCount>=3&&item.CalRank<=2?" · "+P("같은 구경 {0}위",item.CalRank):"";
     string quest=o==null||o.Open?"":tq.Name(o.Quest);string from=o==null?P("상인 판매 없음"):o.Open?P("{0} Lv.{1}",who,o.Level):quest.Length>0?P("퀘스트 해금 필요 · {0} ({1} Lv.{2})",quest,who,o.Level):P("퀘스트 해금 · {0} Lv.{1}",who,o.Level);
-    ShowGrade(slot,g.ToString(),gc,word,power+" · "+from,gx0,gb0,th);}
+    // The barter/craft tiles sit at the right end of the same row: in a narrow inspect window a long line (German, Russian)
+    // drops the calibre place, then the quest name, so it never runs under them.
+    var uses0=recipes[mode].For(ids);int room=hit.Right-hit.Left-(int)(th*0.8)-(uses0.Any(r=>!r.Craft)?(int)(th*1.05):0)-(uses0.Any(r=>r.Craft)?(int)(th*1.05):0);
+    string sub=power+rank+" · "+from;foreach(var alt in new[]{power+rank+" · "+from,power+" · "+from,power+" · "+(o==null?P("상인 판매 없음"):P("{0} Lv.{1}",who,o.Level))}){sub=alt;using(var t=RecipeButton.GradeBadge(g.ToString(),gc,word,alt,th))if(t.Width<=room)break;}
+    ShowGrade(slot,g.ToString(),gc,word,sub,gx0,gb0,th);}
    else if(item.Banned&&item.Category==SpecialEquip)ShowGrade(slot,"!",purple,P("특수 아이템"),P("특수한 효과의 아이템"),gx0,gb0,th); /* Mark of The Unheard, jammers, radio transmitter... */
    else if(item.Capacity>0&&Armor.BagTier(item.Capacity,!string.IsNullOrEmpty(item.Buy))!='0'){char g=Armor.Better(Loot.Grade(ps),Armor.BagTier(item.Capacity,!string.IsNullOrEmpty(item.Buy)));ShowGrade(slot,g.ToString(),GradeColor(g),GradeWord(g),P("칸이 매우 많은 가방 ({0}칸) · 상인 판매 없음",item.Capacity),gx0,gb0,th);}
    else if(item.ArmorClass>=4&&!string.IsNullOrEmpty(item.Material)){bool buyable=!string.IsNullOrEmpty(item.Buy);char g=Armor.Better(ps>0?Loot.Grade(ps):'D',Armor.ClassTier(item.ArmorClass,buyable));
@@ -181,9 +185,10 @@ namespace ModeSwitchPrice {
    // "✓ 지도에 등록됨" shows at a glance that this key is already on the map.
    slot.Key.Hide();
    if(isKey){var kid=item.Id;var kname=item.Name;var info=KeyInfo(mode,kid);
-    slot.Recipe.SetKey(MyKeys.Has(keysPath,mode,kid),(rect,on)=>KeyTip().ShowFor(rect,kid,kname,info[0],info[1],info[2],info[3]=="1",on?P("✓ 지도에 등록됨 · 클릭하면 등록이 풀립니다"):P("클릭하면 바로 지도에 등록됩니다"),on),
+    bool lab=kid=="5c94bbff86f7747ee735c08f";if(lab)info=new[]{"",P("랩 입장에 꼭 필요한 키카드입니다. 지도의 문을 여는 카드가 아니라, 랩에 들어갈 때 하나가 사용됩니다."),"","1"}; /* the Labs access card opens no lock: the tile only explains it, clicking registers nothing */
+    slot.Recipe.SetKey(!lab&&MyKeys.Has(keysPath,mode,kid),(rect,on)=>KeyTip().ShowFor(rect,kid,kname,info[0],info[1],info[2],info[3]=="1",lab?"-":on?P("✓ 지도에 등록됨 · 클릭하면 등록이 풀립니다"):P("클릭하면 바로 지도에 등록됩니다"),on),
      ()=>{if(keyTip!=null)keyTip.HideTip();},
-     ()=>{if(MyKeys.Has(keysPath,mode,kid))MyKeys.Remove(keysPath,mode,kid);else MyKeys.Add(keysPath,mode,kid,kname);return MyKeys.Has(keysPath,mode,kid);});}
+     ()=>{if(lab)return false;if(MyKeys.Has(keysPath,mode,kid))MyKeys.Remove(keysPath,mode,kid);else MyKeys.Add(keysPath,mode,kid,kname);return MyKeys.Has(keysPath,mode,kid);},lab);}
    else slot.Recipe.ClearKey();
    if(fl!=null){var f=fl;slot.Recipe.SetFlare(f.Color,f.Icon,()=>RecipeButton.FlareCard(f.Color,f.Icon,P(f.Title),P(f.Line),P(f.Gun?"SP-81 조명탄총에 넣어서 쏩니다":"손에 들고 바로 쏩니다"),f.Rare?"SS":"",th));}else slot.Recipe.ClearFlare();
    // Barter / craft icons under the weight line (top-right); the card is built only when hovered.

@@ -76,7 +76,7 @@ double progress(){int base=needDl?32:2;double k=0;
 void drawProgress(DRAWITEMSTRUCT* ds){RECT r=ds->rcItem;int w=r.right-r.left,hh=r.bottom-r.top;if(w<=0||hh<=0)return;
     HDC mem=CreateCompatibleDC(ds->hDC);HBITMAP bmp=CreateCompatibleBitmap(ds->hDC,r.right,r.bottom);auto old=SelectObject(mem,bmp);DRAWITEMSTRUCT copy=*ds;copy.hDC=mem;drawButtonTo(&copy);
     if(painting::token){Gdiplus::Graphics g(mem);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);Gdiplus::GraphicsPath p;painting::path(p,r,14);
-        Gdiplus::SolidBrush track(painting::color(RGB(16,27,58)));g.FillPath(&track,&p);g.SetClip(&p);
+        Gdiplus::SolidBrush track(painting::color(RGB(19,32,68)));g.FillPath(&track,&p);g.SetClip(&p);
         float fw=(float)(w*shownK);if(fw>1){Gdiplus::RectF fill((float)r.left,(float)r.top,fw,(float)hh);
             Gdiplus::LinearGradientBrush b(Gdiplus::PointF((float)r.left-1,0),Gdiplus::PointF((float)r.left+std::max(fw,2.f)+1,0),painting::color(RGB(30,82,226)),painting::color(RGB(74,140,255)));g.FillRectangle(&b,fill);
             // the sweep: a soft light band crossing the filled part every 1.6 s
@@ -103,7 +103,7 @@ void paint(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;int
         if(deg!=0){RECT s=b;double a=deg*3.14159265358979/180,c=std::cos(a),n=std::sin(a),cx=(s.left+s.right)/2.0,cy=(s.top+s.bottom)/2.0;int mode=SetGraphicsMode(dc,GM_ADVANCED);XFORM keep={};GetWorldTransform(dc,&keep); /* keep the display scale (dpi.h): rotate inside it */
             XFORM x={(FLOAT)c,(FLOAT)n,(FLOAT)-n,(FLOAT)c,(FLOAT)(cx-cx*c+cy*n),(FLOAT)(cy-cx*n-cy*c)};ModifyWorldTransform(dc,&x,MWT_LEFTMULTIPLY);glyph(dc,0xE72C,b,iconFont,ic);SetWorldTransform(dc,&keep);SetGraphicsMode(dc,mode);}
         else glyph(dc,0xE72C,b,iconFont,ic);}
-    if(rows.empty()){if(scanning){for(int i=0;i<3;i++)painting::skeleton(dc,{36+i*(cardW+cardGap),strip.top,36+i*(cardW+cardGap)+cardW,strip.bottom},18,36,816,rowFill,RGB(36,54,96));}
+    if(rows.empty()){if(scanning){for(int i=0;i<3;i++)painting::skeleton(dc,{36+i*(cardW+cardGap),strip.top,36+i*(cardW+cardGap)+cardW,strip.bottom},18,36,816,rowFill,RGB(37,62,135));}
         else{roundBox(dc,strip,rowFill,line,18);textAt(dc,i18n::text(L"모드가 설치된 게임을 찾지 못했습니다."),strip,font,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}
     {Clip c(dc,strip);for(int i=0;i<(int)rows.size();i++){RECT r=cardRect(i);if(r.right<strip.left||r.left>strip.right){continue;}bool on=i==pick,hv=i==hoverGame;
         roundBox(dc,r,on?tint:rowFill,on?blue:hv?RGB(64,104,196):line,18);RECT art={r.left+12,r.top+10,r.left+52,r.bottom-10};
@@ -112,21 +112,21 @@ void paint(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;int
         textAt(dc,name,{r.left+64,r.top+14,r.right-12,r.top+40},boldFont,ink,one);
         textAt(dc,rows[i].ready?fmt(L"모드 %d개 · 번역할 모드 %d개",(int)rows[i].mods.size(),rows[i].ready):fmt(L"모드 %d개",(int)rows[i].mods.size()),{r.left+64,r.top+44,r.right-12,r.top+68},smallFont,rows[i].ready?RGB(140,176,255):muted,one);}}
     // ‹ › at the strip's ends when the cards run past it
-    if(gameScroll>0){RECT a={strip.left-2,strip.top+26,strip.left+30,strip.top+58};painting::circle(dc,a,RGB(20,30,58),line);glyph(dc,0xE76B,a,iconFont,ink);}
-    if(gameScroll<cardsWidth()-(int)(strip.right-strip.left)){RECT a={strip.right-30,strip.top+26,strip.right+2,strip.top+58};painting::circle(dc,a,RGB(20,30,58),line);glyph(dc,0xE76C,a,iconFont,ink);}
+    if(gameScroll>0){RECT a={strip.left-2,strip.top+26,strip.left+30,strip.top+58};painting::circle(dc,a,RGB(20,35,75),line);glyph(dc,0xE76B,a,iconFont,ink);}
+    if(gameScroll<cardsWidth()-(int)(strip.right-strip.left)){RECT a={strip.right-30,strip.top+26,strip.right+2,strip.top+58};painting::circle(dc,a,RGB(20,35,75),line);glyph(dc,0xE76C,a,iconFont,ink);}
     Row* r=chosen();
     textAt(dc,i18n::text(L"모드"),{36,158,400,186},sectionFont,ink);
     if(r)textAt(dc,r->lines?fmt(L"번역할 문장 %d개",r->lines):fmt(L"모드 %d개",(int)r->mods.size()),{400,158,816,186},smallFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     roundBox(dc,list,rowFill,line,16);
     if(r){Clip c(dc,{list.left+1,list.top+6,list.right-1,list.bottom-6});
         for(int i=0;i<(int)r->mods.size();i++){int y=list.top+6+i*rowH-modScroll;if(y+rowH<list.top||y>list.bottom){continue;}auto& m=r->mods[i];RECT row={list.left+8,y,list.right-8,y+rowH};
-            if(i==hoverMod)roundBox(dc,{row.left,row.top+3,row.right,row.bottom-3},RGB(26,42,80),RGB(26,42,80),10);
-            static HBRUSH sep=CreateSolidBrush(RGB(30,46,84));if(i)painting::hairline(dc,{row.left+10,row.top,row.right-10,row.top+1},sep);
+            if(i==hoverMod)roundBox(dc,{row.left,row.top+3,row.right,row.bottom-3},RGB(29,48,104),RGB(29,48,104),10);
+            static HBRUSH sep=CreateSolidBrush(RGB(32,53,115));if(i)painting::hairline(dc,{row.left+10,row.top,row.right-10,row.top+1},sep);
             std::wstring st;COLORREF sc=muted;if(m.strings&&tg>0){st=fmt(L"번역할 문장 %d개",m.strings);sc=RGB(140,176,255);}else if(m.done){st=L"\x2713 "+std::wstring(i18n::text(L"번역됨"));sc=RGB(96,210,150);}
             else if(m.native)st=i18n::text(L"이미 이 언어 파일이 있음");else st=i18n::text(L"번역할 글 없음");
             textAt(dc,m.name,{row.left+14,row.top,row.right-230,row.bottom},font,ink,one);textAt(dc,st,{row.right-224,row.top,row.right-14,row.bottom},smallFont,sc,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         RECT t;if(barRect(t)){bool on=barHover||barDrag;COLORREF c=on?RGB(96,124,186):RGB(60,80,124);roundBox(dc,{list.right-(on?11:8),t.top,list.right-4,t.bottom},c,c,6);}}
-    else if(scanning)for(int i=0;i<5;i++)painting::skeleton(dc,{list.left+14,list.top+16+i*rowH,list.right-14,list.top+16+i*rowH+28},10,list.left,list.right,RGB(24,38,72),RGB(40,60,104));
+    else if(scanning)for(int i=0;i<5;i++)painting::skeleton(dc,{list.left+14,list.top+16+i*rowH,list.right-14,list.top+16+i*rowH+28},10,list.left,list.right,RGB(26,43,94),RGB(40,60,104));
     // the outcome (while working, the progress is in 모드 자동번역)
     if(!busy){std::wstring n=note;COLORREF c=noteColor?noteColor:muted;if(n.empty()){c=muted;n=tg==0?i18n::text(L"영어로 쓰는 중이라 번역할 필요가 없습니다."):localai::fileSize(localai::modelPath())==localai::modelSize?L"":i18n::text(L"처음 한 번 약 2.5GB를 받습니다.");}
         textAt(dc,n,{232,550,424,600},smallFont,c,DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);}

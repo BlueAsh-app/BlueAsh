@@ -50,15 +50,15 @@ RECT tuneTabsRect(){RECT pr;GetClientRect(page,&pr);return {36,24,pr.right-36,64
 RECT tunePanel(){RECT pr;GetClientRect(page,&pr);return {36,80,pr.right-36,pr.bottom-28};}
 const wchar_t* tuneTabName(int i){const wchar_t* n[]={L"최적화 모드",L"점검",L"백그라운드",L"시작 프로그램",L"정리",L"변경 기록"};return i18n::text(n[i]);}
 void tuneLayoutTabs(){RECT T=tuneTabsRect();int n=6,gap=8,w=(T.right-T.left-gap*(n-1))/n;for(int i=0;i<n;i++){HWND b=GetDlgItem(page,420+i);if(!b)continue;putRaw(b,T.left+i*(w+gap),T.top,w,40);ShowWindow(b,SW_SHOW);
-    LONG_PTR sel=tuneTab==i?1:0;if(GetWindowLongPtrW(b,GWLP_USERDATA)!=sel){SetWindowLongPtrW(b,GWLP_USERDATA,sel);InvalidateRect(b,nullptr,FALSE);}}}
+    LONG_PTR sel=tuneTab==i?4:0;if(GetWindowLongPtrW(b,GWLP_USERDATA)!=sel){SetWindowLongPtrW(b,GWLP_USERDATA,sel);InvalidateRect(b,nullptr,FALSE);}}}
 void tuneCreate(HWND h){for(int i=0;i<6;i++){pageButton(h,tuneTabName(i),0,0,120,420+i);ShowWindow(GetDlgItem(h,420+i),SW_HIDE);}}
 void tuneHideTabs(){for(int i=0;i<6;i++)ShowWindow(GetDlgItem(page,420+i),SW_HIDE);}
 // ---- Painting helpers.
 std::wstring sizeText(unsigned long long b){wchar_t t[32];if(b>=1000000000ULL)swprintf(t,32,L"%.1f GB",b/1e9);else if(b>=1000000ULL)swprintf(t,32,L"%.0f MB",b/1e6);else swprintf(t,32,L"%.0f KB",b/1e3);return t;}
-// A painted row button: outline (or cobalt when primary), brighter while the mouse is on it; recorded for hit-testing.
+// A painted row button: filled (cobalt when primary), brighter while the mouse is on it; recorded for hit-testing.
 void tuneButton(HDC dc,RECT r,const std::wstring& t,int act,int arg,bool primary=false,bool enabled=true){int idx=(int)tuneHits.size();tuneHits.push_back({r,act,arg,enabled});bool hov=enabled&&idx==tuneHover;
-    COLORREF fill=primary?(hov?RGB(74,112,255):blue):(hov?painting::mixColor(rowFill,RGB(255,255,255),.08):panel),edge=primary?fill:(hov?RGB(84,112,180):line);
-    ::roundBox(dc,r,enabled?fill:panel,enabled?edge:line,10);::textAt(dc,t,r,smallFont,enabled?(primary?RGB(255,255,255):ink):muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    COLORREF fill=primary?(hov?RGB(74,112,255):blue):(hov?RGB(39,62,122):well);
+    ::roundBox(dc,r,enabled?fill:panel,enabled?fill:panel,14);::textAt(dc,t,r,smallFont,enabled?(primary?RGB(255,255,255):ink):muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 int tuneButtonWidth(HDC dc,const std::wstring& t){SIZE s={};auto of=SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,t.c_str(),(int)t.size(),&s);SelectObject(dc,of);return std::max(84,(int)s.cx+32);}
 // The evidence level of a check (docs §2): a small outlined pill.
 void evidence(HDC dc,int right,int y,int level){const wchar_t* n[]={L"효과 적음",L"상황 따라 효과",L"효과 큼",L"보안 기능"};COLORREF c[]={RGB(120,132,160),RGB(120,170,255),RGB(90,200,140),RGB(230,170,80)};std::wstring t=i18n::text(n[level]);
@@ -75,7 +75,7 @@ void diagRow(HDC dc,int x,int y,int w,int state,const std::wstring& title,const 
     if(action>=0){tuneButton(dc,{right-bw,y+4,right,y+38},i18n::text(actionWords[action]),act,arg,false,enabled);}right-=bw+12;
     {std::wstring t=i18n::text(effectWords[ev]);SIZE s={};auto of=SelectObject(dc,captionFont);GetTextExtentPoint32W(dc,t.c_str(),(int)t.size(),&s);SelectObject(dc,of);evidence(dc,right-(ew-(s.cx+20))/2,y+9,ev);}right-=ew+12;
     ::textAt(dc,title,{x+40,y,right,y+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);::textAt(dc,text,{x+40,y+22,right,y+42},captionFont,state==0?RGB(230,170,80):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
-void tuneSkeletonRows(HDC dc,RECT R,int y,int n,int h){for(int i=0;i<n&&y+h<=R.bottom;i++,y+=h+8)painting::skeleton(dc,{R.left+20,y,R.right-20,y+h},10,R.left,R.right,RGB(17,29,58),RGB(96,128,200));}
+void tuneSkeletonRows(HDC dc,RECT R,int y,int n,int h){for(int i=0;i<n&&y+h<=R.bottom;i++,y+=h+8)painting::skeleton(dc,{R.left+20,y,R.right-20,y+h},10,R.left,R.right,RGB(20,33,72),RGB(96,128,200));}
 void tuneFooter(HDC dc,RECT R,const std::wstring& t){::textAt(dc,t,{R.left+20,R.bottom-34,R.right-20,R.bottom-10},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 void tuneHead(HDC dc,RECT R,const wchar_t* title,const std::wstring& sub){::roundBox(dc,R,rowFill,line,16);::textAt(dc,i18n::text(title),{R.left+20,R.top+14,R.right-20,R.top+40},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
     ::textAt(dc,sub,{R.left+20,R.top+40,R.right-20,R.top+62},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}

@@ -4,7 +4,7 @@
 # whatever happens after that, BlueAsh is started again (the new version, or the restored old one).
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Net.Http,System.IO.Compression.FileSystem
-Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class ModeSwitchUpdateNative{[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,uint p);[DllImport("kernel32.dll")]public static extern bool CloseHandle(IntPtr h);[DllImport("kernel32.dll",CharSet=CharSet.Unicode)]public static extern bool QueryFullProcessImageName(IntPtr h,uint f,System.Text.StringBuilder s,ref uint n);public static string PathOf(uint pid){IntPtr h=OpenProcess(0x1000,false,pid);if(h==IntPtr.Zero)return null;try{var s=new System.Text.StringBuilder(1024);uint n=1024;return QueryFullProcessImageName(h,0,s,ref n)?s.ToString():null;}finally{CloseHandle(h);}}}'
+Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class ModeSwitchUpdateNative{[DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);[DllImport("kernel32.dll")]public static extern IntPtr OpenProcess(uint a,bool i,uint p);[DllImport("kernel32.dll")]public static extern bool CloseHandle(IntPtr h);[DllImport("kernel32.dll",CharSet=CharSet.Unicode)]public static extern bool QueryFullProcessImageName(IntPtr h,uint f,System.Text.StringBuilder s,ref uint n);public static string PathOf(uint pid){IntPtr h=OpenProcess(0x1000,false,pid);if(h==IntPtr.Zero)return null;try{var s=new System.Text.StringBuilder(1024);uint n=1024;return QueryFullProcessImageName(h,0,s,ref n)?s.ToString():null;}finally{CloseHandle(h);}}}'
 . (Join-Path $PSScriptRoot 'UpdateCore.ps1')
 # BlueAsh's data folder: BlueAsh (ModeSwitch up to 2.27, renamed by the app at start; same rule as source/data_dir.h)
 $store=Join-Path $env:LOCALAPPDATA 'BlueAsh';$oldStore=Join-Path $env:LOCALAPPDATA 'ModeSwitch';if(!(Test-Path -LiteralPath $store) -and (Test-Path -LiteralPath $oldStore)){$store=$oldStore};[void][IO.Directory]::CreateDirectory($store)
@@ -103,8 +103,10 @@ try {
  # Check write permission before asking BlueAsh to close.
  $script:stage='write'
  $probe=Join-Path $Install ('.update-test-'+[Guid]::NewGuid().ToString('N'));try{[IO.File]::WriteAllText($probe,'');[IO.File]::Delete($probe)}catch{throw (U 'BlueAsh 설치 폴더에 파일을 쓸 수 없습니다. 설치 파일로 다시 설치해 주세요.')}
+ Clear-Aside $Install # left by an earlier update whose old exe was still running
  $script:stage='close'
  Report 'working' (U 'BlueAsh를 다시 시작하는 중…') 1 (U '잠시 뒤 새 버전으로 다시 켜집니다')
+ $hidden=![ModeSwitchUpdateNative]::IsWindowVisible([IntPtr]$Window) # it sat in the tray (an automatic update): it comes back there
  if(![ModeSwitchUpdateNative]::PostMessage([IntPtr]$Window,32945,[IntPtr]::Zero,[IntPtr]::Zero)){throw (U '프로그램 종료 요청 실패')}
  $parent=Get-Process -Id $ParentId -ErrorAction SilentlyContinue
  # Window already gone but the process still finishing (a Windows setting being restored can take a while): wait longer,
@@ -120,20 +122,32 @@ try {
   # QueryFullProcessImageName, not Get-Process .Path: that one needs memory access and is empty for an elevated BlueAsh
   $p=[ModeSwitchUpdateNative]::PathOf($id);return $p -and ($p -ieq (Join-Path $Install 'BlueAsh.exe'))}
  $script:stage='apply'
+ # Another BlueAsh from this folder may be open by now (the player started it again, or it switched to administrator):
+ # ask it to close too, otherwise it holds the file that is about to be replaced.
+ for($i=0;$i -lt 40 -and (Test-NewWindow);$i++){if($i%10 -eq 0){[void][ModeSwitchUpdateNative]::PostMessage([ModeSwitchUpdateNative]::FindWindow('ModeSwitch',[NullString]::Value),32945,[IntPtr]::Zero,[IntPtr]::Zero)};Start-Sleep -Milliseconds 250}
  $changed=Apply-UpdatePlan $plan $Install $backup
  if($setupInstall){foreach($t in 'README.txt','NOTICE.txt','LICENSE.txt'){$p=Join-Path $Install $t;if(Test-Path -LiteralPath $p){try{$i=Get-Item -LiteralPath $p -Force;$i.Attributes=$i.Attributes -bor [IO.FileAttributes]::Hidden}catch{}}}}
  # The new BlueAsh must open its window (class ModeSwitch) within 30 s and still have it 5 s later; if it never does,
  # the replaced files go back and the previous version starts again (backup kept under update-backups).
  $script:stage='launch'
  Report 'working' (U '새 버전이 잘 켜지는지 확인하는 중…') 1
- $new=Start-Process -FilePath (Join-Path $Install 'BlueAsh.exe') -WorkingDirectory $Install -PassThru
  # 30 s for a window, up to 90 s while the new process is still starting (an antivirus scan of the new exe can hold it).
- $alive=$false;$start=[DateTime]::UtcNow;$why=''
- while(([DateTime]::UtcNow-$start).TotalSeconds -lt 90){Start-Sleep -Milliseconds 500
-  if(Test-NewWindow){Start-Sleep -Seconds 5;$alive=Test-NewWindow;if(!$alive){$why='window closed'};break}
-  if(([DateTime]::UtcNow-$start).TotalSeconds -ge 30 -and $new.HasExited){break}}
+ # What counts is the process: once its window was there, it is fine as long as it runs (or ended normally: the player quit
+ # it, exit code 0). If it ended any other way it is started once more before the previous version is put back.
+ $alive=$false;$why=''
+ foreach($attempt in 1,2){
+  $go=@{FilePath=(Join-Path $Install 'BlueAsh.exe');WorkingDirectory=$Install;PassThru=$true};if($hidden){$go.ArgumentList='--tray'}
+  $new=Start-Process @go;$null=$new.Handle # keeps the exit code readable
+  $seen=$false;$start=[DateTime]::UtcNow
+  while(([DateTime]::UtcNow-$start).TotalSeconds -lt 90){Start-Sleep -Milliseconds 500
+   if(Test-NewWindow){$seen=$true;$null=$new.WaitForExit(5000);$alive=!$new.HasExited -or $new.ExitCode -eq 0 -or (Test-NewWindow);break}
+   if($new.HasExited -and ([DateTime]::UtcNow-$start).TotalSeconds -ge $(if($new.ExitCode){3}else{30})){break}}
+  if($alive){break}
+  $why+=$(if($why){', '})+$(if($seen){'window closed '})+$(if($new.HasExited){'exit 0x{0:X8}' -f $new.ExitCode}else{'no window'})
+  if(!$new.HasExited -or !(Test-Path -LiteralPath (Join-Path $Install 'BlueAsh.exe'))){break}
+  Start-Sleep -Seconds 2
+ }
  if(!$alive){
-  if(!$why){$why=$(if($new.HasExited){'exit 0x{0:X8}' -f $new.ExitCode}else{'no window'})}
   $others=@(Get-Process BlueAsh -ErrorAction SilentlyContinue|Where-Object{$_.Id -ne $new.Id}).Count;if($others){$why+=" · other BlueAsh $others"}
   try{if(!$new.HasExited){$new.Kill();[void]$new.WaitForExit(5000)}}catch{}
   # PathOf, not .Path: an elevated new copy has no readable .Path and was left running, so the restore found the exe in use.
@@ -148,6 +162,7 @@ try {
   if($loc.TrimEnd('\') -ieq $Install.TrimEnd('\')){Set-ItemProperty -LiteralPath $entry -Name 'DisplayVersion' -Value $version.ToString()}}catch{}
  # Only the backup of the version just replaced is worth keeping; older ones only filled the disk (170 MB here).
  Get-ChildItem -LiteralPath (Split-Path $backup) -Directory -ErrorAction SilentlyContinue|Where-Object{$_.FullName -ne $backup}|ForEach-Object{Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue}
+ Clear-Aside $Install
  Report 'done' (U '업데이트 완료 · {0}' @($version)) 1
 }catch{
  try{Report 'error' (Update-Error $_.Exception) -1 (U '기존 프로그램과 설정은 그대로입니다.')}catch{}

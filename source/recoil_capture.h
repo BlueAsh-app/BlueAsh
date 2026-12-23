@@ -20,7 +20,9 @@ std::wstring folder(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCA
 #endif
     CreateDirectoryW(r.c_str(),nullptr);return r;}
 std::string readFile(const std::wstring& p){std::string s;FILE* f=_wfopen(p.c_str(),L"rb");if(!f){return s;}char b[65536];size_t n;while((n=fread(b,1,sizeof(b),f))>0)s.append(b,n);fclose(f);return s;}
-std::string profileValue(const char* key){std::istringstream in(readFile(folder()+L"\\profile.txt"));std::string l,k=std::string(key)+"=";while(std::getline(in,l)){if(!l.empty()&&l.back()=='\r')l.pop_back();if(l.rfind(k,0)==0)return l.substr(k.size());}return "";}
+std::string profileValue(const char* key){static std::mutex lock;static std::string text;static ULONGLONG next=0;std::string now;
+    {std::lock_guard<std::mutex> g(lock);if(GetTickCount64()>=next){next=GetTickCount64()+1000;text=readFile(folder()+L"\\profile.txt");}now=text;} // asked on every key press in game: read once a second at most
+    std::istringstream in(now);std::string l,k=std::string(key)+"=";while(std::getline(in,l)){if(!l.empty()&&l.back()=='\r')l.pop_back();if(l.rfind(k,0)==0)return l.substr(k.size());}return "";}
 unsigned key(){std::string v=profileValue("rkey");return v.empty()?VK_INSERT:(unsigned)atoi(v.c_str());}
 // The scope-picture key: Home (End when Home is the measuring key). Three seconds of the reticle square, aimed, no shots.
 unsigned shotKey(){return key()==VK_HOME?VK_END:VK_HOME;}bool shotMode=false;bool shotDown=false;
@@ -104,7 +106,7 @@ void drawCard(){RECT rc={};if(!GetClientRect(game,&rc)||rc.bottom<200)return;POI
         {Gdiplus::Bitmap canvas(w,h,w*4,PixelFormat32bppPARGB,(BYTE*)bits);Gdiplus::Graphics g(&canvas);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             Gdiplus::GraphicsPath p;painting::path(p,{0,0,w,h},K(22));Gdiplus::SolidBrush fill(Gdiplus::Color(240,10,17,36));g.FillPath(&fill,&p);Gdiplus::Pen edge(Gdiplus::Color(170,74,112,224),(float)std::max(1.0,1.2*k));g.DrawPath(&edge,&p);
             float r=K(11),cx=pad+r,cy=pad+headH/2.f;Gdiplus::SolidBrush b(Gdiplus::Color(255,52,92,255));g.FillEllipse(&b,cx-r,cy-r,r*2,r*2);Gdiplus::Pen c(Gdiplus::Color(255,255,255,255),(float)(2.2*k));painting::roundCaps(c);g.DrawLine(&c,cx-r*.42f,cy,cx-r*.1f,cy+r*.34f);g.DrawLine(&c,cx-r*.1f,cy+r*.34f,cx+r*.45f,cy-r*.36f);
-            for(int i=0;i<2;i++){Gdiplus::GraphicsPath tp;painting::path(tp,tile[i],K(14));Gdiplus::SolidBrush tf(i==0?Gdiplus::Color(255,24,40,82):Gdiplus::Color(255,20,32,64));g.FillPath(&tf,&tp);Gdiplus::Pen te(i==0?Gdiplus::Color(200,72,118,255):Gdiplus::Color(140,58,80,130),(float)std::max(1.0,1.0*k));g.DrawPath(&te,&tp);}}
+            for(int i=0;i<2;i++){Gdiplus::GraphicsPath tp;painting::path(tp,tile[i],K(14));Gdiplus::SolidBrush tf(i==0?Gdiplus::Color(255,28,46,100):Gdiplus::Color(255,22,36,81));g.FillPath(&tf,&tp);Gdiplus::Pen te(i==0?Gdiplus::Color(200,72,118,255):Gdiplus::Color(140,58,80,130),(float)std::max(1.0,1.0*k));g.DrawPath(&te,&tp);}}
         void* mbits=nullptr;HBITMAP mdib=CreateDIBSection(screen,&bi,DIB_RGB_COLORS,&mbits,nullptr,0);
         if(mdib){HDC mdc=CreateCompatibleDC(screen);HGDIOBJ mob=SelectObject(mdc,mdib);SetBkMode(mdc,TRANSPARENT);unsigned char* px=(unsigned char*)bits;
             auto text=[&](HFONT ft,const std::wstring& s,int x,int y,COLORREF col){if(s.empty())return;memset(mbits,0,size_t(w)*h*4);HGDIOBJ o=SelectObject(mdc,ft);SetTextColor(mdc,RGB(255,255,255));TextOutW(mdc,x,y,s.c_str(),(int)s.size());SelectObject(mdc,o);GdiFlush();
@@ -138,12 +140,12 @@ void draw(){if(!badge||!game)return;if(state==Showing&&card.on){drawCard();retur
             Gdiplus::GraphicsPath p;painting::path(p,{0,0,w,h},std::min(h,(int)std::lround(24*k)));Gdiplus::SolidBrush fill(Gdiplus::Color(236,10,17,36));g.FillPath(&fill,&p);
             Gdiplus::Pen edge(state==Recording?Gdiplus::Color(200,255,80,90):Gdiplus::Color(170,74,112,224),(float)std::max(1.0,1.2*k));g.DrawPath(&edge,&p);
             if(prog>=0){float bx=(float)(pad+icon+gap),bw=(float)(w-pad)-bx,by=(float)(h-(int)std::lround(14*k)-barH); // the sweep's progress: a cobalt bar on a dim track
-                Gdiplus::GraphicsPath tr;painting::path(tr,{(int)bx,(int)by,(int)(bx+bw),(int)by+barH},barH/2);Gdiplus::SolidBrush tb(Gdiplus::Color(255,30,44,78));g.FillPath(&tb,&tr);
+                Gdiplus::GraphicsPath tr;painting::path(tr,{(int)bx,(int)by,(int)(bx+bw),(int)by+barH},barH/2);Gdiplus::SolidBrush tb(Gdiplus::Color(255,30,50,110));g.FillPath(&tb,&tr);
                 int fw=(int)std::lround(bw*std::clamp(prog,0.0,1.0));if(fw>=barH){Gdiplus::GraphicsPath fp;painting::path(fp,{(int)bx,(int)by,(int)bx+fw,(int)by+barH},barH/2);Gdiplus::LinearGradientBrush fb(Gdiplus::PointF(bx,by),Gdiplus::PointF(bx+bw,by),Gdiplus::Color(255,52,92,255),Gdiplus::Color(255,110,190,255));g.FillPath(&fb,&fp);}}
             float cx=pad+icon/2.f,cy=(prog>=0?h-barH-(int)std::lround(10*k):h)/2.f,r=icon/2.f;
             if(mark==0){double pulse=(std::sin(qpcNow()*6)+1)/2;float rr=r*(.45f+.12f*(float)pulse);Gdiplus::GraphicsPath halo;halo.AddEllipse(cx-r,cy-r,r*2,r*2);Gdiplus::PathGradientBrush hb(&halo);hb.SetCenterColor(Gdiplus::Color((BYTE)(90+80*pulse),255,70,80));Gdiplus::Color he(0,255,70,80);INT n=1;hb.SetSurroundColors(&he,&n);g.FillPath(&hb,&halo);Gdiplus::SolidBrush dot(Gdiplus::Color(255,255,76,86));g.FillEllipse(&dot,cx-rr,cy-rr,rr*2,rr*2);}
             else if(mark==1){Gdiplus::SolidBrush b(Gdiplus::Color(255,52,92,255));g.FillEllipse(&b,cx-r*.8f,cy-r*.8f,r*1.6f,r*1.6f);Gdiplus::Pen c(Gdiplus::Color(255,255,255,255),(float)(2.2*k));painting::roundCaps(c);g.DrawLine(&c,cx-r*.35f,cy,cx-r*.08f,cy+r*.28f);g.DrawLine(&c,cx-r*.08f,cy+r*.28f,cx+r*.38f,cy-r*.3f);}
-            else{Gdiplus::SolidBrush b(Gdiplus::Color(255,240,170,70));g.FillEllipse(&b,cx-r*.8f,cy-r*.8f,r*1.6f,r*1.6f);Gdiplus::Pen c(Gdiplus::Color(255,20,22,30),(float)(2.4*k));painting::roundCaps(c);g.DrawLine(&c,cx,cy-r*.4f,cx,cy+r*.08f);g.DrawLine(&c,cx,cy+r*.36f,cx,cy+r*.38f);}}
+            else{Gdiplus::SolidBrush b(Gdiplus::Color(255,240,170,70));g.FillEllipse(&b,cx-r*.8f,cy-r*.8f,r*1.6f,r*1.6f);Gdiplus::Pen c(Gdiplus::Color(255,19,26,44),(float)(2.4*k));painting::roundCaps(c);g.DrawLine(&c,cx,cy-r*.4f,cx,cy+r*.08f);g.DrawLine(&c,cx,cy+r*.36f,cx,cy+r*.38f);}}
         // the words: drawn white on a separate mask, then blended in their colour (GDI+ cannot use the app's own font)
         void* mbits=nullptr;HBITMAP mdib=CreateDIBSection(screen,&bi,DIB_RGB_COLORS,&mbits,nullptr,0);
         if(mdib){HDC mdc=CreateCompatibleDC(screen);HGDIOBJ mob=SelectObject(mdc,mdib);SetBkMode(mdc,TRANSPARENT);int tx=pad+icon+gap,ty=(int)std::lround(14*k);unsigned char* px=(unsigned char*)bits;

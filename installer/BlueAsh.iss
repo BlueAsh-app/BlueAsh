@@ -57,11 +57,11 @@ Compression=lzma2/max
 SolidCompression=yes
 ; BlueAsh's own look (navy, cobalt): the built-in dark style with our background colour, no bevel lines, styled title bar,
 ; and our pictures (installer/make-wizard-images.ps1 makes them).
-WizardStyle=modern dark includetitlebar hidebevels
-WizardBackColor=#070C1B
+WizardStyle=modern dark hidebevels
+WizardBackColor=#081026
 WizardImageFile={#Root}\installer\wizard.png
 WizardSmallImageFile={#Root}\installer\wizard-small.png
-WizardImageBackColor=#070C1B
+WizardImageBackColor=#081026
 ShowLanguageDialog=auto
 LicenseFile={#Root}\LICENSE.txt
 ; What BlueAsh sends and downloads, shown before installing (SignPath Foundation terms: a privacy policy during installation).
@@ -81,6 +81,7 @@ Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
+#include "skin-text.iss"
 [CustomMessages]
 ko.RemoveSettings=BlueAsh 설정과 저장된 데이터(지도 핀, 은신처 레벨, 시세 캐시 등)도 지울까요?%n%n아니요를 누르면 다시 설치했을 때 그대로 이어서 쓸 수 있습니다.
 en.RemoveSettings=Also remove BlueAsh settings and saved data (map pins, hideout levels, price cache...)?%n%nChoose No to keep them for a later reinstall.
@@ -151,11 +152,39 @@ it.InstallingWebView2=Installazione di Microsoft WebView2 (foto delle missioni s
 pl.InstallingWebView2=Instalowanie Microsoft WebView2 (zdjęcia zadań na mapie)…
 tr.InstallingWebView2=Microsoft WebView2 kuruluyor (haritada görev resimleri)…
 
+ko.UsageStats=익명 사용 통계 보내기 (임의 번호·버전·쓴 기능·오류 종류, 이름이나 계정은 보내지 않음)
+ko.PrivacyGroup=개인정보
+en.UsageStats=Send anonymous usage statistics (random number, version, features used, error kinds; no name or account)
+en.PrivacyGroup=Privacy
+ja.UsageStats=匿名の利用統計を送信（ランダム番号・バージョン・使った機能・エラーの種類。名前やアカウントは送りません）
+ja.PrivacyGroup=プライバシー
+ru.UsageStats=Отправлять анонимную статистику (случайный номер, версия, функции, типы ошибок; без имени и аккаунтов)
+ru.PrivacyGroup=Конфиденциальность
+es.UsageStats=Enviar estadísticas anónimas (número aleatorio, versión, funciones usadas, tipos de error; sin nombre ni cuenta)
+es.PrivacyGroup=Privacidad
+ptbr.UsageStats=Enviar estatísticas anônimas (número aleatório, versão, recursos usados, tipos de erro; sem nome nem conta)
+ptbr.PrivacyGroup=Privacidade
+de.UsageStats=Anonyme Nutzungsstatistik senden (Zufallsnummer, Version, genutzte Funktionen, Fehlerarten; kein Name, kein Konto)
+de.PrivacyGroup=Datenschutz
+fr.UsageStats=Envoyer des statistiques anonymes (numéro aléatoire, version, fonctions utilisées, types d'erreur ; ni nom ni compte)
+fr.PrivacyGroup=Confidentialité
+it.UsageStats=Invia statistiche anonime (numero casuale, versione, funzioni usate, tipi di errore; nessun nome o account)
+it.PrivacyGroup=Privacy
+pl.UsageStats=Wysyłaj anonimowe statystyki (losowy numer, wersja, używane funkcje, rodzaje błędów; bez nazwy i kont)
+pl.PrivacyGroup=Prywatność
+tr.UsageStats=Anonim kullanım istatistikleri gönder (rastgele numara, sürüm, kullanılan özellikler, hata türleri; ad veya hesap yok)
+tr.PrivacyGroup=Gizlilik
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "{cm:StartWithWindows}"; Flags: unchecked
+; Can be turned off before anything is sent (SignPath Foundation terms); the same switch is on the Update page.
+Name: "usagestats"; Description: "{cm:UsageStats}"; GroupDescription: "{cm:PrivacyGroup}"
 
 [Files]
+; The setup window (skin.iss). First in the archive: the exe holds the same fonts, so they cost almost nothing twice.
+Source: "{#Root}\source\assets\fonts\Pretendard-*.otf"; Flags: dontcopy
+Source: "{#Root}\installer\skin\*.bmp"; Flags: dontcopy
 Source: "{#ExeSource}"; DestDir: "{app}"; DestName: "BlueAsh.exe"; Flags: ignoreversion
 ; The install folder shows only BlueAsh.exe: the text files (and the uninstaller, CurStepChanged) are hidden.
 Source: "{#Root}\README.txt"; DestDir: "{app}"; Attribs: hidden; Flags: ignoreversion
@@ -179,6 +208,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Only without the WebView2 Runtime (Windows 11 and most Windows 10 have it): Microsoft's bootstrapper, per-user when not administrator.
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "{cm:InstallingWebView2}"; Check: NeedsWebView2; Flags: waituntilterminated
 Filename: "{app}\BlueAsh.exe"; Description: "{cm:LaunchProgram,BlueAsh}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; an exe an update moved aside while it was still running (updater/UpdateCore.ps1 Copy-Over)
+Type: files; Name: "{app}\BlueAsh.exe.old-*"
 
 [Code]
 // WebView2 Runtime installed (machine-wide or for this user): its EdgeUpdate client has a version.
@@ -280,9 +313,30 @@ begin
 end;
 // The uninstaller (unins000.exe/.dat) is hidden too, so the install folder shows only BlueAsh.exe; Windows Settings and
 // the Control Panel still list BlueAsh and remove it.
-procedure CurStepChanged(CurStep: TSetupStep);
-var code: Integer;
+// Installing again: the box starts as the switch in BlueAsh is now (Inno would show the last setup's choice), once, so
+// going back and forth keeps what was picked. A quiet install has no page to show.
+var StatsShown: Boolean;
+#include "skin.iss"
+procedure CurPageChanged(CurPageID: Integer);
+var v: String;
 begin
+  if Skinned then begin
+    if (CurPageID = wpSelectTasks) and not StatsShown then begin StatsShown := True; SkTasks(); end;
+    if CurPageID = wpFinished then SkGoal := 1;
+    exit;
+  end;
+  if (CurPageID <> wpSelectTasks) or StatsShown or WizardSilent then exit;
+  StatsShown := True;
+  if RegQueryStringValue(HKCU, 'Software\ModeSwitch', 'UsageStats', v) and (v = '0') then WizardSelectTasks('!usagestats') else WizardSelectTasks('usagestats');
+end;
+procedure CurStepChanged(CurStep: TSetupStep);
+var code: Integer; v: String;
+begin
+  // A quiet install shows no box, so it leaves the choice as it was unless it names the tasks itself.
+  if (CurStep = ssPostInstall) and ((not WizardSilent) or (ExpandConstant('{param:TASKS}') <> '') or (ExpandConstant('{param:MERGETASKS}') <> '')) then begin
+    if WizardIsTaskSelected('usagestats') then v := '1' else v := '0';
+    RegWriteStringValue(HKCU, 'Software\ModeSwitch', 'UsageStats', v);
+  end;
   if CurStep = ssDone then
     Exec(ExpandConstant('{sys}\attrib.exe'), '+h "' + ExpandConstant('{app}') + '\unins000.*"', '', SW_HIDE, ewWaitUntilTerminated, code);
 end;

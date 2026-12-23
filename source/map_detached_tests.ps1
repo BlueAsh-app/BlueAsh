@@ -20,6 +20,12 @@ $m.SavedBounds='-90000,-90000,900,640'
 $m.ShowOver([IntPtr]::Zero);[System.Windows.Forms.Application]::DoEvents()
 Check ($m.Bounds.X -gt -10000) "unplugged-monitor spot ignored ($($m.Bounds))"
 $m.HideMap();$m.SetDetached($false)
+# Tray > 지도 열기 fills the list while the window is still hidden: the 퀘스트/열쇠 tabs must be placed all the same.
+$k=New-Object ModePulse.KeyPanel;$k.Size=New-Object System.Drawing.Size 320,700
+$k.SetQuests((New-Object 'System.Collections.Generic.List[ModePulse.KeyPanel+QuestRow]'),$true,$true)
+$tabs=$k.GetType().GetField('tabs',[System.Reflection.BindingFlags]'NonPublic,Instance').GetValue($k)
+Check ($tabs.Left -gt 0 -and $tabs.Width -gt 250 -and $tabs.Height -lt 80) "tabs placed while hidden ($($tabs.Bounds))"
+$k.Dispose()
 Check ($m.TopMost -and -not $m.ShowInTaskbar) 'overlay mode restored'
 $m.Dispose()
 $ini='{"keyBindings":[{"keyName":"MakeScreenshot","variants":[{"keyCode":["Print"]},{"keyCode":["M"]}]}]}'

@@ -17,6 +17,8 @@ inline void initialize(){
  logo=Gdiplus::Bitmap::FromStream(logoStream);if(!logo||logo->GetLastStatus()!=Gdiplus::Ok){delete logo;logo=nullptr;logoStream->Release();logoStream=nullptr;}
 }
 inline void shutdown(){delete logo;logo=nullptr;if(logoStream){logoStream->Release();logoStream=nullptr;}if(token){Gdiplus::GdiplusShutdown(token);token=0;}}
+inline COLORREF mixColor(COLORREF a,COLORREF b,double t);
+inline void roundCaps(Gdiplus::Pen& pen);
 inline void hairline(HDC dc,RECT r,HBRUSH b){FillRect(dc,&r,b);}
 inline void path(Gdiplus::GraphicsPath& p,RECT r,int diameter){
  float x=(float)r.left+.5f,y=(float)r.top+.5f,w=(float)(r.right-r.left)-1,h=(float)(r.bottom-r.top)-1,d=(float)std::min(diameter,(int)std::min(w,h));
@@ -56,23 +58,19 @@ inline void bug(HDC dc,RECT r,COLORREF ink){
  int saved=SaveDC(dc);HPEN p=CreatePen(PS_SOLID,2,ink);SelectObject(dc,p);SelectObject(dc,GetStockObject(NULL_BRUSH));int x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;Ellipse(dc,x-5,y-4,x+6,y+9);Arc(dc,x-4,y-8,x+5,y-1,x-4,y-4,x+4,y-4);
  for(int i=0;i<3;i++){MoveToEx(dc,x-5,y-2+i*4,nullptr);LineTo(dc,x-9,y-4+i*6);MoveToEx(dc,x+5,y-2+i*4,nullptr);LineTo(dc,x+9,y-4+i*6);}MoveToEx(dc,x,y,nullptr);LineTo(dc,x,y+8);RestoreDC(dc,saved);DeleteObject(p);
 }
-// Take-away coffee cup (sidebar 커피 한 잔 후원), the bug icon's pen on the same 24 x 24 grid: a domed lid on a wide rim, a cup
-// that narrows to the bottom and a solid sleeve band (lines alone read as a bin), with two wisps of steam above.
-// t >= 0: the steam is alive (seconds; three wisps rise, sway and fade in turn); t < 0: the two still wisps.
+// The cup of coffee (sidebar 커피 한 잔 후원) on the bug icon's 24 x 24 grid: a mug with its handle, coffee showing in it, on a
+// saucer line. t >= 0 (seconds): steam rises from it. The bends travel up the wisps and thin out (a wave that only swayed
+// in place looked like a flag); cup and steam together are as tall as the icons beside it.
 inline void coffee(HDC dc,RECT r,COLORREF ink,double t=-1){
- if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.TranslateTransform((float)r.left,(float)r.top);g.ScaleTransform((float)(r.right-r.left)/24,(float)(r.bottom-r.top)/24);
- Gdiplus::Pen p(color(ink),1.6f);p.SetStartCap(Gdiplus::LineCapRound);p.SetEndCap(Gdiplus::LineCapRound);p.SetLineJoin(Gdiplus::LineJoinRound);Gdiplus::SolidBrush fill(color(ink));
- auto side=[](float y){return 6.6f+(y-9.f)*2.0f/12.f;}; // the cup's left edge at height y (9 = under the rim, 21 = bottom)
- Gdiplus::GraphicsPath lid;lid.AddLine(6.5f,8.f,7.6f,5.6f);lid.AddBezier(7.6f,5.6f,9.f,4.6f,15.f,4.6f,16.4f,5.6f);lid.AddLine(16.4f,5.6f,17.5f,8.f);g.DrawPath(&p,&lid);
- g.DrawLine(&p,5.4f,8.6f,18.6f,8.6f);
- Gdiplus::PointF cup[]={{side(9.f),9.f},{side(21.f),21.f},{24.f-side(21.f),21.f},{24.f-side(9.f),9.f}};g.DrawLines(&p,cup,4);
- Gdiplus::PointF band[]={{side(12.5f),12.5f},{side(16.5f),16.5f},{24.f-side(16.5f),16.5f},{24.f-side(12.5f),12.5f}};g.FillPolygon(&fill,band,4);
- Gdiplus::Pen thin(color(ink),1.2f);thin.SetStartCap(Gdiplus::LineCapRound);thin.SetEndCap(Gdiplus::LineCapRound);
- if(t<0){for(float x:{10.f,14.f})g.DrawBezier(&thin,x,3.4f,x-1.f,2.4f,x+1.f,1.6f,x,0.6f);return;}
- // steam: three wisps rising from the lid (the middle one longest) that waver together, like heat over a hot cup; it reaches above the icon box (the button has room)
- {const float xs[3]={8.4f,12.f,15.6f},len[3]={6.2f,8.6f,6.2f};double sway=std::sin(t*2.2),breathe=.85+.15*std::sin(t*1.1);
-  for(int i=0;i<3;i++){const int n=16;Gdiplus::PointF pt[n+1];float L=len[i]*(float)breathe;for(int k=0;k<=n;k++){float s=k/(float)n;float amp=(.25f+s*1.25f)*(float)sway;pt[k]={xs[i]+amp*(float)std::sin(s*3.6),4.2f-s*L};}
-   for(int k=0;k<n;k++){float s=(k+.5f)/n;float a=std::min(1.f,s*3.5f)*(1.f-s*s);Gdiplus::Pen w(Gdiplus::Color((BYTE)(225*a),GetRValue(ink),GetGValue(ink),GetBValue(ink)),1.45f-.5f*s);w.SetStartCap(Gdiplus::LineCapRound);w.SetEndCap(Gdiplus::LineCapRound);g.DrawLine(&w,pt[k],pt[k+1]);}}}
+ if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.TranslateTransform((float)r.left,(float)r.top);g.ScaleTransform((float)(r.right-r.left)/24,(float)(r.bottom-r.top)/24);
+ Gdiplus::Pen p(color(ink),1.7f);roundCaps(p);
+ Gdiplus::GraphicsPath cup;cup.AddLine(4.2f,10.2f,16.6f,10.2f);cup.AddLine(16.6f,10.2f,16.6f,15.f);cup.AddBezier(16.6f,15.f,16.6f,18.2f,14.6f,20.f,11.8f,20.f);cup.AddLine(11.8f,20.f,9.f,20.f);cup.AddBezier(9.f,20.f,6.2f,20.f,4.2f,18.2f,4.2f,15.f);cup.CloseFigure();
+ {Gdiplus::GraphicsPath in;in.AddLine(4.2f,12.8f,16.6f,12.8f);in.AddLine(16.6f,12.8f,16.6f,15.f);in.AddBezier(16.6f,15.f,16.6f,18.2f,14.6f,20.f,11.8f,20.f);in.AddLine(11.8f,20.f,9.f,20.f);in.AddBezier(9.f,20.f,6.2f,20.f,4.2f,18.2f,4.2f,15.f);in.CloseFigure();Gdiplus::SolidBrush b(Gdiplus::Color(120,GetRValue(ink),GetGValue(ink),GetBValue(ink)));g.FillPath(&b,&in);}
+ g.DrawPath(&p,&cup);g.DrawBezier(&p,16.8f,11.6f,21.6f,11.0f,21.4f,17.2f,15.9f,16.9f);g.DrawLine(&p,4.8f,22.9f,16.f,22.9f);
+ const double tau=6.283185307;double now=t<0?.6:t;const float xs[2]={8.1f,12.7f};const double turn[2]={0,2.4};
+ for(int i=0;i<2;i++){const int n=22;const float tall=i?7.6f:6.6f;Gdiplus::PointF pt[n+1];
+  for(int k=0;k<=n;k++){double s=k/(double)n;pt[k]={xs[i]+(float)((.25+1.25*s)*std::sin(tau*(s*.72-now*.40)+turn[i])),7.9f-(float)s*tall};}
+  for(int k=0;k<n;k++){double s=(k+.5)/n,a=std::min(1.0,s*5)*std::pow(1-s,.85)*(.66+.34*std::sin(tau*(s*.8-now*.30)+turn[i]*1.7));Gdiplus::Pen w(Gdiplus::Color((BYTE)std::clamp(245*a,0.0,255.0),GetRValue(ink),GetGValue(ink),GetBValue(ink)),(float)(1.75-.75*s));roundCaps(w);g.DrawLine(&w,pt[k],pt[k+1]);}}
 }
 // A soft light behind an icon: the colour fades from the middle to nothing at the edge of r.
 inline void glow(HDC dc,RECT r,COLORREF c,BYTE strength){
@@ -82,24 +80,6 @@ inline void glow(HDC dc,RECT r,COLORREF c,BYTE strength){
   Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(Gdiplus::Color(strength,GetRValue(c),GetGValue(c),GetBValue(c)));Gdiplus::Color edge(0,GetRValue(c),GetGValue(c),GetBValue(c));int n=1;b.SetSurroundColors(&edge,&n);
   Gdiplus::REAL pos[]={0.f,.55f,1.f},fall[]={0.f,.7f,1.f};b.SetBlend(fall,pos,3);o.FillPath(&b,&p);}
  Gdiplus::Graphics g(dc);g.DrawImage(&light,r.left,r.top,w,h);
-}
-// Light that comes off the icon itself: draw() paints the icon in white on black into a small bitmap; that shape,
-// blurred, becomes a halo in colour c laid under the icon (the crisp icon is then drawn on top by the caller).
-inline void iconGlow(HDC dc,RECT r,COLORREF c,int blur,double gain,const std::function<void(HDC,RECT)>& draw){
- int w=r.right-r.left,h=r.bottom-r.top;if(!token||w<4||h<4){return;}
- BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(bi.bmiHeader);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
- void* bits=nullptr;HDC mem=CreateCompatibleDC(dc);HBITMAP dib=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);if(!dib||!bits){if(dib){DeleteObject(dib);}DeleteDC(mem);return;}
- auto old=SelectObject(mem,dib);RECT all={0,0,w,h};FillRect(mem,&all,(HBRUSH)GetStockObject(BLACK_BRUSH));draw(mem,all);GdiFlush();
- std::vector<float> a((size_t)w*h),t((size_t)w*h);const BYTE* px=(const BYTE*)bits;for(size_t i=0;i<a.size();i++)a[i]=std::max({px[i*4],px[i*4+1],px[i*4+2]})/255.f;
- SelectObject(mem,old);DeleteObject(dib);DeleteDC(mem);
- // Three box-blur passes each way ≈ a gaussian.
- for(int pass=0;pass<3;pass++){
-  for(int y=0;y<h;y++){float s=0;int n=0;for(int x=-blur;x<w;x++){int in=x+blur,out=x-blur-1;if(in<w){s+=a[(size_t)y*w+in];n++;}if(out>=0){s-=a[(size_t)y*w+out];n--;}if(x>=0)t[(size_t)y*w+x]=n?s/n:0;}}
-  for(int x=0;x<w;x++){float s=0;int n=0;for(int y=-blur;y<h;y++){int in=y+blur,out=y-blur-1;if(in<h){s+=t[(size_t)in*w+x];n++;}if(out>=0){s-=t[(size_t)out*w+x];n--;}if(y>=0)a[(size_t)y*w+x]=n?s/n:0;}}}
- Gdiplus::Bitmap halo(w,h,PixelFormat32bppARGB);Gdiplus::BitmapData d;Gdiplus::Rect lock(0,0,w,h);
- if(halo.LockBits(&lock,Gdiplus::ImageLockModeWrite,PixelFormat32bppARGB,&d)!=Gdiplus::Ok){return;}
- for(int y=0;y<h;y++){BYTE* row=(BYTE*)d.Scan0+(size_t)y*d.Stride;for(int x=0;x<w;x++){int al=(int)std::min(255.0,a[(size_t)y*w+x]*255*gain);row[x*4]=GetBValue(c);row[x*4+1]=GetGValue(c);row[x*4+2]=GetRValue(c);row[x*4+3]=(BYTE)al;}}
- halo.UnlockBits(&d);Gdiplus::Graphics g(dc);g.DrawImage(&halo,r.left,r.top,w,h);
 }
 // The game-mode controller (as in the BlueAsh preview): rounded body with grips, a d-pad and four face buttons,
 // drawn as an outline that fits r keeping a 4:3 shape.
@@ -146,43 +126,57 @@ inline bool exclaim(HDC dc,RECT r,COLORREF c){
  Gdiplus::Pen bar(color(c),w);bar.SetStartCap(Gdiplus::LineCapRound);bar.SetEndCap(Gdiplus::LineCapRound);g.DrawLine(&bar,cx,cy-h*.25f,cx,cy+h*.07f);
  Gdiplus::SolidBrush dot(color(c));float d=w*1.05f;g.FillEllipse(&dot,cx-d/2,cy+h*.24f-d/2,d,d);return true;
 }
-// Game artwork (game tiles on the dashboard): a picture filling a rounded square, cropped to its centre (or the
-// given vertical anchor 0..1 for tall covers), antialiased edges through a texture brush.
-inline bool art(HDC dc,RECT r,Gdiplus::Bitmap* image,int diameter,float anchorY=.5f){
- if(!token||!image){return false;}int w=r.right-r.left,h=r.bottom-r.top;double sw=image->GetWidth(),sh=image->GetHeight();if(sw<1||sh<1){return false;}
- double k=std::max(w/sw,h/sh);int dw=(int)(sw*k+.5),dh=(int)(sh*k+.5);Gdiplus::Bitmap tile(w,h,PixelFormat32bppPARGB);
- {Gdiplus::Graphics t(&tile);t.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);t.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);t.DrawImage(image,(w-dw)/2,(int)((h-dh)*anchorY),dw,dh);}
- // The rounded picture is finished in memory (texture fill, antialiased edge) and then copied with DrawImage: a texture
- // brush filling straight onto the window DC crashed inside GDI+ when the window was captured (PrintWindow).
- Gdiplus::Bitmap round(w,h,PixelFormat32bppPARGB);
- {Gdiplus::Graphics o(&round);o.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);o.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);o.Clear(Gdiplus::Color(0,0,0,0));
-  Gdiplus::TextureBrush b(&tile);Gdiplus::GraphicsPath p;path(p,{0,0,w,h},diameter);o.FillPath(&b,&p);Gdiplus::Pen edge(Gdiplus::Color(40,255,255,255),1.f);o.DrawPath(&edge,&p);}
- Gdiplus::Graphics g(dc);return g.DrawImage(&round,r.left,r.top,w,h)==Gdiplus::Ok;
+// Pictures are composed in memory at the screen's real pixels (dpi::s) and copied with DrawImage: a texture brush filling
+// straight onto the window DC crashed inside GDI+ when the window was captured (PrintWindow).
+inline void cover(Gdiplus::Graphics& g,Gdiplus::Bitmap* image,int x,int w,int h,float anchorY){
+ double sw=image->GetWidth(),sh=image->GetHeight(),k=std::max(w/sw,h/sh);int dw=(int)(sw*k+.5),dh=(int)(sh*k+.5);
+ g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.SetClip(Gdiplus::Rect(x,0,w,h));g.DrawImage(image,x+(w-dw)/2,(int)((h-dh)*anchorY),dw,dh);g.ResetClip();
 }
-// A dashboard mode card (2.21): a rounded navy card inset 6 px in r (the margin holds the glow). The chosen card gets a
-// cobalt wash from the left, a brighter edge and a soft outer glow; art (a game cover found on this PC) is blurred and
-// faded in from the right. Composed in memory, then copied (see art()).
-// alarm: the game is down for maintenance (게임 도우미 card): red glow, dark red fill and edge whether chosen or not.
-inline bool modeCard(HDC dc,RECT r,bool selected,bool hover,Gdiplus::Bitmap* image,float anchorY,COLORREF fill,COLORREF edge,COLORREF accent,bool alarm=false){
- if(alarm){selected=true;accent=RGB(240,72,72);}
- int w=r.right-r.left,h=r.bottom-r.top;if(!token||w<40||h<40){return false;}Gdiplus::Bitmap out(w,h,PixelFormat32bppPARGB);
- {Gdiplus::Graphics g(&out);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.Clear(Gdiplus::Color(0,0,0,0));
-  RECT c={6,6,w-6,h-6};Gdiplus::GraphicsPath p;path(p,c,22);
-  if(selected)for(int i=6;i>=1;i--){RECT e=c;InflateRect(&e,i,i);Gdiplus::GraphicsPath halo;path(halo,e,22+2*i);Gdiplus::Pen pen(Gdiplus::Color((BYTE)(8+(6-i)*7),GetRValue(accent),GetGValue(accent),GetBValue(accent)),1.6f);g.DrawPath(&pen,&halo);}
-  if(selected){Gdiplus::LinearGradientBrush b(Gdiplus::Point(c.left,c.top),Gdiplus::Point(c.right,c.bottom),alarm?Gdiplus::Color(255,92,24,30):Gdiplus::Color(255,23,52,124),alarm?Gdiplus::Color(255,44,12,18):Gdiplus::Color(255,11,26,66));g.FillPath(&b,&p);}
-  else{Gdiplus::LinearGradientBrush b(Gdiplus::Point(c.left,c.top),Gdiplus::Point(c.left,c.bottom),Gdiplus::Color(255,(BYTE)std::min(255,GetRValue(fill)+5),(BYTE)std::min(255,GetGValue(fill)+7),(BYTE)std::min(255,GetBValue(fill)+12)),color(fill));g.FillPath(&b,&p);}
-  if(image&&image->GetWidth()>15&&image->GetHeight()>15){
-   // Blur by drawing small and scaling back up, then fade: nothing on the left, at most 45 % on the right.
-   int aw=(int)((c.right-c.left)*.62f),ah=c.bottom-c.top,sw=std::max(8,aw/4),sh=std::max(8,ah/4);double iw=image->GetWidth(),ih=image->GetHeight(),k=std::max(sw/iw,sh/ih);
-   Gdiplus::Bitmap tiny(sw,sh,PixelFormat32bppARGB);{Gdiplus::Graphics t(&tiny);t.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);int dw=(int)(iw*k+.5),dh=(int)(ih*k+.5);t.DrawImage(image,(sw-dw)/2,(int)((sh-dh)*anchorY),dw,dh);}
-   Gdiplus::Bitmap soft(aw,ah,PixelFormat32bppARGB);{Gdiplus::Graphics t(&soft);t.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBilinear);t.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
-    Gdiplus::ImageAttributes clamp;clamp.SetWrapMode(Gdiplus::WrapModeTileFlipXY);t.DrawImage(&tiny,Gdiplus::Rect(0,0,aw,ah),0,0,sw,sh,Gdiplus::UnitPixel,&clamp);}
-   Gdiplus::BitmapData d;Gdiplus::Rect all(0,0,aw,ah);
-   if(soft.LockBits(&all,Gdiplus::ImageLockModeRead|Gdiplus::ImageLockModeWrite,PixelFormat32bppARGB,&d)==Gdiplus::Ok){
-    for(int y=0;y<ah;y++){BYTE* row=(BYTE*)d.Scan0+(size_t)y*d.Stride;for(int x=0;x<aw;x++){double t=std::clamp(x/(aw*.7),0.0,1.0);t=t*t*(3-2*t);row[x*4+3]=(BYTE)(row[x*4+3]*t*.45);}}soft.UnlockBits(&d);}
-   g.SetClip(&p);g.DrawImage(&soft,c.right-aw,c.top,aw,ah);g.ResetClip();}
-  Gdiplus::Pen pen(color(selected?accent:hover?RGB(64,104,196):edge),selected?1.7f:1.f);g.DrawPath(&pen,&p);}
- Gdiplus::Graphics g(dc);return g.DrawImage(&out,r.left,r.top,w,h)==Gdiplus::Ok;
+inline bool rounded(HDC dc,RECT r,Gdiplus::Bitmap& tile,float diameter,Gdiplus::Color edge,float width){
+ int w=(int)tile.GetWidth(),h=(int)tile.GetHeight();Gdiplus::Bitmap round(w,h,PixelFormat32bppPARGB);
+ {Gdiplus::Graphics o(&round);o.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);o.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);o.Clear(Gdiplus::Color(0,0,0,0));
+  Gdiplus::TextureBrush b(&tile);Gdiplus::GraphicsPath p;int in=(int)(width/2);path(p,{in,in,w-in,h-in},(int)diameter);o.FillPath(&b,&p);Gdiplus::Pen pen(edge,width);o.DrawPath(&pen,&p);}
+ Gdiplus::Graphics g(dc);g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);return g.DrawImage(&round,(INT)r.left,(INT)r.top,(INT)(r.right-r.left),(INT)(r.bottom-r.top))==Gdiplus::Ok;
+}
+// Game artwork (game tiles): a picture filling a rounded square, cropped to its centre (or the given vertical anchor 0..1 for tall covers).
+inline bool art(HDC dc,RECT r,Gdiplus::Bitmap* image,int diameter,float anchorY=.5f){
+ if(!token||!image||image->GetWidth()<1||image->GetHeight()<1){return false;}int w=(int)((r.right-r.left)*dpi::s+.5),h=(int)((r.bottom-r.top)*dpi::s+.5);if(w<1||h<1){return false;}
+ Gdiplus::Bitmap tile(w,h,PixelFormat32bppPARGB);{Gdiplus::Graphics t(&tile);cover(t,image,0,w,h,anchorY);}
+ return rounded(dc,r,tile,(float)(diameter*dpi::s),Gdiplus::Color(40,255,255,255),1.f);
+}
+// Per-pixel wash over a picture: weight(x 0..1, y 0..1) says how much of the picture shows over base; grey 0..1 drains its colour.
+template<class F> inline void wash(Gdiplus::Bitmap& b,COLORREF base,double grey,F weight){
+ int w=(int)b.GetWidth(),h=(int)b.GetHeight();Gdiplus::BitmapData d;Gdiplus::Rect all(0,0,w,h);if(b.LockBits(&all,Gdiplus::ImageLockModeRead|Gdiplus::ImageLockModeWrite,PixelFormat32bppARGB,&d)!=Gdiplus::Ok){return;}
+ const double c[3]={(double)GetBValue(base),(double)GetGValue(base),(double)GetRValue(base)};
+ for(int y=0;y<h;y++){BYTE* q=(BYTE*)d.Scan0+(size_t)y*d.Stride;for(int x=0;x<w;x++,q+=4){double k=weight((x+.5)/w,(y+.5)/h)*q[3]/255.0,l=.114*q[0]+.587*q[1]+.299*q[2];for(int i=0;i<3;i++)q[i]=(BYTE)(c[i]+(q[i]+(l-q[i])*grey-c[i])*k);q[3]=255;}}
+ b.UnlockBits(&d);
+}
+inline double ease(double v){v=std::clamp(v,0.0,1.0);return v*v*(3-2*v);}
+// The dashboard's mode panel: the two game covers fade in from the right. Quiet and nearly grey in the everyday mode, in full colour in
+// game mode. Kept until the mode or a picture changes (the window repaints often).
+inline bool hero(HDC dc,RECT r,Gdiplus::Bitmap* a,Gdiplus::Bitmap* b,bool game,COLORREF fill,COLORREF edge){
+ if(!token){return false;}static Gdiplus::Bitmap* kept=nullptr;static Gdiplus::Bitmap *ka=nullptr,*kb=nullptr;static bool kg=false;
+ int w=(int)((r.right-r.left)*dpi::s+.5),h=(int)((r.bottom-r.top)*dpi::s+.5);
+ if(!kept||ka!=a||kb!=b||kg!=game||(int)kept->GetWidth()!=w){
+  delete kept;kept=new Gdiplus::Bitmap(w,h,PixelFormat32bppARGB);ka=a;kb=b;kg=game;int x0=w*46/100,mid=w*73/100,lap=w*7/100;
+  {Gdiplus::Graphics g(kept);g.Clear(color(fill));if(a){cover(g,a,x0,(b?mid+lap:w)-x0,h,.22f);} /* one game alone (프로필): its cover takes the whole side */
+   if(b){int bw=w-mid+lap;Gdiplus::Bitmap right(bw,h,PixelFormat32bppARGB);{Gdiplus::Graphics t(&right);t.Clear(Gdiplus::Color(0,0,0,0));cover(t,b,0,bw,h,.22f);}
+    Gdiplus::BitmapData d;Gdiplus::Rect all(0,0,bw,h);if(right.LockBits(&all,Gdiplus::ImageLockModeRead|Gdiplus::ImageLockModeWrite,PixelFormat32bppARGB,&d)==Gdiplus::Ok){for(int y=0;y<h;y++){BYTE* q=(BYTE*)d.Scan0+(size_t)y*d.Stride;for(int x=0;x<bw;x++)q[x*4+3]=(BYTE)(255*ease(x/(lap*2.0)));}right.UnlockBits(&d);}
+    g.DrawImage(&right,w-bw,0,bw,h);}}
+  double top=game?.96:.72;wash(*kept,fill,game?0.0:.55,[&](double x,double y){return top*ease((x-.47)/.36)*(1-.35*ease((y-.45)/.55));});}
+ return rounded(dc,r,*kept,(float)(24*dpi::s),color(edge),1.f);
+}
+// A game card filled by its cover: dark towards the bottom where the name sits, dimmed unless chosen or pointed at. alarm: the game is down (red).
+inline bool poster(HDC dc,RECT r,Gdiplus::Bitmap* image,float anchorY,double lit,bool selected,COLORREF base,COLORREF accent,bool alarm,double shade=.22){
+ if(!token){return false;}int w=(int)((r.right-r.left)*dpi::s+.5),h=(int)((r.bottom-r.top)*dpi::s+.5);if(w<8||h<8){return false;}
+ Gdiplus::Bitmap tile(w,h,PixelFormat32bppARGB);{Gdiplus::Graphics g(&tile);g.Clear(color(image?base:mixColor(base,RGB(39,62,122),selected?1:lit*.6)));if(image)cover(g,image,0,w,h,anchorY);}
+ if(image){double top=alarm?.35:.5+.5*(selected?1:lit);wash(tile,alarm?RGB(58,16,24):base,selected?0:.45*(1-lit),[&](double,double y){return top*(1-.975*ease((y-shade)/(.77-shade)));});}
+ return rounded(dc,r,tile,(float)(22*dpi::s),alarm?Gdiplus::Color(255,240,72,72):selected?color(accent):Gdiplus::Color(26,255,255,255),(float)(selected||alarm?2*dpi::s:1));
+}
+// A see-through dark plate over a picture (the numbers on the dashboard's mode panel, a gear on a game card).
+inline void glass(HDC dc,RECT r,int diameter,BYTE alpha){
+ if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+ Gdiplus::GraphicsPath p;path(p,r,diameter);Gdiplus::SolidBrush b(Gdiplus::Color(alpha,8,12,22));g.FillPath(&b,&p);Gdiplus::Pen e(Gdiplus::Color(34,255,255,255),1.f);g.DrawPath(&e,&p);
 }
 // A heartbeat line (현재 상태 title), fitting r.
 inline bool pulse(HDC dc,RECT r,COLORREF c,float stroke){
@@ -221,8 +215,7 @@ inline bool drawLogo(HDC dc,RECT r,bool red=false){
 // map, 3 house, 4 scope, 5 speaker. A tinted rounded tile behind (the feature's colour over the row) tells the features apart.
 inline void feature(HDC dc,RECT tile,int kind,COLORREF ink,COLORREF row){
  if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
- {Gdiplus::GraphicsPath t;path(t,tile,14);Gdiplus::LinearGradientBrush b(Gdiplus::Point(tile.left,tile.top),Gdiplus::Point(tile.left,tile.bottom),color(mixColor(row,ink,.22)),color(mixColor(row,ink,.12)));
-  g.FillPath(&b,&t);Gdiplus::Pen e(Gdiplus::Color(110,GetRValue(ink),GetGValue(ink),GetBValue(ink)),1.f);g.DrawPath(&e,&t);}
+ {Gdiplus::GraphicsPath t;path(t,tile,14);Gdiplus::SolidBrush b(color(mixColor(row,ink,.15)));g.FillPath(&b,&t);}
  float s=(float)(tile.right-tile.left)*.56f;g.TranslateTransform((tile.left+tile.right)/2.f-s/2,(tile.top+tile.bottom)/2.f-s/2);g.ScaleTransform(s/24,s/24);
  Gdiplus::Pen pen(color(ink),1.8f);roundCaps(pen);Gdiplus::SolidBrush fillInk(color(ink));
  if(kind==0){Gdiplus::GraphicsPath b;b.AddLine(5.5f,17.f,6.6f,15.4f);b.AddBezier(6.6f,15.4f,7.4f,14.f,7.f,9.6f,8.6f,7.3f);b.AddBezier(8.6f,7.3f,9.5f,5.9f,10.7f,5.2f,12.f,5.2f);

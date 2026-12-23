@@ -1,18 +1,25 @@
 #pragma once
+#include <mutex>
 #include "i18n.h"
 #include "pubg_log.h"
 namespace pubggame {
 inline bool foreground(DWORD pid){DWORD front=0;GetWindowThreadProcessId(GetForegroundWindow(),&front);return pid&&front==pid;}
-inline DWORD gamePid(){
+inline DWORD findPid(HWND& window){window=nullptr;
     HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snap==INVALID_HANDLE_VALUE)return 0;
     // Two TslGame.exe can run at once (the game and a small windowless helper): take the one with a visible window.
     PROCESSENTRY32W e={};e.dwSize=sizeof(e);std::vector<DWORD> pids;
     if(Process32FirstW(snap,&e))do{if(!_wcsicmp(e.szExeFile,L"TslGame.exe"))pids.push_back(e.th32ProcessID);}while(Process32NextW(snap,&e));
-    CloseHandle(snap);if(pids.size()<2)return pids.empty()?0:pids[0];
-    struct Find {const std::vector<DWORD>* pids;DWORD found;};Find f={&pids,0};
+    CloseHandle(snap);if(pids.empty())return 0;
+    struct Find {const std::vector<DWORD>* pids;DWORD found;HWND window;};Find f={&pids,0,nullptr};
     EnumWindows([](HWND h,LPARAM l)->BOOL{auto& f=*(Find*)l;DWORD p=0;GetWindowThreadProcessId(h,&p);
-        if(IsWindowVisible(h)&&!GetWindow(h,GW_OWNER)&&std::find(f.pids->begin(),f.pids->end(),p)!=f.pids->end()){f.found=p;return FALSE;}return TRUE;},(LPARAM)&f);
-    return f.found?f.found:pids.back();
+        if(IsWindowVisible(h)&&!GetWindow(h,GW_OWNER)&&std::find(f.pids->begin(),f.pids->end(),p)!=f.pids->end()){f.found=p;f.window=h;return FALSE;}return TRUE;},(LPARAM)&f);
+    window=f.window;return f.found?f.found:pids.back();
+}
+// Six features ask every second: reading the list of every process each time cost the UI thread 10 % of a core in game.
+// Once PUBG's window is known only that window is checked; without one the process list is read every 2 s at most.
+inline DWORD gamePid(){static std::mutex lock;static DWORD pid=0;static HWND window=nullptr;static ULONGLONG next=0;std::lock_guard<std::mutex> g(lock);
+    if(window){DWORD p=0;GetWindowThreadProcessId(window,&p);if(p&&p==pid&&IsWindowVisible(window))return pid;next=0;}
+    ULONGLONG now=GetTickCount64();if(now<next)return pid;next=now+2000;return pid=findPid(window);
 }
 }
 // Last match join seen in TslGame.log (0 = none since start) and whether its plane boarding was already announced.

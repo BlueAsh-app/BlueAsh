@@ -1,7 +1,7 @@
 #pragma once
 #include "security_notice.h"
 // The phone uses the same relay snapshot; keep checks infrequent and ignore stale snapshots.
-ULONGLONG maintenanceNext=0;bool maintenanceBusy=false;ULONGLONG maintenanceMenuAt=0;int securityCount=-1;ULONGLONG noticeRequestLast=0;
+ULONGLONG maintenanceNext=0;bool maintenanceBusy=false;int securityCount=-1;ULONGLONG noticeRequestLast=0;
 std::mutex noticeTextLock;std::wstring noticeText,noticeTitle;bool noticeHasSecurityLink=true;
 // The bell's notices come from the relay (/notices, relay/notices.json): posted and changed without a release. Until the
 // relay answers, the single notice of 2.30-2.31 (/security/notice + security-notice.txt) stands in.
@@ -151,8 +151,8 @@ LRESULT CALLBACK maintenanceProc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
  {int saved=SaveDC(dc);IntersectClipRect(dc,0,48,r.right,r.bottom);
   if(issue){const wchar_t* title=i18n::text(maintenance.current==1?L"타르코프 점검 시작":maintenance.current==2?L"일부 불안정":L"접속 불가");textAt(dc,title,{18,52-bellScroll,r.right-18,84-bellScroll},smallBold,maintenance.current==1?danger:ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);if(maintenance.current==1)textAt(dc,i18n::text(L"지금 타르코프 서버 점검 중입니다. 끝나면 다시 알려 드릴게요."),{18,88-bellScroll,r.right-18,146-bellScroll},smallFont,muted,DT_LEFT|DT_WORDBREAK);}
   for(auto& c:cards){RECT b=c.box;OffsetRect(&b,0,-bellScroll);bool sec=c.n.kind==L"security",ans=c.n.kind==L"reply";COLORREF accent=sec?RGB(78,131,255):ans?RGB(255,196,92):RGB(70,208,146);
-   if(ans)roundBox(dc,b,RGB(44,36,20),RGB(150,118,52),12);else roundBox(dc,b,sec?RGB(20,36,69):RGB(17,40,48),sec?RGB(64,105,195):RGB(52,128,110),12);roundBox(dc,{b.left+8,b.top+14,b.left+12,b.top+37},accent,accent,2);
-   textAt(dc,c.n.title.c_str(),{b.left+20,b.top+12,b.right-(ans?40:14),b.top+40},smallBold,sec?RGB(155,190,255):ans?RGB(255,214,140):RGB(140,232,196),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+   if(ans)roundBox(dc,b,RGB(44,36,20),RGB(44,36,20),16);else roundBox(dc,b,rowFill,rowFill,16);roundBox(dc,{b.left+8,b.top+14,b.left+12,b.top+37},accent,accent,2);
+   textAt(dc,c.n.title.c_str(),{b.left+20,b.top+12,b.right-(ans?40:14),b.top+40},smallBold,ans?RGB(255,214,140):ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
    if(ans){RECT x=bellCardX(b);if(bellXHover==c.box.top)roundBox(dc,x,RGB(70,58,32),RGB(70,58,32),8);glyph(dc,0xE711,x,smallIcon(),bellXHover==c.box.top?ink:RGB(214,184,120));}
    RECT tb={b.left+14,b.top+46,b.right-14,b.bottom-(c.n.link.empty()?10:40)};size_t cut=ans?c.n.body.find(L"\n\n"):std::wstring::npos;
    if(cut==std::wstring::npos)textAt(dc,c.n.body.c_str(),tb,smallFont,ink,DT_LEFT|DT_WORDBREAK);
@@ -168,11 +168,11 @@ LRESULT CALLBACK maintenanceProc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){
  case WM_MOUSEMOVE:{POINT p={(short)LOWORD(l),(short)HIWORD(l)};HDC dc=dpi::getDC(h);int total=0;auto cards=bellLayout(dc,total);(ReleaseDC)(h,dc);int v=-1;for(auto& c:cards){RECT b=c.box;OffsetRect(&b,0,-bellScroll);RECT x=bellCardX(b);if(c.n.kind==L"reply"&&p.y>=48&&PtInRect(&x,p))v=c.box.top;}if(v!=bellXHover){bellXHover=v;InvalidateRect(h,nullptr,FALSE);TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}return 0;}
  case WM_MOUSELEAVE:if(bellXHover!=-1){bellXHover=-1;InvalidateRect(h,nullptr,FALSE);}return 0;
  case WM_SETCURSOR:{POINT p;GetCursorPos(&p);ScreenToClient(h,&p);HDC dc=dpi::getDC(h);int total=0;auto cards=bellLayout(dc,total);(ReleaseDC)(h,dc);if(bellXHover!=-1){SetCursor(LoadCursor(nullptr,IDC_HAND));return TRUE;}for(auto& c:cards){RECT k=c.linkRect;OffsetRect(&k,0,-bellScroll);if(!c.n.link.empty()&&p.y>=48&&PtInRect(&k,p)){SetCursor(LoadCursor(nullptr,IDC_HAND));return TRUE;}}break;}
- case WM_TIMER:{RECT r;GetClientRect(h,&r);double t=std::min(1.0,(GetTickCount64()-maintenanceMenuAt)/180.0),e=1-(1-t)*(1-t)*(1-t);if(t>=1){KillTimer(h,1);SetWindowRgn(h,nullptr,TRUE);}else SetWindowRgn(h,CreateRoundRectRgn(0,0,r.right+1,std::max(2,(int)std::lround(r.bottom*e))+1,14,14),TRUE);return 0;}
- case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE)DestroyWindow(h);return 0;
- case WM_KEYDOWN:if(w==VK_ESCAPE)DestroyWindow(h);return 0;
- case WM_DESTROY:maintenanceMenu=nullptr;InvalidateRect(GetDlgItem(win,87),nullptr,FALSE);return 0;
+ case WM_TIMER:if(popfade::step(h))DestroyWindow(h);return 0;
+ case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE)popfade::deactivated(h,GetDlgItem(win,87));return 0;
+ case WM_KEYDOWN:if(w==VK_ESCAPE)popfade::close(h);return 0;
+ case WM_DESTROY:popfade::gone(h);maintenanceMenu=nullptr;InvalidateRect(GetDlgItem(win,87),nullptr,FALSE);return 0;
  }return DefWindowProcW(h,m,w,l);}
-void showMaintenanceMenu(){if(maintenanceMenu){DestroyWindow(maintenanceMenu);return;}static bool registered=false;if(!registered){WNDCLASSW wc={};wc.lpfnWndProc=maintenanceProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshMaintenance";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
- if(GetTickCount64()-noticeRequestLast>=15000){maintenanceNext=0;maintenanceAsked=0;maintenancePoll();}RECT b;GetWindowRect(GetDlgItem(win,87),&b);bellScroll=0;int height=bellHeight();maintenanceMenu=CreateWindowExW(WS_EX_TOOLWINDOW,L"BlueAshMaintenance",L"",WS_POPUP,b.right-320,b.bottom+8,320,height,win,nullptr,GetModuleHandleW(nullptr),nullptr);if(!maintenanceMenu)return;
- bellMarkSeen();maintenanceMenuAt=GetTickCount64();SetWindowRgn(maintenanceMenu,CreateRectRgn(0,0,320,2),FALSE);SetTimer(maintenanceMenu,1,10,nullptr);int round=2;DwmSetWindowAttribute(maintenanceMenu,33,&round,sizeof(round));COLORREF edge=line;DwmSetWindowAttribute(maintenanceMenu,34,&edge,sizeof(edge));ShowWindow(maintenanceMenu,SW_SHOW);SetForegroundWindow(maintenanceMenu);InvalidateRect(GetDlgItem(win,87),nullptr,FALSE);}
+void showMaintenanceMenu(){if(popfade::swallowed(GetDlgItem(win,87)))return;if(maintenanceMenu){if(popfade::closing(maintenanceMenu))popfade::open(maintenanceMenu);else popfade::close(maintenanceMenu);return;}static bool registered=false;if(!registered){WNDCLASSW wc={};wc.lpfnWndProc=maintenanceProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshMaintenance";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
+ if(GetTickCount64()-noticeRequestLast>=15000){maintenanceNext=0;maintenanceAsked=0;maintenancePoll();}RECT b;GetWindowRect(GetDlgItem(win,87),&b);bellScroll=0;int height=bellHeight();maintenanceMenu=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED,L"BlueAshMaintenance",L"",WS_POPUP,b.right-320,b.bottom+8,320,height,win,nullptr,GetModuleHandleW(nullptr),nullptr);if(!maintenanceMenu)return;
+ bellMarkSeen();int round=2;DwmSetWindowAttribute(maintenanceMenu,33,&round,sizeof(round));COLORREF edge=line;DwmSetWindowAttribute(maintenanceMenu,34,&edge,sizeof(edge));popfade::open(maintenanceMenu);InvalidateRect(GetDlgItem(win,87),nullptr,FALSE);}

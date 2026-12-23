@@ -167,7 +167,12 @@ namespace ModeSwitchPrice {
   // very hard (all pellets 150+, e.g. RIP, leg meta) A; class 3 or less C. A trader offer behind a quest or loyalty 3+ drops it one
   // tier, an open one at loyalty 1-2 two tiers (D at the bottom).
   public static bool HeavyHitter(Item i){return i!=null&&i.Pen<30&&i.Damage>=150;}
-  public static char AmmoTier(Item i,Offer o){int c=i.Pen/10,b=c>=6?0:c==5?1:HeavyHitter(i)?1:c==4?2:3;int drop=o==null?0:o.Open&&o.Level<=2?2:1;return "SABCD"[Math.Min(4,b+drop)];}
+  // Penetration class first (pen 40 = class 4 for sure); a round 5+ past its class also gets through some of the next one.
+  // The best rounds of a calibre are its end-game ammo that BSG balanced the calibre around: the top one moves up a tier,
+  // the second half a tier. Rounds a trader sells openly at loyalty 1-2 are easy to restock (down a tier, loyalty 3 half).
+  public static char AmmoTier(Item i,Offer o){int c=i.Pen/10;bool heavy=HeavyHitter(i);double s=c>=6?0:c==5?1:heavy?1:c==4?2:c==3?3:4;
+   if(c<6&&!heavy&&i.Pen%10>=5)s-=0.5;if(i.CalCount>=3){if(i.CalRank==1)s-=1;else if(i.CalRank==2)s-=0.5;}
+   if(o!=null&&o.Open)s+=o.Level<=2?1:o.Level==3?0.5:0;return "SABCD"[Math.Max(0,Math.Min(4,(int)Math.Round(s,MidpointRounding.AwayFromZero)))];}
   // Trader offers of a round: the open one with the lowest loyalty level, else the quest-locked one; done = completed quests.
   public sealed class Offer{public string Trader,Quest;public int Level;public bool Open;}
   public static Offer BestOffer(string buy,ICollection<string> done){

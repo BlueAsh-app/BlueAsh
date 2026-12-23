@@ -31,7 +31,7 @@ struct TarkovSetup{
     }
     bool showing(){return mainPage==1&&selectedGame==0&&issue!=0;}
     void place(){
-        struct R{int id,x,y,w,h;};static const R rows[]={{33,252,282,806,58},{133,1070,282,50,58},{37,252,348,806,58},{137,1070,348,50,58},{39,252,414,806,58},{139,1070,414,50,58},{46,252,484,868,66},{95,278,618,264,44},{96,554,618,264,44},{97,830,618,264,44}};
+        struct R{int id,x,y,w,h;};static const R rows[]={{33,260,296,796,64},{133,1060,296,52,64},{37,260,362,796,64},{137,1060,362,52,64},{39,260,428,796,64},{139,1060,428,52,64},{46,260,494,852,64},{95,278,626,264,44},{96,554,626,264,44},{97,830,626,264,44}};
         int d=issue?shift:0;for(auto& r:rows)if(HWND c=GetDlgItem(win,r.id))moveChild(c,{r.x,r.y+d,r.x+r.w,r.y+d+r.h},win);
         if(HWND c=GetDlgItem(win,94)){ShowWindow(c,showing()?SW_SHOW:SW_HIDE);InvalidateRect(c,nullptr,FALSE);}
     }

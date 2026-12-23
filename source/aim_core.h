@@ -18,6 +18,9 @@ inline double converted(double slider){return 0.002*std::pow(10.0,slider/50.0);}
 struct Sens {bool found=false;double normal=0,normalConv=0,targeting=0,scoping=0,vertical=1;std::vector<std::pair<std::string,double>> scopes;};
 // The mouse block is the last non-empty "SensitiveMap=((Mouse"; its vertical multiplier follows it (an empty map before it
 // carries another, unused one).
+// PUBG's HRTF for other players' shots (설정 > 사운드): 1 on, 0 off, -1 not in the file. Only the entry on a line of its own
+// is the player's: the long TslPersistantData line before it carries the same name with the game's default.
+inline int hrtf(const std::string& t){const std::string k="bIsEnabledHrtfRemoteWeaponSound=";size_t at=0;if(t.compare(0,k.size(),k)){at=t.find("\n"+k);if(at==std::string::npos)return -1;at++;}return t.compare(at+k.size(),4,"True")==0?1:0;}
 inline Sens readIni(const std::string& t){Sens s;size_t at=t.rfind("SensitiveMap=((Mouse");if(at==std::string::npos)return s;
     size_t end=t.find("MouseVerticalSensitivityMultiplierAdjusted=",at);std::string block=t.substr(at,end==std::string::npos?std::string::npos:end-at);
     size_t p=0;while((p=block.find("SensitiveName=\"",p))!=std::string::npos){p+=15;size_t q=block.find('"',p);if(q==std::string::npos)break;std::string name=block.substr(p,q-p);

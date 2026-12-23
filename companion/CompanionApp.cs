@@ -64,10 +64,10 @@ namespace ModePulse {
   Label StatusBox(int y,int height){var c=new Label{AutoSize=false,UseMnemonic=false};c.SetBounds(8,y,688,height);c.Text=T("준비 중");c.Font=hintFont;form.Controls.Add(c);return c;}
 
   // map page
-  ComboBox mapKeyBox;Label bindingLabel,bindingDetails,status;ThemeSwitch questCheck,keyCheck,shotCheck,shotOnMap,shotDelete,detachCheck;ThemeButton mapBtn,resetBtn,keysClear,closeMapBtn,saveMapBtn;
+  ComboBox mapKeyBox;Label bindingLabel,bindingDetails,status;ThemeSwitch questCheck,keyCheck,shotCheck,shotOnMap,shotDelete,detachCheck,prepCheck;ThemeButton mapBtn,resetBtn,keysClear,closeMapBtn,saveMapBtn;
   // notifications page
   string relay="";string relayKey="";bool webhookRoute;
-  Label phoneTitle,phoneHelp,linkLabel,hookLabel,alertTitle,idleLabel,idleValue,idleHint,serverHint,discordStatus;StatusPill phoneLabel;ThemeButton phoneBtn,connectBtn,helpBtn,testBtn,hideBtn,saveBtn,idleMinus,idlePlus;
+  Label phoneTitle,phoneHelp,linkLabel,hookLabel,alertTitle,idleLabel,idleValue,idleHint,serverHint,discordStatus;StatusPill phoneLabel;PhoneArt phoneArt;RowLabel idleRow;ThemeButton phoneBtn,connectBtn,helpBtn,testBtn,hideBtn,saveBtn,idleMinus,idlePlus;
   TextBox hook;ThemeSwitch discordCheck,maintenanceCheck,restockCheck;NumericUpDown idle;Panel idleBox;
 
   void BuildMapPage(){
@@ -79,25 +79,28 @@ namespace ModePulse {
    // Read from the game's Control.ini, not typed here: shown as text.
    bindingLabel=new Label{AutoSize=false,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};bindingLabel.SetBounds(430,46,266,30);form.Controls.Add(bindingLabel);
    bindingDetails=Hint(T("게임 키 설정(Control.ini)을 확인하는 중"),8,86,688);
-   Section(T("지도에 표시"),126);
-   questCheck=Check(T("진행 중인 퀘스트 목표"),158,config.showQuests);
+   Section(T("맵 선택 화면"),126);
+   prepCheck=Check(T("퀘스트 준비물 창"),158,config.prep);
+   Hint(T("맵을 고르면 챙겨 갈 퀘스트 물건을 화면 왼쪽에 보여 줍니다. SCAV로 갈 때는 나오지 않습니다."),66,188,630,40);
+   Section(T("지도에 표시"),230);
+   questCheck=Check(T("진행 중인 퀘스트 목표"),262,config.showQuests);
    // The keys and keycards the player listed beside the map (my-keys.json): where they open, as small gold keys and cyan cards.
-   keyCheck=Check(T("내 열쇠·카드키 목록 (지도 오른쪽에서 넣고 빼기)"),158,config.showKeys);keyCheck.SetBounds(8,192,688,30); // its own row: beside the quest switch the long text wrapped and was cut off
+   keyCheck=Check(T("내 열쇠·카드키 목록 (지도 오른쪽에서 넣고 빼기)"),262,config.showKeys);keyCheck.SetBounds(8,296,688,30); // its own row: beside the quest switch the long text wrapped and was cut off
    // Position from the game's own screenshot names (the player presses the screenshot key; nothing is automated).
-   shotCheck=Check(T("내 위치 (게임 스크린샷을 찍으면 그 자리로 갱신)"),226,config.shotPos);
+   shotCheck=Check(T("내 위치 (게임 스크린샷을 찍으면 그 자리로 갱신)"),330,config.shotPos);
    // The map key also as the game's second screenshot key (BlueAsh writes Control.ini while the game is closed:
    // tarkov_keys.h, registry MapScreenshotKey). One press: the game saves its own screenshot, BlueAsh opens the map.
-   shotOnMap=Check(T("지도 키를 누를 때 내 위치도 갱신"),260,Reg("MapScreenshotKey")!="");
-   shotDelete=Check(T("위치를 읽은 스크린샷은 자동 삭제"),294,config.shotDelete);
+   shotOnMap=Check(T("지도 키를 누를 때 내 위치도 갱신"),364,Reg("MapScreenshotKey")!="");
+   shotDelete=Check(T("위치를 읽은 스크린샷은 자동 삭제"),398,config.shotDelete);
    // A second monitor: the map as its own window that stays where it was put and never covers the game.
-   detachCheck=Check(T("지도를 별도 창으로 띄우기 (듀얼 모니터용 · 게임 화면을 가리지 않음)"),328,config.mapDetached);
-   Hint(T("실시간 추적이 아니라 지도 키(M)를 누를 때마다 그 순간 위치로 갱신됩니다. 창은 다른 모니터로 끌어 두세요."),66,358,630,40);
-   Section(T("지도와 탈출구"),404);
-   mapBtn=Btn(T("지도 열기 · 탈출구 편집"),8,436,250);
-   resetBtn=Btn(T("이번 레이드 표시 지우기"),270,436,250);
-   keysClear=Btn(T("내 열쇠 목록 비우기"),532,436,164);
+   detachCheck=Check(T("지도를 별도 창으로 띄우기 (듀얼 모니터용 · 게임 화면을 가리지 않음)"),432,config.mapDetached);
+   Hint(T("실시간 추적이 아니라 지도 키(M)를 누를 때마다 그 순간 위치로 갱신됩니다. 창은 다른 모니터로 끌어 두세요."),66,462,630,40);
+   Section(T("지도와 탈출구"),508);
+   mapBtn=Btn(T("지도 열기 · 탈출구 편집"),8,540,250);
+   resetBtn=Btn(T("이번 레이드 표시 지우기"),270,540,250);
+   keysClear=Btn(T("내 열쇠 목록 비우기"),532,540,164);
    keysClear.Click+=delegate{var p=Path.Combine(store,"my-keys.json");try{if(File.Exists(p))File.WriteAllText(p,"{}");Status(T("내 열쇠 목록을 비웠습니다. 시세 창으로 열쇠를 다시 조사하면 다시 표시됩니다."));}catch{}};
-   status=StatusBox(488,44);
+   status=StatusBox(592,44);
    closeMapBtn=Btn(T("닫기"),424,540,120);saveMapBtn=Btn(T("저장"),556,540,140,true);
   }
 
@@ -142,8 +145,8 @@ namespace ModePulse {
    idleMinus=new ThemeButton{Text="−"};idleMinus.SetBounds(0,0,32,32);idleBox.Controls.Add(idleMinus);
    idleValue=new Label{AutoSize=false,TextAlign=ContentAlignment.MiddleCenter};idleValue.SetBounds(34,0,64,32);idleValue.Text=idle.Value.ToString(CultureInfo.InvariantCulture);idleBox.Controls.Add(idleValue);
    idlePlus=new ThemeButton{Text="+"};idlePlus.SetBounds(100,0,32,32);idleBox.Controls.Add(idlePlus);
-   idleMinus.Click+=delegate{idle.Value=Math.Max(idle.Minimum,idle.Value-5);idleValue.Text=idle.Value.ToString(CultureInfo.InvariantCulture);};
-   idlePlus.Click+=delegate{idle.Value=Math.Min(idle.Maximum,idle.Value+5);idleValue.Text=idle.Value.ToString(CultureInfo.InvariantCulture);};
+   idleMinus.Click+=delegate{idle.Value=Math.Max(idle.Minimum,idle.Value-5);ShowIdle();};
+   idlePlus.Click+=delegate{idle.Value=Math.Min(idle.Maximum,idle.Value+5);ShowIdle();};
    idleHint=Hint(T("초 동안 입력이 없으면 자리 비움으로 봅니다."),240,top+80,456);
    serverHint=Hint(T("타르코프 점검·서버 알림은 휴대폰 BlueAsh 화면에서 켜고 끕니다. PC가 꺼져 있어도 옵니다."),8,top+118,688);
    discordStatus=StatusBox(top+154,64);
@@ -151,13 +154,16 @@ namespace ModePulse {
    hideBtn=Btn(T("닫기"),424,540,120);saveBtn=Btn(T("저장"),556,540,140,true);
   }
 
+  // The seconds in the stepper, and in the sentence under the row's heading ("15초 동안 입력이 없으면 …").
+  void ShowIdle(){idleValue.Text=idle.Value.ToString(CultureInfo.InvariantCulture);if(idleRow!=null){var l=I18n.Language;idleRow.Text=idleValue.Text+(l=="ko"||l=="ja"||l.StartsWith("zh")?"":" ")+T("초 동안 입력이 없으면 자리 비움으로 봅니다.");idleRow.Invalidate();}}
   void Status(string text){status.Text=text;}
-  void DStatus(string text){discordStatus.Text=text;}
+  string dText="";
+  void DStatus(string text){dText=text;discordStatus.Text=discordBody==null?text:KeyPanel.Wrap(text,discordStatus.Font,discordStatus.Width);}
  }
  // companion-settings.json (UTF-8 with BOM, the shape ConvertTo-Json wrote): unknown keys are dropped, missing ones keep defaults.
  public sealed class CompanionConfig {
   public string phoneCode="",mapKeyIgnore="",webhook="",relayKey="";
-  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true,mapDetached=false;
+  public bool showQuests=true,showKeys=true,shotPos=true,shotDelete=true,maps=true,discord=false,maintenance=false,restock=true,mapDetached=false,prep=true;
   public string mapBounds="",dualAsked="";
   public int mapDefaults=0,idle=20,delay=1100,mapKey=77,exitKey=79;
   public static CompanionConfig Load(string path){
@@ -166,7 +172,7 @@ namespace ModePulse {
     Func<string,object> g=key=>Json.Get(o,key);
     if(g("phoneCode")!=null)c.phoneCode=Json.Str(g("phoneCode"));if(g("mapKeyIgnore")!=null)c.mapKeyIgnore=Json.Str(g("mapKeyIgnore"));if(g("webhook")!=null)c.webhook=Json.Str(g("webhook"));if(g("relayKey")!=null)c.relayKey=Json.Str(g("relayKey"));
     c.showQuests=Json.Bool(g("showQuests"),c.showQuests);c.showKeys=Json.Bool(g("showKeys"),c.showKeys);c.shotPos=Json.Bool(g("shotPos"),c.shotPos);c.shotDelete=Json.Bool(g("shotDelete"),c.shotDelete);
-    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);c.mapDetached=Json.Bool(g("mapDetached"),c.mapDetached);if(g("mapBounds")!=null)c.mapBounds=Json.Str(g("mapBounds"));if(g("dualAsked")!=null)c.dualAsked=Json.Str(g("dualAsked"));
+    c.maps=Json.Bool(g("maps"),c.maps);c.discord=Json.Bool(g("discord"),c.discord);c.maintenance=Json.Bool(g("maintenance"),c.maintenance);c.restock=Json.Bool(g("restock"),c.restock);c.mapDetached=Json.Bool(g("mapDetached"),c.mapDetached);c.prep=Json.Bool(g("prep"),c.prep);if(g("mapBounds")!=null)c.mapBounds=Json.Str(g("mapBounds"));if(g("dualAsked")!=null)c.dualAsked=Json.Str(g("dualAsked"));
     c.mapDefaults=(int)Json.Num(g("mapDefaults"),c.mapDefaults);c.idle=(int)Json.Num(g("idle"),c.idle);c.delay=(int)Json.Num(g("delay"),c.delay);c.mapKey=(int)Json.Num(g("mapKey"),c.mapKey);c.exitKey=(int)Json.Num(g("exitKey"),c.exitKey);
    }catch{}
    return c;
@@ -176,7 +182,7 @@ namespace ModePulse {
   static string Q(string s){return Json.Write(s??"");}
   static string B(bool b){return b?"true":"false";}
   public string ToJson(){
-   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey,"\"mapDetached\":  "+B(mapDetached),"\"mapBounds\":  "+Q(mapBounds),"\"dualAsked\":  "+Q(dualAsked)};
+   var rows=new[]{"\"webhook\":  "+Q(webhook),"\"mapKeyIgnore\":  "+Q(mapKeyIgnore),"\"exitKey\":  "+exitKey,"\"relayKey\":  "+Q(relayKey),"\"delay\":  "+delay,"\"idle\":  "+idle,"\"shotPos\":  "+B(shotPos),"\"maps\":  "+B(maps),"\"maintenance\":  "+B(maintenance),"\"restock\":  "+B(restock),"\"phoneCode\":  "+Q(phoneCode),"\"showKeys\":  "+B(showKeys),"\"shotDelete\":  "+B(shotDelete),"\"discord\":  "+B(discord),"\"showQuests\":  "+B(showQuests),"\"mapDefaults\":  "+mapDefaults,"\"mapKey\":  "+mapKey,"\"mapDetached\":  "+B(mapDetached),"\"prep\":  "+B(prep),"\"mapBounds\":  "+Q(mapBounds),"\"dualAsked\":  "+Q(dualAsked)};
    return "{\r\n    "+string.Join(",\r\n    ",rows)+"\r\n}";
   }
   public void Save(string path){File.WriteAllText(path,ToJson(),new UTF8Encoding(true));}

@@ -108,6 +108,11 @@ inline LRESULT callOurs(WNDPROC p,HWND h,UINT m,WPARAM w,LPARAM l){
     if(!virt(h))return p(h,m,w,l);
     HDC dc=m==WM_ERASEBKGND||m==WM_PRINTCLIENT?(HDC)w:m==WM_DRAWITEM?((DRAWITEMSTRUCT*)l)->hDC:nullptr;bool had=dc&&scaledDc(dc);
     if(dc&&!had)setScale(dc,true);
+    // The client area: only what the procedure took off its edges is scaled back. Rounding the whole rectangle to design units and back
+    // moved it a pixel off the window at 125 / 150 % (depending on where the window stood): an unpainted white line along the page.
+    if(m==WM_NCCALCSIZE){RECT& q=w?((NCCALCSIZE_PARAMS*)l)->rgrc[0]:*(RECT*)l;const RECT was=q;const NCCALCSIZE_PARAMS all=w?*(NCCALCSIZE_PARAMS*)l:NCCALCSIZE_PARAMS{};convert(m,w,l,+1);const RECT a=q;LRESULT r=p(h,m,w,l);const RECT b=q;
+        if(w){NCCALCSIZE_PARAMS& n=*(NCCALCSIZE_PARAMS*)l;n.rgrc[1]=all.rgrc[1];n.rgrc[2]=all.rgrc[2];} // Windows moves the children by these: they go back untouched
+        q={was.left+up(b.left-a.left),was.top+up(b.top-a.top),was.right+up(b.right-a.right),was.bottom+up(b.bottom-a.bottom)};return r;}
     LPARAM l2=convert(m,w,l,+1);LRESULT r=p(h,m,w,l2);if(hasStruct(m))convert(m,w,l,-1);
     if(dc&&!had){setScale(dc,false);}
     return r;}

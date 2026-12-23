@@ -4,12 +4,13 @@
 // is suspected, how sure, what to try first) with a technical view of the very same records (event IDs with providers,
 // bug check / exception codes, modules, WHEA data, the raw message and XML) for searching or asking someone. Local only.
 #include "stability_collect.h"
+#include <shlwapi.h>
 void openPage(WNDPROC callback,const wchar_t* className,int page); // ModeSwitch.cpp, defined after the feature headers
 namespace stabui {
 using namespace stability;
-HWND page=nullptr;std::vector<int> view,monthKeys;int monthSel=0;int drag=0,dragY0=0,dragTop0=0; // view: incidents of the chosen month (newest first); drag: 1 list bar, 2 technical bar
+HWND page=nullptr;int drag=0,dragY0=0,dragTop0=0,hover=-1,listY=0; // drag: 1 the list's scroll bar, 2 the technical view's; hover: the problem under the pointer in the list; listY: how far the list is scrolled
 Time wantTime=0; // set by the alert's 원인 분석: select the incident nearest to it
-std::wstring techBody;std::vector<std::wstring> techLines;int techTop=0,techWidth=0;std::vector<Incident> incidents;int sel=0,listTop=0,tab=0;bool loading=false,tech=false,denied=false;std::wstring collectError,gpuName,gpuDriver,status;
+std::wstring techBody;std::vector<std::wstring> techLines;int techTop=0,techWidth=0;std::vector<Incident> incidents;int sel=0,tab=0;bool loading=false,tech=false,denied=false;std::wstring collectError,gpuName,gpuDriver,status;
 std::vector<stabcollect::Row> rows;HFONT mono=nullptr;
 std::vector<Event> lastEvents;Power power;std::vector<std::pair<RECT,int>> psuChips; // power check: this PC, and the PSU chips drawn on the power card
 const int psuChoices[]={550,650,750,850,1000,1200};
@@ -97,30 +98,39 @@ const wchar_t* docUrl(const Incident& c){bool gpu=first(c,Kind::GpuTimeout)!=nul
     case Kind::GameCrash:case Kind::GameHang:case Kind::BlueAshCrash:return L"https://learn.microsoft.com/en-us/windows/win32/wer/windows-error-reporting";
     default:return nullptr;}}
 
-// ---- Layout: laid out on the page's real size (cw x ch, design pixels). The list keeps its
-// width; the detail, the technical box and the button rows follow the page.
-int cw=852,ch=622;const int listL=36,listR=284,rowH=78,detL=304;int listT=80; /* under the month chips (one or two rows) */int listB(){return ch-82;}int detR(){return cw-36;}
-int visibleRows(){return (listB()-listT)/rowH;}
-RECT rowRect(int i){int y=listT+(i-listTop)*rowH;return {listL,y,listR,y+rowH-8};}
-// ---- Months: the list shows one month at a time (chips above it, newest month first), so a long history stays tidy.
-int monthOf(Time t){FILETIME f={(DWORD)t,(DWORD)(t>>32)},l;SYSTEMTIME s;FileTimeToLocalFileTime(&f,&l);FileTimeToSystemTime(&l,&s);return s.wYear*12+(s.wMonth-1);}
-int monthCount(int k){int n=0;for(auto& c:incidents)if(monthOf(c.time)==k)n++;return n;}
-void buildView(){view.clear();if(monthKeys.empty())return;int k=monthKeys[std::clamp(monthSel,0,(int)monthKeys.size()-1)];for(int i=0;i<(int)incidents.size();i++)if(monthOf(incidents[i].time)==k)view.push_back(i);}
-// One month at a time in a single bar: ‹ 2026년 11월 · 7건 › (‹ older, › newer), so it stays one line however long the history.
-// chips[0] = ‹, chips[1] = › (only the arrows are clickable).
-std::vector<RECT> chips;
-void layoutChips(){chips={RECT{listL,36,listL+38,72},RECT{listR-38,36,listR,72}};listT=86;}
-std::wstring monthTitle(int k){SYSTEMTIME s={};s.wYear=(WORD)(k/12);s.wMonth=(WORD)(k%12+1);s.wDay=1;wchar_t b[64]={};GetDateFormatEx(uiLocale(),DATE_YEARMONTH,&s,nullptr,b,64,nullptr);
-    wchar_t n[48];swprintf(n,48,i18n::text(L"%d건"),monthCount(k));return std::wstring(b)+L" · "+n;}
-std::vector<RECT> chipRects(HDC){return chips;}
+// ---- Layout (design pixels): on the left every problem of the last 90 days by date; on the right the verdict, what to try and the context of the chosen one.
+int cw=852,ch=622;const int left=36,listW=244;int right(){return cw-36;}int mainL(){return incidents.empty()&&!loading?left:left+listW+12;} // no problems: the verdict takes the whole width
+std::vector<std::pair<Kind,int>> tally; // how often each kind happened (tiles over the list)
+RECT listRect(){return {left,24,left+listW,ch-80};}RECT listBody(){RECT r=listRect();return {r.left+8,r.top+(tally.size()>1?94:48),r.right-8,r.bottom-8};}
+RECT heroRect(){return {mainL(),24,right(),incidents.empty()&&!loading?252:276};}RECT pcRect(){RECT h=heroRect();return incidents.empty()?RECT{h.left+4,h.top+4,h.left+300,h.bottom-4}:RECT{h.left+8,h.top+14,h.left+206,h.bottom-54};}
+RECT stepsRect(){return {mainL(),288,right(),434};}RECT contextRect(){return {mainL(),446,right(),542};}
+// The list: a heading per month, then a line per problem - the day in large, what happened, the time and the suspect (or the game).
+struct Item {int y,h,index;std::wstring text;}; // index -1: a month heading
+std::vector<Item> items;const int rowH=42,monthH=32;int listH=0;
+// The filter tiles over the list: everything, then the kinds that happened most (at most three), each with its number.
+Kind only=Kind::None;int tileHover=-1;
+Kind group(Kind k){return k==Kind::GameHang?Kind::GameCrash:k;} // a game that froze and one that closed are one tile
+RECT tileRect(int i){RECT r=listRect();int n=(int)tally.size()+1,w=(r.right-r.left-24-(n-1)*6)/n,x=r.left+12+i*(w+6);return {x,r.top+46,x+w,r.top+84};}
+int tileAt(POINT p){if(incidents.empty()||tally.size()<2)return -1;for(int i=0;i<=(int)tally.size();i++){RECT t=tileRect(i);if(PtInRect(&t,p))return i;}return -1;}
+wchar_t kindGlyph(Kind k){switch(k){case Kind::PowerLoss:return 0xE7E8;case Kind::BugCheck:return 0xEB90;case Kind::GpuTimeout:return 0xE7F4;case Kind::Hardware:return 0xE950;case Kind::Disk:return 0xEDA2;case Kind::GameCrash:case Kind::GameHang:return 0xE7FC;default:return 0xE7BA;}}
+SYSTEMTIME local(Time t){FILETIME f={(DWORD)t,(DWORD)(t>>32)},l;SYSTEMTIME s={};FileTimeToLocalFileTime(&f,&l);FileTimeToSystemTime(&l,&s);return s;}
+std::wstring dateText(const SYSTEMTIME& s,DWORD flags,const wchar_t* format){wchar_t b[64]={};GetDateFormatEx(uiLocale(),flags,&s,format,b,64,nullptr);return b;}
+std::wstring clockText(const SYSTEMTIME& s){wchar_t b[32]={};GetTimeFormatEx(uiLocale(),TIME_NOSECONDS,&s,nullptr,b,32);return b;}
+void buildList(){items.clear();int y=0,month=-1;for(int i=0;i<(int)incidents.size();i++){if(only!=Kind::None&&group(incidents[i].kind)!=only)continue;SYSTEMTIME s=local(incidents[i].time);int m=s.wYear*12+s.wMonth;if(m!=month){month=m;items.push_back({y,monthH,-1,dateText(s,DATE_YEARMONTH,nullptr)});y+=monthH;}items.push_back({y,rowH,i,L""});y+=rowH;}listH=y;}
+void countKinds(){tally.clear();only=Kind::None;for(auto& c:incidents){Kind k=group(c.kind);auto f=std::find_if(tally.begin(),tally.end(),[&](auto& t){return t.first==k;});if(f==tally.end())tally.push_back({k,1});else f->second++;}
+    std::stable_sort(tally.begin(),tally.end(),[](auto& a,auto& b){return a.second>b.second;});if(tally.size()>3)tally.resize(3);}
+int listMax(){RECT b=listBody();return std::max(0,listH-(int)(b.bottom-b.top));}
+void showChosen(){RECT b=listBody();int h=b.bottom-b.top;for(size_t k=0;k<items.size();k++)if(items[k].index==sel){int top=items[k].y-(k&&items[k-1].index<0?monthH:0);if(top<listY)listY=top;if(items[k].y+rowH>listY+h)listY=items[k].y+rowH-h;}listY=std::clamp(listY,0,listMax());}
+int listAt(POINT p){RECT b=listBody();if(!PtInRect(&b,p)||(listMax()&&p.x>b.right-10))return -1;int y=p.y-b.top+listY;for(auto& i:items)if(i.index>=0&&y>=i.y&&y<i.y+i.h)return i.index;return -1;}
+bool listBar(RECT& track,RECT& thumb){if(!listMax())return false;RECT b=listBody();track={b.right-10,b.top,b.right+6,b.bottom};int h=b.bottom-b.top,bar=std::max(36,h*h/listH),y=b.top+(h-bar)*listY/listMax();thumb={b.right-1,y,b.right+3,y+bar};return true;}
 // The program in use when it happened: the crashed game itself, a game crash of this list within 10 minutes, else the
 // foreground program BlueAsh read last before it. "" when none of these is known.
 std::wstring programAt(const Incident& c,const std::vector<stabcollect::Row>& readings){if(!c.process.empty())return c.process;
     for(auto& o:incidents)if((o.kind==Kind::GameCrash||o.kind==Kind::GameHang)&&!o.process.empty()&&o.time+10*minute>=c.time&&o.time<=c.time+10*minute)return o.process;
     const stabcollect::Row* best=nullptr;for(auto& r:readings)if(r.time<=c.time+minute&&r.time+15*minute>=c.time)best=&r;return best?best->exe:L"";}
-RECT tabRect(int i){int w=(detR()-listL-10*5)/6;int x=listL+i*(w+10);return {x,36,x+w,72};}
+RECT tabRect(int i){int w=(right()-left-10*5)/6;int x=left+i*(w+10);return {x,36,x+w,72};}
 const wchar_t* tabName(int i){const wchar_t* n[]={L"오류 개요",L"Windows 이벤트",L"드라이버 및 모듈",L"하드웨어 기록",L"분석 근거",L"원본 로그"};return n[i];}
-RECT statusRect(){return tech?RECT{200,ch-122,cw-36,ch-78}:RECT{36,ch-110,cw-36,ch-78};}
+RECT statusRect(){if(tech)return {200,ch-122,cw-36,ch-78};RECT r=stepsRect();return {r.left+170,r.top,r.right-2,r.top+22};}
 void setStatus(const std::wstring& s){status=s;RECT r=statusRect();InvalidateRect(page,&r,FALSE);}
 void showButtons(){
     for(int id:{501,502,509}){ShowWindow(GetDlgItem(page,id),!tech&&!loading?SW_SHOW:SW_HIDE);}ShowWindow(GetDlgItem(page,503),!tech?SW_SHOW:SW_HIDE);
@@ -133,20 +143,28 @@ void place(){RECT r;GetClientRect(page,&r);cw=std::max(852L,r.right);ch=std::max
     int w=(cw-72-50)/6;const int ids[]={504,505,506,507,510,508};for(int i=0;i<6;i++){mv(ids[i],36+i*(w+10),w,y);}
     techWidth=0;InvalidateRect(page,nullptr,FALSE);}
 void scan();
+#ifdef BLUEASH_TT
+// Test builds: BLUEASH_TT_STAB=1 shows one made-up problem of every kind, 0 none.
+void ttEvents(std::vector<Event>& v){wchar_t q[8]={};if(!GetEnvironmentVariableW(L"BLUEASH_TT_STAB",q,8))return;v.clear();if(q[0]==L'0')return;FILETIME f;GetSystemTimeAsFileTime(&f);Time now=((Time)f.dwHighDateTime<<32)|f.dwLowDateTime;
+    auto add=[&](int day,const wchar_t* p,int id,std::map<std::wstring,std::wstring> d){Event e;e.provider=p;e.id=id;e.level=2;e.time=now-(Time)day*1440*minute-60*minute;e.data=d;v.push_back(e);};const std::wstring g=L"C:\\Steam\\steamapps\\common\\Game\\";
+    add(1,L"Microsoft-Windows-Kernel-Power",41,{});add(6,L"Display",4101,{});add(14,L"Microsoft-Windows-WER-SystemErrorReporting",1001,{{L"param1",L"0x0000001a (0x1)"}});add(22,L"Microsoft-Windows-WHEA-Logger",18,{});add(31,L"disk",7,{});add(31,L"Application Error",1000,{{L"AppName",L"Game.exe"},{L"AppPath",g+L"Game.exe"},{L"ModuleName",L"Game.exe"},{L"ModulePath",g+L"Game.exe"},{L"ExceptionCode",L"c0000005"}});
+    add(50,L"Application Error",1000,{{L"AppName",L"Game.exe"},{L"AppPath",g+L"Game.exe"},{L"ModuleName",L"nvwgf2umx.dll"},{L"ModulePath",L"C:\\Windows\\nvwgf2umx.dll"},{L"ExceptionCode",L"c0000005"}});add(77,L"Application Hang",1002,{{L"AppName",L"Game.exe"},{L"ExeFileName",g+L"Game.exe"}});}
+#endif
 void loaded(stabcollect::Result* r){loading=false;denied=r->denied;collectError=r->error;rows=stabcollect::readings(&gpuName,&gpuDriver);
     if(gpuName.empty()){dlssgpu::Nvml n;auto g=n.read();if(g.ok){gpuName=std::wstring(g.name.begin(),g.name.end());gpuDriver=std::wstring(g.driver.begin(),g.driver.end());}}
-    lastEvents=r->events;power=r->power;incidents=build(r->events,stabcollect::utcOffset(),power);sel=incidents.empty()?-1:0;listTop=0;monthSel=0;
-    monthKeys.clear();for(auto& c:incidents){int k=monthOf(c.time);if(std::find(monthKeys.begin(),monthKeys.end(),k)==monthKeys.end())monthKeys.push_back(k);}
+#ifdef BLUEASH_TT
+    ttEvents(r->events);
+#endif
+    lastEvents=r->events;power=r->power;incidents=build(r->events,stabcollect::utcOffset(),power);sel=incidents.empty()?-1:0;
     if(wantTime){long long best=-1;for(int i=0;i<(int)incidents.size();i++){long long d=(long long)incidents[i].time-(long long)wantTime;if(d<0){d=-d;}if(d<=60*(long long)minute&&(best<0||d<best)){best=d;sel=i;}}wantTime=0;}
-    layoutChips();if(sel>=0){for(int m=0;m<(int)monthKeys.size();m++)if(monthKeys[m]==monthOf(incidents[sel].time))monthSel=m;}buildView();
-    {int at=(int)(std::find(view.begin(),view.end(),sel)-view.begin());listTop=std::max(0,at-visibleRows()+1);}
+    countKinds();buildList();listY=0;showChosen();
     if(!incidents.empty())for(auto& c:incidents)if(c.boot){saveString(configPath,L"StabilitySeen",std::to_wstring(c.boot));break;}
     showButtons();}
 // Each scan has a number; a result from an older one (the page was left and opened again meanwhile) is dropped.
 int scanGen=0;
 // The player picked their PSU: saved, and the incidents are analysed again from the same records (the same one stays selected).
 void pickPsu(int v){if(!stabcollect::savePsu(v)){setStatus(i18n::text(L"저장하지 못했습니다."));return;}power.psu=v;Time keep=current()?current()->time:0;
-    incidents=build(lastEvents,stabcollect::utcOffset(),power);for(int i=0;i<(int)incidents.size();i++)if(incidents[i].time==keep)sel=i;buildView();InvalidateRect(page,nullptr,FALSE);setStatus(i18n::text(L"파워 용량을 저장했습니다."));}
+    incidents=build(lastEvents,stabcollect::utcOffset(),power);for(int i=0;i<(int)incidents.size();i++)if(incidents[i].time==keep)sel=i;countKinds();buildList();showChosen();InvalidateRect(page,nullptr,FALSE);setStatus(i18n::text(L"파워 용량을 저장했습니다."));}
 void scan(){if(loading)return;loading=true;tech=false;status.clear();showButtons();
     struct Job{HWND page;int gen;};auto* j=new Job{page,++scanGen};
     HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(Job*)p;auto* r=new stabcollect::Result(stabcollect::collect(90));r->power=stabcollect::power();if(!PostMessageW(j->page,WM_APP+231,(WPARAM)j->gen,(LPARAM)r))delete r;delete j;return 0;},j,0,nullptr);
@@ -165,72 +183,97 @@ void paintTech(HDC dc){RECT r=techBox();roundBox(dc,r,well,line,14);int w=r.righ
     auto o=SelectObject(dc,mono);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,mint);for(int i=0;i<vis&&techTop+i<n;i++){const std::wstring& t=techLines[techTop+i];TextOutW(dc,r.left+16,r.top+10+i*techLineH,t.c_str(),(int)t.size());}
     SelectObject(dc,o);RestoreDC(dc,saved);
     RECT tr,th;if(techBar(tr,th))roundBox(dc,th,drag==2?blue:RGB(64,92,150),drag==2?blue:RGB(64,92,150),6);}
+// ---- The picture of the verdict: the part itself, large (source/pc3d/parts.py, resources 488..492), or a sign when it is not a part of the PC.
+bool partPicture(HDC dc,Part p,RECT r){static Gdiplus::Bitmap* pics[5]={};static bool asked[5]={};int i=(int)p;if(i<0||i>4||!painting::token)return false;
+    if(!asked[i]){asked[i]=true;HMODULE m=GetModuleHandleW(nullptr);HRSRC h=FindResourceW(m,MAKEINTRESOURCEW(488+i),RT_RCDATA);const void* d=h?LockResource(LoadResource(m,h)):nullptr;IStream* st=d?SHCreateMemStream((const BYTE*)d,SizeofResource(m,h)):nullptr;
+        if(st){Gdiplus::Bitmap tmp(st);if(tmp.GetLastStatus()==Gdiplus::Ok){int w=tmp.GetWidth(),k=tmp.GetHeight();pics[i]=new Gdiplus::Bitmap(w,k,PixelFormat32bppPARGB);Gdiplus::Graphics c(pics[i]);c.DrawImage(&tmp,0,0,w,k);}st->Release();}} /* copied: a GDI+ image keeps reading its source */
+    auto* b=pics[i];if(!b)return false;float w=(float)(r.right-r.left),h=(float)(r.bottom-r.top),k=std::min(w/b->GetWidth(),h/b->GetHeight()),bw=b->GetWidth()*k,bh=b->GetHeight()*k;
+    Gdiplus::Graphics g(dc);g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.DrawImage(b,Gdiplus::RectF(r.left+(w-bw)/2,r.top+(h-bh)/2,bw,bh));return true;}
+void picture(HDC dc,const Incident* c,COLORREF col){RECT r=pcRect();int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;painting::glow(dc,{cx-140,cy-104,cx+140,cy+104},col,64);
+    if(c&&partPicture(dc,suspect(*c).part,{r.left+20,r.top+16,r.right-20,r.bottom-16}))return;
+    RECT t={cx-58,cy-58,cx+58,cy+58};roundBox(dc,t,painting::mixColor(rowFill,col,.14),painting::mixColor(rowFill,col,.60),116);RECT in={cx-34,cy-34,cx+34,cy+34};std::wstring n=c?suspect(*c).name:L"";
+    if(n==L"BlueAsh"&&painting::drawLogo(dc,in,false))return;
+    if(n==L"게임 프로그램"&&painting::gamepad(dc,{cx-36,cy-36,cx+36,cy+36},col,3.2f))return;
+    glyph(dc,!c?0xE73E:n==L"안티치트"?0xEA18:n==L"오버레이·모드"?0xE81E:n==L"드라이버"||n==L"그래픽 드라이버"?0xE950:0xE9CE,t,iconBig,col);}
 // ---- Painting.
-void pill(HDC dc,int x,int y,const std::wstring& text,COLORREF c){HFONT f=captionFont;auto o=SelectObject(dc,f);SIZE z{};GetTextExtentPoint32W(dc,text.c_str(),(int)text.size(),&z);SelectObject(dc,o);
-    RECT r={x,y,x+z.cx+24,y+26};roundBox(dc,r,painting::mixColor(panel,c,.16),painting::mixColor(panel,c,.55),26);textAt(dc,text,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+const COLORREF good=RGB(110,220,150);HFONT hugeFont=nullptr;
 int pillWidth(HDC dc,const std::wstring& text){auto o=SelectObject(dc,captionFont);SIZE z{};GetTextExtentPoint32W(dc,text.c_str(),(int)text.size(),&z);SelectObject(dc,o);return z.cx+24;}
-bool listBar(RECT& track,RECT& thumb){int n=(int)view.size(),vis=visibleRows();if(n<=vis)return false;track={listR+2,listT,listR+16,listT+vis*rowH-8};int h=track.bottom-track.top,bar=std::max(30,h*vis/n),y=track.top+(h-bar)*listTop/std::max(1,n-vis);thumb={listR+5,y,listR+12,y+bar};return true;}
-void paintList(HDC dc){if(!monthKeys.empty()){RECT bar={listL,36,listR,72};roundBox(dc,bar,rowFill,line,18);
-        textAt(dc,monthTitle(monthKeys[monthSel]),{listL+40,36,listR-40,72},smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        bool older=monthSel+1<(int)monthKeys.size(),newer=monthSel>0;glyph(dc,0xE76B,chips[0],iconFont,older?mint:line);glyph(dc,0xE76C,chips[1],iconFont,newer?mint:line);}
-    for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){auto& c=incidents[view[i]];RECT r=rowRect(i);bool on=view[i]==sel;
-        roundBox(dc,r,on?tint:rowFill,on?blue:line,14);roundBox(dc,{r.left+14,r.top+15,r.left+24,r.top+25},severityColor(c.severity),severityColor(c.severity),10);
-        textAt(dc,c.title,{r.left+34,r.top+8,r.right-12,r.top+48},smallBold,ink,DT_LEFT|DT_WORDBREAK); /* two lines: the titles are whole sentences */
-        textAt(dc,when(c.time),{r.left+34,r.top+48,r.right-12,r.bottom-6},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}
-    RECT tr,th;if(listBar(tr,th))roundBox(dc,th,drag==1?blue:RGB(64,92,150),drag==1?blue:RGB(64,92,150),6);}
+void choose(int i){if(i<0||i>=(int)incidents.size()||i==sel)return;sel=i;status.clear();showChosen();showButtons();}
+// The day and weekday in the order the language writes them.
+std::wstring dayText(const SYSTEMTIME& s){std::wstring l=i18n::languageCode();return dateText(s,0,l==L"ko"?L"d'일' ddd":l==L"ja"||l==L"zh-CN"||l==L"zh-TW"?L"d'日' ddd":L"ddd d");}
+void paintList(HDC dc){RECT r=listRect(),b=listBody();roundBox(dc,r,rowFill,rowFill,18);
+    wchar_t n[96];swprintf(n,96,i18n::text(L"문제 %d건"),(int)incidents.size());textAt(dc,n,{r.left+16,r.top+10,r.right-12,r.top+38},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    int nw=textWidth(dc,sectionFont,n);textAt(dc,L"최근 90일",{r.left+26+nw,r.top+12,r.right-14,r.top+38},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    if(tally.size()>1)for(int i=0;i<=(int)tally.size();i++){RECT t=tileRect(i);bool on=i?only==tally[i-1].first:only==Kind::None;COLORREF back=on?tint:painting::mixColor(rowFill,well,i==tileHover?1:.55),k=on?ink:muted;roundBox(dc,t,back,back,14);
+        std::wstring num=std::to_wstring(i?tally[i-1].second:(int)incidents.size());if(!i){textAt(dc,L"전체",{t.left+3,t.top,t.right-3,t.bottom},smallBold,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);continue;}
+        int w=textWidth(dc,smallBold,num.c_str()),x=(t.left+t.right-w-22)/2;glyph(dc,kindGlyph(tally[i-1].first),{x-2,t.top,x+18,t.bottom},iconFont,on?RGB(157,178,255):muted);textAt(dc,num,{x+22,t.top,t.right,t.bottom},smallBold,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}
+    int keep=SaveDC(dc);IntersectClipRect(dc,b.left,b.top,b.right+6,b.bottom);int R=b.right-(listMax()?8:0);
+    for(auto& i:items){int y=b.top+i.y-listY;if(y+i.h<b.top||y>b.bottom)continue;
+        if(i.index<0){textAt(dc,i.text,{b.left+8,y+8,R,y+i.h},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);continue;}
+        // One line a problem: what kind (its icon, in the colour of how bad it was), what happened, the day.
+        auto& c=incidents[i.index];bool on=i.index==sel;RECT q={b.left,y+1,R,y+i.h-1};if(on||i.index==hover){COLORREF back=on?tint:painting::mixColor(rowFill,well,.7);roundBox(dc,q,back,back,14);}
+        COLORREF col=severityColor(c.severity);int cy=(q.top+q.bottom)/2;painting::circle(dc,{q.left+8,cy-14,q.left+36,cy+14},painting::mixColor(on?tint:rowFill,col,.20),CLR_NONE);
+        if(c.kind==Kind::GameCrash||c.kind==Kind::GameHang)painting::gamepad(dc,{q.left+14,cy-6,q.left+30,cy+7},col,1.3f);else glyph(dc,kindGlyph(c.kind),{q.left+8,cy-14,q.left+36,cy+14},smallerFont(iconFont,4),col);
+        std::wstring day=dayText(local(c.time));int dw=textWidth(dc,captionFont,day.c_str());textAt(dc,day,{q.right-10-dw,q.top,q.right-6,q.bottom},captionFont,on?RGB(190,204,240):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        textAt(dc,happened(c),{q.left+46,q.top,q.right-16-dw,q.bottom},on?smallBold:smallFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    // the list fades out where it goes on
+    if(painting::token){Gdiplus::Graphics g(dc);auto fade=[&](int y0,int y1,bool down){Gdiplus::Color solid(255,GetRValue(rowFill),GetGValue(rowFill),GetBValue(rowFill)),clear(0,GetRValue(rowFill),GetGValue(rowFill),GetBValue(rowFill));Gdiplus::Rect q(b.left,y0,R-b.left,y1-y0);Gdiplus::LinearGradientBrush br(Gdiplus::Point(0,y0-1),Gdiplus::Point(0,y1+1),down?clear:solid,down?solid:clear);g.FillRectangle(&br,q);};
+        if(listY<listMax())fade(b.bottom-34,b.bottom,true);
+        if(listY>0)fade(b.top,b.top+22,false);}
+    RestoreDC(dc,keep);RECT tr,th;if(listBar(tr,th)){COLORREF t=drag==1?RGB(110,136,220):RGB(52,80,147);roundBox(dc,th,t,t,4);}}
 // Height of wrapped text in a width (what textAt draws with DT_WORDBREAK).
 int textHeight(HDC dc,const std::wstring& t,HFONT f,int width){std::wstring s=i18n::text(t);auto o=SelectObject(dc,f);std::wstring w=wrapWords(dc,s,width);RECT m={0,0,width,0};DrawTextW(dc,w.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,o);return m.bottom;}
-void paintDetail(HDC dc,const Incident& c){int x=detL,w=detR();
-    textAt(dc,c.title,{x,36,w,92},sectionFont,ink,DT_LEFT|DT_WORDBREAK);
-    std::wstring t=std::wstring(i18n::text(L"발생"))+L" "+when(c.time);if(c.boot&&c.boot!=c.time)t+=L" · "+std::wstring(i18n::text(L"다시 켜짐"))+L" "+when(c.boot);if(c.events.size()>1){wchar_t n[80];swprintf(n,80,i18n::text(L"기록 %d개"),(int)c.events.size());t+=std::wstring(L" · ")+n;}
-    textAt(dc,t,{x,94,w,116},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    std::wstring a=std::wstring(i18n::text(L"문제 종류 확신"))+L" · "+i18n::text(levelWord(c.kindSure)),b=std::wstring(i18n::text(L"원인 확신"))+L" · "+i18n::text(levelWord(c.causeSure));
-    pill(dc,x,124,a,severityColor(c.severity));pill(dc,x+pillWidth(dc,a)+8,124,b,c.causeSure==Level::High?RGB(110,220,150):c.causeSure==Level::Medium?amber:muted);
-    textAt(dc,c.summary,{x,162,w,232},font,mint,DT_LEFT|DT_WORDBREAK);
-    // Two cards side by side: what is suspected, and what to try first. Under them one card for the context.
-    int gap=14,cwid=(w-x-gap)/2,top=240,pad=18;RECT a1={x,top,x+cwid,0},a2={x+cwid+gap,top,w,0};
-    auto measure=[&](bool steps){int hh=pad+30;size_t n=steps?c.steps.size():c.causes.size();for(size_t i=0;i<n&&i<3;i++)hh+=textHeight(dc,steps?std::wstring(c.steps[i]):std::wstring(c.causes[i].title),smallFont,cwid-2*pad-22)+10;return hh+pad-4;};
-    int ch2=std::max(measure(false),measure(true));a1.bottom=a2.bottom=top+ch2;
-    for(int k=0;k<2;k++){RECT q=k?a2:a1;roundBox(dc,q,rowFill,line,16);bool steps=k==1;COLORREF accent=steps?blue:amber;
-        glyph(dc,steps?0xE73E:0xE7BA,{q.left+pad-2,q.top+pad-4,q.left+pad+20,q.top+pad+20},iconFont,accent);
-        textAt(dc,steps?L"먼저 해 볼 것":L"의심되는 원인",{q.left+pad+28,q.top+pad-4,q.right-pad,q.top+pad+20},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        int yy=q.top+pad+30;size_t n=steps?c.steps.size():c.causes.size();
-        for(size_t i=0;i<n&&i<3;i++){std::wstring t=steps?std::wstring(c.steps[i]):std::wstring(c.causes[i].title);int hh=textHeight(dc,t,smallFont,cwid-2*pad-22);
-            if(steps)textAt(dc,std::to_wstring(i+1)+L".",{q.left+pad,yy,q.left+pad+20,yy+20},smallBold,blue,DT_LEFT|DT_TOP|DT_SINGLELINE);else roundBox(dc,{q.left+pad+4,yy+7,q.left+pad+10,yy+13},amber,amber,6);
-            textAt(dc,t,{q.left+pad+22,yy,q.right-pad,yy+hh+2},smallFont,mint,DT_LEFT|DT_WORDBREAK);yy+=hh+10;}}
-    // Context: the program in use, the readings just before, BlueAsh's own recent change (the graphics or optimization page has the undo).
-    int y=top+ch2+14;RECT ctx={x,y,w,y+96};roundBox(dc,ctx,rowFill,line,16);int lx=x+pad,ly=y+14;psuChips.clear();
+void paintDetail(HDC dc,const Incident& c){
+    RECT h=heroRect();COLORREF sc=severityColor(c.severity);roundBox(dc,h,rowFill,painting::mixColor(line,sc,.45),18);picture(dc,&c,sc);int x=h.left+222,w=h.right-18;
+    // Verdict: when and in what, the suspect in large letters, what happened, why.
+    std::wstring t=when(c.time),prog=programAt(c,rows);if(!prog.empty())t+=L" · "+prog;
+    textAt(dc,t,{x,h.top+16,w,h.top+38},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    {std::wstring sure=std::wstring(i18n::text(L"원인 확신"))+L" · "+i18n::text(levelWord(c.causeSure));COLORREF k=c.causeSure==Level::High?good:c.causeSure==Level::Medium?amber:muted;int pw=std::min(196,pillWidth(dc,sure)),mid=(pcRect().left+pcRect().right)/2;RECT p={mid-pw/2,h.bottom-44,mid-pw/2+pw,h.bottom-18};roundBox(dc,p,painting::mixColor(panel,k,.16),painting::mixColor(panel,k,.55),26);textAt(dc,sure,{p.left+8,p.top,p.right-8,p.bottom},captionFont,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);} // how sure, under the picture
+    textAt(dc,L"가장 의심되는 곳",{x,h.top+44,w,h.top+64},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    textAt(dc,suspect(c).name,{x-1,h.top+62,w,h.top+112},hugeFont,sc,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    HFONT tf=textHeight(dc,c.title,sectionFont,w-x)>30?smallBold:sectionFont;int th=std::min(44,textHeight(dc,c.title,tf,w-x));textAt(dc,c.title,{x,h.top+118,w,h.top+120+th},tf,ink,DT_LEFT|DT_WORDBREAK);
+    textAt(dc,c.summary,{x,h.top+126+th,w,h.bottom-8},smallFont,mint,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
+    // What to try, in order.
+    RECT st=stepsRect();if(status.empty())textAt(dc,L"먼저 해 볼 것",{st.left+2,st.top,st.right,st.top+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);else{textAt(dc,L"먼저 해 볼 것",{st.left+2,st.top,st.left+166,st.top+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);textAt(dc,status,statusRect(),captionFont,amber,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    for(int i=0;i<std::min(3,(int)c.steps.size());i++){RECT q={st.left,st.top+28+i*40,st.right,st.top+28+i*40+36};roundBox(dc,q,rowFill,line,12);RECT b={q.left+10,q.top+6,q.left+34,q.top+30};roundBox(dc,b,tint,blue,24);
+        textAt(dc,std::to_wstring(i+1),b,captionFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);textAt(dc,c.steps[i],{q.left+46,q.top,q.right-12,q.bottom},smallFont,mint,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}
+    // Context: the readings just before, BlueAsh's own recent change (the graphics or optimization page has the undo).
+    const int pad=18;RECT ctx=contextRect();roundBox(dc,ctx,rowFill,line,16);int lx=ctx.left+pad,ly=ctx.top+13;w=ctx.right;psuChips.clear();
     // A power cut: the power card instead (verdict, what this PC needs, the PSU the player picks, the last GPU draw).
-    if(c.kind==Kind::PowerLoss&&!c.userPower&&c.fit!=(int)PowerFit::Unknown){PowerFit f=(PowerFit)c.fit;
+    if(c.kind==Kind::PowerLoss&&!c.userPower&&c.fit!=(int)PowerFit::Unknown){PowerFit f=(PowerFit)c.fit;bool said=f==PowerFit::Short;if(said)ly-=12; /* the verdict above already says it is too weak */
         COLORREF vc=f==PowerFit::Short?danger:f==PowerFit::Enough?RGB(110,220,150):ink;
-        glyph(dc,f==PowerFit::Short?0xE945:0xE83F,{lx-2,ly-1,lx+20,ly+21},iconFont,vc);
-        textAt(dc,f==PowerFit::Short?L"사용 중인 그래픽카드에 비해 파워가 낮습니다 · 전력 부족이 가장 의심됩니다":f==PowerFit::Enough?L"파워 용량은 이 그래픽카드에 충분합니다 · 파워 노후나 전원 케이블을 확인해 보세요":L"파워 용량을 고르면 그래픽카드와 비교해 드립니다",
+        glyph(dc,said?0xE945:0xE83F,said?RECT{lx-2,ly+25,lx+20,ly+47}:RECT{lx-2,ly-1,lx+20,ly+21},iconFont,vc);
+        if(!said)textAt(dc,f==PowerFit::Enough?L"파워 용량은 이 그래픽카드에 충분합니다 · 파워 노후나 전원 케이블을 확인해 보세요":L"파워 용량을 고르면 그래픽카드와 비교해 드립니다",
             {lx+26,ly,w-pad,ly+22},smallBold,vc,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         std::wstring g=power.gpu;for(const wchar_t* cut:{L"NVIDIA GeForce ",L"NVIDIA ",L"AMD Radeon ",L"AMD "})if(g.rfind(cut,0)==0){g=g.substr(wcslen(cut));break;}
         const GpuSpec* spec=gpuSpec(power.gpu);int gw=power.gpuW>0?power.gpuW:(spec?spec->watts:0);wchar_t b[300];swprintf(b,300,i18n::text(L"%ls 최대 %dW · CPU 약 %dW · 권장 파워 %dW 이상"),g.c_str(),gw,power.cpuW,c.need);std::wstring info=b;
         if(auto r=before(c))if(r->watts>=0&&gw>0){swprintf(b,300,i18n::text(L" · 꺼지기 직전 %dW (최대의 %d%%)"),r->watts,r->watts*100/gw);info+=b;}
-        textAt(dc,info,{lx+26,ly+26,w-pad,ly+46},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        textAt(dc,info,{lx+26,ly+26,w-pad,ly+46},said?smallBold:captionFont,said?ink:muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if(said)ly+=4;
         int cx=lx+26;textAt(dc,L"내 파워",{cx,ly+52,cx+90,ly+76},captionFont,mint,DT_LEFT|DT_VCENTER|DT_SINGLELINE);{auto o=SelectObject(dc,captionFont);SIZE z{};const wchar_t* lab=i18n::text(L"내 파워");GetTextExtentPoint32W(dc,lab,(int)wcslen(lab),&z);SelectObject(dc,o);cx+=z.cx+12;}
         for(int v:psuChoices){std::wstring t=std::to_wstring(v)+L"W";int cwid2=pillWidth(dc,t)-8;RECT r={cx,ly+51,cx+cwid2,ly+77};if(r.right>w-pad)break;bool on=power.psu==v;bool low=v<c.need;
             roundBox(dc,r,on?(low?painting::mixColor(panel,danger,.35):blue):rowFill,on?(low?danger:blue):(low?painting::mixColor(panel,danger,.45):line),26);
             textAt(dc,t,r,captionFont,on?RGB(255,255,255):low?painting::mixColor(mint,danger,.45):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);psuChips.push_back({r,v});cx=r.right+5;}
         return;}
-    std::wstring prog=programAt(c,rows);textAt(dc,std::wstring(i18n::text(L"사용 중이던 프로그램"))+L": "+(prog.empty()?std::wstring(i18n::text(L"기록에서 확인되지 않음")):prog),{lx,ly,w-pad,ly+22},smallBold,prog.empty()?muted:ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    textAt(dc,std::wstring(i18n::text(L"사용 중이던 프로그램"))+L": "+(prog.empty()?std::wstring(i18n::text(L"기록에서 확인되지 않음")):prog),{lx,ly,w-pad,ly+22},smallBold,prog.empty()?muted:ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     std::wstring s;if(auto r=before(c)){wchar_t b[200];auto v=[](int n,const wchar_t* u){return n<0?std::wstring(i18n::text(L"측정 불가")):std::to_wstring(n)+u;};
         swprintf(b,200,L"%ls %ls · %ls · %ls",i18n::text(L"직전 그래픽카드"),v(r->gpu,L"%").c_str(),v(r->temp,L"°C").c_str(),v(r->watts,L"W").c_str());s=b;s+=L" ("+std::wstring(i18n::text(L"마지막 측정"))+L" "+when(r->time)+L")";}
     else s=i18n::text(L"오류 직전 측정 기록 없음");
     textAt(dc,s,{lx,ly+26,w-pad,ly+46},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     auto chg=changesBefore(c);textAt(dc,chg.empty()?std::wstring(i18n::text(L"최근 BlueAsh에서 바꾼 설정"))+L": "+i18n::text(L"없음"):std::wstring(i18n::text(L"최근 BlueAsh에서 바꾼 설정"))+L": "+chg.front().label+L" ("+when(chg.front().time)+L")",{lx,ly+48,w-pad,ly+68},captionFont,chg.empty()?muted:amber,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 void paint(HDC dc){
-    if(loading){for(int i=0;i<6;i++)painting::skeleton(dc,{listL,listT+i*rowH,listR,listT+i*rowH+rowH-8},14,listL,detR(),rowFill,RGB(40,62,112));
-        painting::skeleton(dc,{detL,36,detR()-120,64},10,listL,detR(),rowFill,RGB(40,62,112));painting::skeleton(dc,{detL,90,detR(),180},14,listL,detR(),rowFill,RGB(40,62,112));
-        textAt(dc,L"Windows 기록을 확인하는 중…",statusRect(),smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);return;}
-    if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);bool on=i==tab;roundBox(dc,r,on?blue:rowFill,on?blue:line,12);textAt(dc,tabName(i),r,smallBold,on?RGB(255,255,255):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}paintTech(dc);}
-    else if(incidents.empty()){RECT r={36,36,detR(),250};roundBox(dc,r,rowFill,line,18);glyph(dc,0xE73E,{60,70,108,118},iconBig,RGB(110,220,150));
-        textAt(dc,denied?L"Windows 기록을 읽을 권한이 없습니다":L"최근 90일 동안 Windows 기록에서 찾은 문제가 없습니다",{124,66,detR()-20,98},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textAt(dc,L"기록이 없다고 PC에 문제가 전혀 없다는 뜻은 아닙니다. Windows가 기록을 남기기 전에 꺼지면 기록이 남지 않을 수 있습니다.",{124,104,detR()-20,170},font,muted,DT_LEFT|DT_WORDBREAK);}
-    else{paintList(dc);if(auto c=current())paintDetail(dc,*c);}
-    if(!status.empty())textAt(dc,status,statusRect(),smallFont,amber,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    if(loading){COLORREF hi=RGB(40,62,112);for(RECT r:{listRect(),heroRect(),stepsRect(),contextRect()})painting::skeleton(dc,r,16,left,right(),rowFill,hi);
+        textAt(dc,L"Windows 기록을 확인하는 중…",heroRect(),smallFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;}
+    if(tech){
+        for(int i=0;i<6;i++){RECT r=tabRect(i);bool on=i==tab;roundBox(dc,r,on?blue:rowFill,on?blue:line,12);textAt(dc,tabName(i),r,smallBold,on?RGB(255,255,255):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+        paintTech(dc);}
+    else if(incidents.empty()){RECT h=heroRect();roundBox(dc,h,rowFill,denied?line:painting::mixColor(line,good,.45),18);picture(dc,nullptr,denied?muted:good);int x=h.left+316,w=h.right-22;
+        textAt(dc,L"최근 90일",{x,h.top+36,w,h.top+58},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        if(!denied)textAt(dc,L"문제 없음",{x-1,h.top+54,w,h.top+104},hugeFont,good,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        textAt(dc,denied?L"Windows 기록을 읽을 권한이 없습니다":L"최근 90일 동안 Windows 기록에서 찾은 문제가 없습니다",{x,h.top+108,w,h.top+150},smallBold,ink,DT_LEFT|DT_WORDBREAK);
+        textAt(dc,L"기록이 없다고 PC에 문제가 전혀 없다는 뜻은 아닙니다. Windows가 기록을 남기기 전에 꺼지면 기록이 남지 않을 수 있습니다.",{x,h.top+152,w,h.bottom-12},smallFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);}
+    else{if(auto c=current())paintDetail(dc,*c);paintList(dc);}
+    if(tech&&!status.empty())textAt(dc,status,statusRect(),smallFont,amber,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
@@ -238,6 +281,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         pageButton(h,i18n::text(L"기술 정보 보기"),36,556,180,501);pageButton(h,i18n::text(L"다시 검사"),226,556,130,502);pageButton(h,i18n::text(L"측정 기록 지우기"),366,556,170,509);pageButton(h,i18n::text(L"닫기"),696,556,120,503);
         int w=(816-36-5*10)/6;const wchar_t* names[]={L"오류 코드 복사",L"검색어 복사",L"웹에서 검색",L"Microsoft 문서",L"이벤트 뷰어",L"내보내기"};const int ids[]={504,505,506,507,510,508};for(int i=0;i<6;i++)pageButton(h,i18n::text(names[i]),36+i*(w+10),556,w,ids[i]);
         pageButton(h,i18n::text(L"‹ 쉬운 설명"),36,500,150,511);
+        if(!hugeFont)hugeFont=CreateFontW(-40,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,i18n::fontFamily());
+        hover=-1;
         if(!mono)mono=CreateFontW(-13,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,FIXED_PITCH,L"Consolas");
         place();scan();return 0;}
     case WM_SIZE:place();return 0;
@@ -245,24 +290,29 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HDC m=CreateCompatibleDC(dc);HBITMAP b=CreateCompatibleBitmap(dc,std::max(1L,r.right),std::max(1L,r.bottom));auto o=SelectObject(m,b);
         eraseCarbon(h,m);paint(m);BitBlt(dc,0,0,r.right,r.bottom,m,0,0,SRCCOPY);SelectObject(m,o);DeleteObject(b);DeleteDC(m);EndPaint(h,&ps);return 0;}
-    case WM_MOUSEWHEEL:if(tech){techTop=std::max(0,techTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));RECT r=techBox();InvalidateRect(h,&r,FALSE);return 0;}if(!tech&&(int)view.size()>visibleRows()){int d=GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1;listTop=std::clamp(listTop+d,0,(int)view.size()-visibleRows());InvalidateRect(h,nullptr,FALSE);}return 0;
+    case WM_MOUSEWHEEL:if(tech){techTop=std::max(0,techTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));RECT r=techBox();InvalidateRect(h,&r,FALSE);return 0;}if(!loading&&listMax()){listY=std::clamp(listY-GET_WHEEL_DELTA_WPARAM(wp)*rowH*2/WHEEL_DELTA,0,listMax());hover=-1;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
     case WM_SETCURSOR:if((HWND)wp==h){POINT p;GetCursorPos(&p);ScreenToClient(h,&p);bool hand=false;
-            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else{for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){RECT r=rowRect(i);hand|=PtInRect(&r,p)!=FALSE;}HDC d=GetDC(h);for(auto& q:chipRects(d))hand|=PtInRect(&q,p)!=FALSE;ReleaseDC(h,d);for(auto& q:psuChips)hand|=PtInRect(&q.first,p)!=FALSE;}
-            {RECT tr,th;if((tech?techBar(tr,th):listBar(tr,th))&&PtInRect(&tr,p))hand=true;}
+            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else if(!loading){hand=listAt(p)>=0||tileAt(p)>=0;for(auto& q:psuChips)hand|=PtInRect(&q.first,p)!=FALSE;}
+            {RECT tr,th;if(!loading&&(tech?techBar(tr,th):listBar(tr,th))&&PtInRect(&tr,p))hand=true;}
             if(hand){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}break;
     // Scroll bars: press the thumb and drag; pressing the track jumps there and keeps dragging.
-    case WM_MOUSEMOVE:if(drag){int y=(short)HIWORD(lp);RECT tr,th;if(drag==1&&listBar(tr,th)){int n=(int)view.size(),vis=visibleRows(),span=(tr.bottom-tr.top)-(th.bottom-th.top);listTop=std::clamp(dragTop0+(y-dragY0)*(n-vis)/std::max(1,span),0,n-vis);}
-            if(drag==2&&techBar(tr,th)){int n=(int)techLines.size(),vis=techVisible(),span=(tr.bottom-tr.top)-(th.bottom-th.top);techTop=std::clamp(dragTop0+(y-dragY0)*(n-vis)/std::max(1,span),0,n-vis);}InvalidateRect(h,nullptr,FALSE);}return 0;
+    case WM_MOUSEMOVE:if(drag){int y=(short)HIWORD(lp);RECT tr,th;
+            if(drag==1&&listBar(tr,th)){int span=(tr.bottom-tr.top)-(th.bottom-th.top);listY=std::clamp(dragTop0+(y-dragY0)*listMax()/std::max(1,span),0,listMax());RECT r=listRect();InvalidateRect(h,&r,FALSE);return 0;}
+            if(drag==2&&techBar(tr,th)){int n=(int)techLines.size(),vis=techVisible(),span=(tr.bottom-tr.top)-(th.bottom-th.top);techTop=std::clamp(dragTop0+(y-dragY0)*(n-vis)/std::max(1,span),0,n-vis);}InvalidateRect(h,nullptr,FALSE);return 0;}
+        if(!tech&&!loading){int d=listAt({(short)LOWORD(lp),(short)HIWORD(lp)}),k=tileAt({(short)LOWORD(lp),(short)HIWORD(lp)});if(d!=hover||k!=tileHover){hover=d;tileHover=k;RECT r=listRect();InvalidateRect(h,&r,FALSE);TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}}return 0;
+    case WM_MOUSELEAVE:if(hover>=0||tileHover>=0){hover=tileHover=-1;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
     case WM_LBUTTONUP:if(drag){drag=0;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_CAPTURECHANGED:if(drag&&(HWND)lp!=h){drag=0;InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_LBUTTONDOWN:{POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};
-        {RECT tr,th;int which=tech?2:1;if((tech?techBar(tr,th):listBar(tr,th))&&PtInRect(&tr,p)){int& top=tech?techTop:listTop;
-            if(!PtInRect(&th,p)){int n=tech?(int)techLines.size():(int)view.size(),vis=tech?techVisible():visibleRows(),span=(tr.bottom-tr.top)-(th.bottom-th.top);top=std::clamp((int)((p.y-tr.top-(th.bottom-th.top)/2)*(n-vis)/std::max(1L,(long)span)),0,n-vis);}
-            drag=which;dragY0=p.y;dragTop0=top;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}}
+        if(loading)return 0;
+        {RECT tr,th;if(!tech&&listBar(tr,th)&&PtInRect(&tr,p)){if(!PtInRect(&th,p)){int span=(tr.bottom-tr.top)-(th.bottom-th.top);listY=std::clamp((int)((p.y-tr.top-(th.bottom-th.top)/2)*listMax()/std::max(1L,(long)span)),0,listMax());}drag=1;dragY0=p.y;dragTop0=listY;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}
+            if(tech&&techBar(tr,th)&&PtInRect(&tr,p)){
+            if(!PtInRect(&th,p)){int n=(int)techLines.size(),vis=techVisible(),span=(tr.bottom-tr.top)-(th.bottom-th.top);techTop=std::clamp((int)((p.y-tr.top-(th.bottom-th.top)/2)*(n-vis)/std::max(1L,(long)span)),0,n-vis);}
+            drag=2;dragY0=p.y;dragTop0=techTop;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}}
         if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);if(PtInRect(&r,p)&&i!=tab){tab=i;showButtons();}}}
         else{for(auto& q:psuChips)if(PtInRect(&q.first,p)){if(q.second!=power.psu)pickPsu(q.second);return 0;}
-            HDC d=GetDC(h);auto chips=chipRects(d);ReleaseDC(h,d);for(int m=0;m<(int)chips.size();m++)if(PtInRect(&chips[m],p)){int to=monthSel+(m==0?1:-1);if(to>=0&&to<(int)monthKeys.size()){monthSel=to;buildView();listTop=0;sel=view.empty()?-1:view.front();showButtons();}return 0;}
-            for(int i=listTop;i<(int)view.size()&&i<listTop+visibleRows();i++){RECT r=rowRect(i);if(PtInRect(&r,p)&&view[i]!=sel){sel=view[i];showButtons();}}}return 0;}
+            if(int k=tileAt(p);k>=0){only=k?tally[k-1].first:Kind::None;buildList();listY=0;bool shown=false;for(auto& i:items)shown|=i.index==sel;if(!shown)for(auto& i:items)if(i.index>=0){choose(i.index);break;}showChosen();RECT r=listRect();InvalidateRect(h,&r,FALSE);return 0;} /* one kind only; its newest is chosen */
+            choose(listAt(p));}return 0;}
     case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);const Incident* c=current();
         if(id==503)DestroyWindow(h);
         else if(id==502)scan();
@@ -354,10 +404,12 @@ void recorded(Event* e){std::unique_ptr<Event> held(e);if(kindOf(*e)==Kind::GpuT
     auto v=build({*e},stabcollect::utcOffset());if(!v.empty()){showAlert(v.front());}}
 // At start: watch live records, and (on a worker thread) a power loss or blue screen newer than the last one looked at,
 // from the last 3 days, opens the warning window (WM_APP+230 carries the incident to the main window).
+std::atomic<int> recentProblems{-1}; // problems found in the last 30 days, -1 while reading
 void checkAtStart(){watch();CreateThread(nullptr,0,[](LPVOID)->DWORD{
 #ifdef BLUEASH_TT
         if(GetEnvironmentVariableW(L"BLUEASH_TT_ALERT",nullptr,0)){Sleep(1500);auto r=stabcollect::collect(30);auto v=build(r.events,stabcollect::utcOffset(),stabcollect::power());if(!v.empty()){auto* c=new Incident(v.front());if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}return 0;} /* test builds: the newest incident at once */
 #endif
         Sleep(600);auto r=stabcollect::collect(3); /* right after start: the main window exists by now */auto v=build(r.events,stabcollect::utcOffset(),stabcollect::power());const Incident* top=nullptr;for(auto& c:v){if(c.boot&&(!top||c.boot>top->boot))top=&c;}
-        std::wstring seen=regString(configPath,L"StabilitySeen");if(top&&_wcstoui64(seen.c_str(),nullptr,10)<top->boot){saveString(configPath,L"StabilitySeen",std::to_wstring(top->boot));auto* c=new Incident(*top);if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}return 0;},nullptr,0,nullptr);}
+        std::wstring seen=regString(configPath,L"StabilitySeen");if(top&&_wcstoui64(seen.c_str(),nullptr,10)<top->boot){saveString(configPath,L"StabilitySeen",std::to_wstring(top->boot));auto* c=new Incident(*top);if(!PostMessageW(win,WM_APP+230,0,(LPARAM)c)){delete c;}}
+        SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_LOWEST);auto m=stabcollect::collect(30);recentProblems=(int)build(m.events,stabcollect::utcOffset(),stabcollect::power()).size();PostMessageW(win,WM_APP+252,0,0);return 0;},nullptr,0,nullptr);} // the dashboard tile
 }

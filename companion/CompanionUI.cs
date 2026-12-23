@@ -40,7 +40,7 @@ namespace ModePulse {
   // Windows 11 rounded corners for a borderless card (ignored on Windows 10).
   public static void RoundCorners(Form f){EventHandler set=delegate{int round=2;DwmSetWindowAttribute(f.Handle,33,ref round,4);};if(f.IsHandleCreated)set(f,EventArgs.Empty);else f.HandleCreated+=set;}
   public static void DarkTitle(Form f){EventHandler set=delegate{int on=1;if(DwmSetWindowAttribute(f.Handle,20,ref on,4)!=0)DwmSetWindowAttribute(f.Handle,19,ref on,4);};if(f.IsHandleCreated)set(f,EventArgs.Empty);else f.HandleCreated+=set;}
-  public static readonly Color Bg=Color.FromArgb(7,12,27),Panel=Color.FromArgb(13,22,44),Field=Color.FromArgb(21,34,66),Ink=Color.FromArgb(247,249,255),Muted=Color.FromArgb(158,174,204),Accent=Color.FromArgb(47,108,255),AccentText=Color.FromArgb(102,145,255),Border=Color.FromArgb(33,53,96),Hover=Color.FromArgb(22,46,104),AccentHover=Color.FromArgb(67,119,255),AccentDown=Color.FromArgb(30,78,210);
+  public static readonly Color Bg=Color.FromArgb(8,16,38),Panel=Color.FromArgb(14,26,58),Field=Color.FromArgb(29,47,92),Ink=Color.FromArgb(238,241,248),Muted=Color.FromArgb(163,173,196),Accent=Color.FromArgb(52,92,255),AccentText=Color.FromArgb(157,178,255),Card=Color.FromArgb(20,35,74),Border=Color.FromArgb(34,54,102),Hover=Color.FromArgb(39,62,122),AccentHover=Color.FromArgb(78,114,255),AccentDown=Color.FromArgb(36,70,214);
   public static Color Surface(Control c){var parent=c.Parent;while(parent!=null&&parent.BackColor.A==0)parent=parent.Parent;return parent==null?Panel:parent.BackColor;}
   public static void Round(Graphics g,RectangleF box,float radius,Color fill,Color edge,float width){
    if(box.Width<=0||box.Height<=0)return;float d=Math.Min(radius*2,Math.Min(box.Width,box.Height));
@@ -56,13 +56,25 @@ namespace ModePulse {
    if(c is MapCanvas||c is MapWindow)return;c.ForeColor=Ink;c.BackColor=c is Label&&c.Parent is ThemeCard?Panel:c is Label||c is CheckBox||c is FlowLayoutPanel?Color.Transparent:Panel; // a see-through label on a rounded card painted a dark box over its neighbours
    var form=c as Form;if(form!=null){DarkTitle(form);form.BackColor=Bg;}
    var button=c as Button;if(button!=null){button.UseVisualStyleBackColor=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=Field;button.FlatAppearance.BorderColor=Border;button.FlatAppearance.MouseOverBackColor=Hover;button.FlatAppearance.MouseDownBackColor=Accent;}
-   var check=c as CheckBox;if(check!=null)check.UseVisualStyleBackColor=false;var text=c as TextBoxBase;if(text!=null){text.BackColor=Field;text.BorderStyle=BorderStyle.FixedSingle;}var combo=c as ComboBox;if(combo!=null){combo.BackColor=Field;combo.FlatStyle=FlatStyle.Flat;if(combo.DrawMode!=DrawMode.OwnerDrawFixed){combo.DrawMode=DrawMode.OwnerDrawFixed;combo.DrawItem+=ComboItem;}}var number=c as NumericUpDown;if(number!=null){number.BackColor=Field;number.BorderStyle=BorderStyle.FixedSingle;}
+   var check=c as CheckBox;if(check!=null)check.UseVisualStyleBackColor=false;var text=c as TextBoxBase;if(text!=null){text.BackColor=Field;text.BorderStyle=BorderStyle.FixedSingle;}var combo=c as ComboBox;if(combo!=null){combo.BackColor=Field;combo.FlatStyle=FlatStyle.Flat;if(combo.DrawMode!=DrawMode.OwnerDrawFixed){combo.DrawMode=DrawMode.OwnerDrawFixed;combo.DrawItem+=ComboItem;}ComboSkin.Attach(combo);}var number=c as NumericUpDown;if(number!=null){number.BackColor=Field;number.BorderStyle=BorderStyle.FixedSingle;}
    foreach(Control child in c.Controls)Apply(child);var map=c as MapWindow;if(map!=null)map.State.ForeColor=AccentText;
   }
  }
+ // Windows draws a closed list box with a light arrow button and frame even in the flat style: this paints the box itself in the
+ // app's colours (field, edge, chevron) after Windows has, every time.
+ public sealed class ComboSkin:NativeWindow {
+  readonly ComboBox box;ComboSkin(ComboBox b){box=b;if(b.IsHandleCreated)AssignHandle(b.Handle);b.HandleCreated+=(s,e)=>AssignHandle(b.Handle);b.HandleDestroyed+=(s,e)=>ReleaseHandle();b.Disposed+=(s,e)=>skins.Remove(b);}
+  static readonly Dictionary<ComboBox,ComboSkin> skins=new Dictionary<ComboBox,ComboSkin>();
+  public static void Attach(ComboBox b){if(b.DropDownStyle==ComboBoxStyle.DropDownList&&!skins.ContainsKey(b))skins[b]=new ComboSkin(b);}
+  protected override void WndProc(ref Message m){base.WndProc(ref m);if(m.Msg==0x000F)using(var g=Graphics.FromHwnd(Handle))Paint(g);else if((m.Msg==0x0317||m.Msg==0x0318)&&m.WParam!=IntPtr.Zero)using(var g=Graphics.FromHdc(m.WParam))Paint(g);}
+  void Paint(Graphics g){int w=box.Width,h=box.Height;float k=g.DpiX/96f;using(var b=new SolidBrush(box.BackColor))g.FillRectangle(b,0,0,w,h);using(var p=new Pen(box.Focused?Theme.Accent:Theme.Border))g.DrawRectangle(p,0,0,w-1,h-1);
+   if(box.SelectedIndex>=0)TextRenderer.DrawText(g,box.GetItemText(box.SelectedItem),box.Font,new Rectangle((int)(8*k),0,w-(int)(34*k),h),box.Enabled?Theme.Ink:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   g.SmoothingMode=SmoothingMode.AntiAlias;float x=w-15*k,y=h/2f;using(var p=new Pen(Theme.Muted,1.5f*k)){p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;g.DrawLines(p,new[]{new PointF(x-4.5f*k,y-2.2f*k),new PointF(x,y+2.3f*k),new PointF(x+4.5f*k,y-2.2f*k)});}}
+ }
  public class ThemeCard:Panel {
+  public Color Edge=Theme.Border;public float Radius=10;
   public ThemeCard(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);}
-  protected override void OnPaintBackground(PaintEventArgs e){var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;Theme.Round(g,new RectangleF(0.75f,0.75f,Width-1.5f,Height-1.5f),10f*DeviceDpi/96f,BackColor,Theme.Border,1f);}
+  protected override void OnPaintBackground(PaintEventArgs e){var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;Theme.Round(g,new RectangleF(0.75f,0.75f,Width-1.5f,Height-1.5f),Radius*DeviceDpi/96f,BackColor,Edge,1f);}
  }
  // Embedded pages repaint their own surface without painting over the native child inputs.
  public class PageForm:Form {
@@ -108,6 +120,8 @@ namespace ModePulse {
  // An on/off switch in BlueAsh's own look (cobalt track, white knob) in place of the system check box, where the box was
  // (left of the text: some pages put two of them side by side). Still a CheckBox (Checked, CheckedChanged).
  public class ThemeSwitch:CheckBox {
+  // Heading set: a row of a card - the heading and Text under it on the left, the switch at the right end.
+  public string Heading;public Font HeadingFont;
   bool hot;
   // The knob slides and the track fades over 0.2 s (ease-out), as the main window's switches do. Set from code before the
   // control is shown, a switch starts settled.
@@ -119,25 +133,65 @@ namespace ModePulse {
   protected override void OnMouseEnter(EventArgs e){hot=true;Invalidate();base.OnMouseEnter(e);}
   protected override void OnMouseLeave(EventArgs e){hot=false;Invalidate();base.OnMouseLeave(e);}
   protected override void OnCheckedChanged(EventArgs e){if(pos>=0&&IsHandleCreated&&Visible){from=Pos();pos=Checked?1:0;start=DateTime.Now;slide.Start();}Invalidate();base.OnCheckedChanged(e);}
+  // A card row's two lines (heading, muted text; the text may take two lines), centred together in r.
+  public static void RowText(Graphics g,string head,Font hf,string text,Font tf,Rectangle r){
+   var wrap=TextFormatFlags.Left|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis;int hh=TextRenderer.MeasureText(g,head,hf,new Size(r.Width,0),TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Height,th=Math.Min(TextRenderer.MeasureText(g,text,tf,new Size(r.Width,0),wrap).Height,r.Height-hh),gap=Math.Max(2,hh/8),y=r.Y+(r.Height-hh-gap-th)/2;
+   TextRenderer.DrawText(g,head,hf,new Rectangle(r.X,y,r.Width,hh),Theme.Ink,Color.Transparent,TextFormatFlags.Left|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);TextRenderer.DrawText(g,text,tf,new Rectangle(r.X,y+hh+gap,r.Width,th+2),Theme.Muted,Color.Transparent,wrap);}
   protected override void OnPaint(PaintEventArgs e){
-   var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;float k=DeviceDpi/96f,tw=44*k,th=24*k,cy=Height/2f;
-   var track=new RectangleF(2*k,cy-th/2,tw,th);float at=Pos();
+   var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;float k=Heading!=null?Embed.Scale:DeviceDpi/96f,tw=44*k,th=24*k,cy=Height/2f;
+   bool row=Heading!=null;var track=new RectangleF(row?Width-tw-2*k:2*k,cy-th/2,tw,th);float at=Pos();
    Theme.Round(g,track,th/2,Mix(hot?Theme.Hover:Theme.Field,hot?Theme.AccentHover:Theme.Accent,at),Mix(Theme.Border,Theme.Accent,at),1f);
    float d=th-6*k,x=track.Left+3*k+(track.Width-d-6*k)*at;using(var b=new SolidBrush(Mix(Theme.Muted,Color.White,at)))g.FillEllipse(b,x,cy-d/2,d,d);
+   if(row){RowText(g,Heading,HeadingFont,Text,Font,new Rectangle(0,0,(int)(Width-tw-20*k),Height));if(Focused&&ShowFocusCues)using(var p=new Pen(Theme.AccentText,1.2f))g.DrawRectangle(p,track.Left-2,track.Top-2,track.Width+3,track.Height+3);return;}
    var text=new Rectangle((int)(track.Right+10*k),0,Math.Max(1,Width-(int)(track.Right+10*k)),Height);
    TextRenderer.DrawText(g,Text,Font,text,Enabled?ForeColor:Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
    if(Focused&&ShowFocusCues)using(var p=new Pen(Theme.AccentText,1.2f))g.DrawRectangle(p,track.Left-2,track.Top-2,track.Width+3,track.Height+3);
   }
  }
+ // A card row without a switch (its control sits beside it): the same two lines.
+ public class RowLabel:Control {
+  public string Heading="";public Font HeadingFont;
+  public RowLabel(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);SetStyle(ControlStyles.Selectable,false);TabStop=false;}
+  protected override void OnPaint(PaintEventArgs e){e.Graphics.Clear(Theme.Surface(this));ThemeSwitch.RowText(e.Graphics,Heading,HeadingFont,Text,Font,ClientRectangle);}
+ }
+ // The phone on the notifications page: our own drawing of a phone with a BlueAsh alert on it (dim until a phone is connected).
+ public class PhoneArt:Control {
+  public bool On;public string Message="";public Font Bold,Small,Clock;
+  public PhoneArt(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);SetStyle(ControlStyles.Selectable,false);TabStop=false;}
+  protected override void OnPaint(PaintEventArgs e){
+   var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.HighQuality;float k=Embed.Scale,cx=Width/2f;
+   using(var p=new GraphicsPath()){p.AddEllipse(cx-150*k,-10*k,300*k,300*k);using(var b=new PathGradientBrush(p)){b.CenterColor=Color.FromArgb(On?70:26,52,92,255);b.SurroundColors=new[]{Color.FromArgb(0,52,92,255)};g.FillPath(b,p);}}
+   var body=new RectangleF(cx-74*k,26*k,148*k,310*k);Theme.Round(g,body,27*k,Color.FromArgb(8,14,31),Color.FromArgb(82,97,140),1.8f*k);
+   var scr=RectangleF.Inflate(body,-6*k,-6*k);using(var p=Path(scr,21*k))using(var b=new LinearGradientBrush(new RectangleF(scr.X,scr.Y,scr.Width,220*k),Color.FromArgb(38,58,132),Color.FromArgb(15,21,42),90f)){b.WrapMode=WrapMode.TileFlipXY;g.FillPath(b,p);}
+   using(var b=new SolidBrush(Color.FromArgb(8,14,31)))using(var p=Path(new RectangleF(cx-22*k,scr.Y+7*k,44*k,11*k),5.5f*k))g.FillPath(b,p);
+   TextRenderer.DrawText(g,DateTime.Now.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture),Clock,new Rectangle((int)scr.X,(int)(scr.Y+30*k),(int)scr.Width,(int)(44*k)),Color.FromArgb(On?236:120,240,244,255),Color.Transparent,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+   var card=new RectangleF(cx-119*k,120*k,238*k,70*k);using(var sh=new SolidBrush(Color.FromArgb(60,0,0,0)))using(var p=Path(new RectangleF(card.X,card.Y+5*k,card.Width,card.Height),17*k))g.FillPath(sh,p);
+   var fill=On?Color.FromArgb(240,244,253):Color.FromArgb(35,53,102);Theme.Round(g,card,17*k,fill,fill,1);var tile=new RectangleF(card.X+13*k,card.Y+16*k,38*k,38*k);var tint=On?Color.FromArgb(13,21,44):Color.FromArgb(28,43,88);Theme.Round(g,tile,9*k,tint,tint,1);
+   // BlueAsh's mark: the two arrow heads.
+   Func<float,float,PointF> P=(x,y)=>new PointF(tile.X+tile.Width*(.5f+(x-346)/215f),tile.Y+tile.Height*(.5f+(y-299)/215f));using(var b=new SolidBrush(On?Theme.Accent:Theme.Muted)){g.FillPolygon(b,new[]{P(281,238),P(374,300),P(349,329),P(274,360),P(332,308),P(303,286)});g.FillPolygon(b,new[]{P(347,257),P(419,299),P(345,356),P(386,303),P(361,286)});}
+   int tx=(int)(tile.Right+12*k),tw=(int)(card.Right-10*k)-tx;var f=TextFormatFlags.Left|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis;
+   TextRenderer.DrawText(g,"BlueAsh",Bold,new Rectangle(tx,(int)(card.Y+8*k),tw,(int)(20*k)),On?Color.FromArgb(10,14,26):Theme.Muted,Color.Transparent,f|TextFormatFlags.SingleLine);
+   var words=KeyPanel.Wrap(Message.Replace(". ",".\n"),Small,tw);if(words.Split('\n').Length>2)words=KeyPanel.Wrap(Message,Small,tw); // a line per sentence when both fit
+   TextRenderer.DrawText(g,words,Small,new Rectangle(tx,(int)(card.Y+28*k),tw,(int)(36*k)),On?Color.FromArgb(38,46,70):Color.FromArgb(218,225,240),Color.Transparent,f|TextFormatFlags.WordBreak);
+  }
+  static GraphicsPath Path(RectangleF r,float rad){var p=new GraphicsPath();float d=rad*2;p.AddArc(r.Left,r.Top,d,d,180,90);p.AddArc(r.Right-d,r.Top,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}
+ }
  // A small rounded status badge: a coloured dot and a short text (connected / waiting / not connected).
  public class StatusPill:Control {
   public Color Dot=Color.FromArgb(158,174,204);
+  // Set: no badge - the state in large letters after its dot, what follows " · " under it.
+  public Font BigFont;
   public StatusPill(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.SupportsTransparentBackColor,true);}
   public void Set(string text,Color dot){Dot=dot;Text=text;Width=PreferredWidthFor(text);Invalidate();}
   public int PreferredWidthFor(string text){return TextRenderer.MeasureText(text??"",Font).Width+(int)(40*DeviceDpi/96f);}
   protected override void OnTextChanged(EventArgs e){Invalidate();base.OnTextChanged(e);}
   protected override void OnPaint(PaintEventArgs e){
-   var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;float k=DeviceDpi/96f;
+   var g=e.Graphics;g.Clear(Theme.Surface(this));g.SmoothingMode=SmoothingMode.AntiAlias;float k=Embed.Scale;
+   if(BigFont!=null){var t=Text??"";int cut=t.IndexOf(" · ",StringComparison.Ordinal);string head=cut<0?t:t.Substring(0,cut),sub=cut<0?"":t.Substring(cut+3);float r=11*k;int hh=(int)(36*k),x=(int)(22*k);var bf=BigFont;var flags=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
+    using(var halo=new SolidBrush(Color.FromArgb(50,Dot)))g.FillEllipse(halo,0,hh/2f-8*k,16*k,16*k);using(var b=new SolidBrush(Dot))g.FillEllipse(b,8*k-r/2,hh/2f-r/2,r,r);
+    Font small=null;float size=bf.Size;while(size>bf.Size*.6f&&TextRenderer.MeasureText(g,head,small??bf,Size.Empty,flags).Width>Width-x){size-=1.5f;if(small!=null)small.Dispose();small=new Font(bf.FontFamily,size,bf.Style,bf.Unit);}
+    TextRenderer.DrawText(g,head,small??bf,new Rectangle(x,0,Width-x,hh),Theme.Ink,Color.Transparent,flags);if(small!=null)small.Dispose();
+    TextRenderer.DrawText(g,sub,Font,new Rectangle(0,hh+(int)(4*k),Width,Height-hh-(int)(4*k)),Theme.AccentText,Color.Transparent,TextFormatFlags.Left|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);return;}
    var box=new RectangleF(0.75f,0.75f,Width-1.5f,Height-1.5f);Theme.Round(g,box,box.Height/2,Color.FromArgb(40,Dot.R,Dot.G,Dot.B),Color.FromArgb(120,Dot.R,Dot.G,Dot.B),1f);
    float d=8*k;using(var b=new SolidBrush(Dot))g.FillEllipse(b,14*k,Height/2f-d/2,d,d);
    TextRenderer.DrawText(g,Text,Font,new Rectangle((int)(28*k),0,Width-(int)(34*k),Height),ForeColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
@@ -267,7 +321,7 @@ namespace ModePulse {
   }
   public static void Draw(Graphics g,float x,float y,float size,Color color,bool cooperative){
    var state=g.Save();try{g.TranslateTransform(x-size*.625f,y-size/2);g.ScaleTransform(size/24,size/24);g.SmoothingMode=SmoothingMode.AntiAlias;
-    using(var shadow=Tile(0.4f))using(var fill=new SolidBrush(Color.FromArgb(100,3,10,15)))g.FillPath(fill,shadow);
+    using(var shadow=Tile(0.4f))using(var fill=new SolidBrush(Color.FromArgb(100,7,11,22)))g.FillPath(fill,shadow);
     using(var tile=Tile(0))using(var fill=new SolidBrush(color))using(var edge=new Pen(Color.FromArgb(170,3,35,20),0.55f){LineJoin=LineJoin.Round}){g.FillPath(fill,tile);g.DrawPath(edge,tile);}
     using(var lean=new Matrix(1,0,-0.14f,1,1.68f,0))g.MultiplyTransform(lean);
     Door(g,cooperative);
@@ -284,7 +338,7 @@ namespace ModePulse {
   public static Color Colour(TaxiState state){return state==TaxiState.Using?Color.FromArgb(191,63,64):state==TaxiState.Gone?Color.FromArgb(107,117,132):ExitSign.Green;}
   public static void Draw(Graphics g,float x,float y,float size,TaxiState state){
    Color color=Colour(state);var saved=g.Save();try{g.TranslateTransform(x-size*.625f,y-size/2);g.ScaleTransform(size/24,size/24);g.SmoothingMode=SmoothingMode.AntiAlias;
-    using(var tile=new GraphicsPath()){tile.AddPolygon(new[]{new PointF(6,1),new PointF(29,1),new PointF(24,23),new PointF(1,23)});using(var b=new SolidBrush(color))g.FillPath(b,tile);using(var edge=new Pen(Color.FromArgb(170,3,20,30),0.55f))g.DrawPath(edge,tile);}
+    using(var tile=new GraphicsPath()){tile.AddPolygon(new[]{new PointF(6,1),new PointF(29,1),new PointF(24,23),new PointF(1,23)});using(var b=new SolidBrush(color))g.FillPath(b,tile);using(var edge=new Pen(Color.FromArgb(170,12,20,43),0.55f))g.DrawPath(edge,tile);}
     using(var lean=new Matrix(1,0,-0.14f,1,1.68f,0))g.MultiplyTransform(lean);
     using(var body=new GraphicsPath()){body.AddBezier(7.1f,12.2f,7.1f,11.4f,8.0f,11.15f,8.8f,10.9f);body.AddLine(8.8f,10.9f,10.2f,7.0f);body.AddBezier(10.2f,7,10.4f,6.5f,10.9f,6.2f,11.5f,6.2f);body.AddLine(11.5f,6.2f,18.5f,6.2f);body.AddBezier(18.5f,6.2f,19.1f,6.2f,19.6f,6.5f,19.8f,7);body.AddLine(19.8f,7,21.2f,10.9f);body.AddBezier(21.2f,10.9f,22,11.15f,22.9f,11.4f,22.9f,12.2f);body.AddLine(22.9f,12.2f,22.9f,17.2f);body.AddBezier(22.9f,17.2f,22.9f,18,22.2f,18.3f,21.4f,18.3f);body.AddLine(21.4f,18.3f,8.6f,18.3f);body.AddBezier(8.6f,18.3f,7.8f,18.3f,7.1f,18,7.1f,17.2f);body.CloseFigure();g.FillPath(Brushes.White,body);}
     using(var cut=new SolidBrush(color)){g.FillPolygon(cut,new[]{new PointF(11.5f,7.6f),new PointF(18.5f,7.6f),new PointF(19.5f,10.7f),new PointF(10.5f,10.7f)});g.FillEllipse(cut,8.8f,12.9f,2.3f,2.3f);g.FillEllipse(cut,18.9f,12.9f,2.3f,2.3f);g.FillRectangle(cut,13,13.4f,4,0.9f);g.FillRectangle(cut,13.7f,16.1f,2.6f,0.8f);}
@@ -694,7 +748,7 @@ namespace ModePulse {
   public static string CachePath(string store,string mode){return System.IO.Path.Combine(store,"quest-places-"+mode+(I18n.Language=="ko"?"":"."+I18n.ApiLocale)+".json");}
   public static void RefreshIfStale(string store,string mode,TimeSpan maxAge){
    if(mode.Length==0)return;var path=CachePath(store,mode);
-   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=17)return;}}catch{}
+   try{if(System.IO.File.Exists(path)&&DateTime.UtcNow-System.IO.File.GetLastWriteTimeUtc(path)<maxAge){var have=FandomMarkers.Parsed(path);if(have!=null&&have.Contains("keyDetails")&&Convert.ToInt32(have["keyDetails"])>=20)return;}}catch{}
    lock(refreshing){if(!refreshing.Add(mode))return;}
    var t=new System.Threading.Thread(()=>{try{var json=Build(mode);var tmp=path+".tmp";System.IO.File.WriteAllText(tmp,json);if(System.IO.File.Exists(path))System.IO.File.Replace(tmp,path,null);else System.IO.File.Move(tmp,path);LastError="";}catch(Exception e){LastError=e.Message;}finally{lock(refreshing)refreshing.Remove(mode);}});
    t.IsBackground=true;t.Priority=System.Threading.ThreadPriority.BelowNormal;t.Start();
@@ -771,15 +825,34 @@ namespace ModePulse {
     if(objectives!=null&&objectives.Contains(id))return Convert.ToString(objectives[id]);if(briefs!=null&&briefs.Contains(id)&&Native(Convert.ToString(briefs[id]))&&same(id,Tr(tasksEn,o["description"])))return Convert.ToString(briefs[id]);return t;};
    // Keys and keycards that open a lock somewhere: name in the UI language, keycard or not (English name says "keycard"),
    // and how many locks per map. Map names for the key list come from the same translation file.
-   var keyInfo=new Dictionary<string,object>();var mapNames=new Dictionary<string,object>();IDictionary itemNames=null;
+   var keyInfo=new Dictionary<string,object>();var mapNames=new Dictionary<string,object>();IDictionary itemNames=null,itemsEn=null;
+   var stations=new Dictionary<string,string>();try{var hl=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"hideout_"+I18n.ApiLocale)))["data"] as IDictionary;foreach(IDictionary h in Seq(((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"hideout")))["data"]))stations[Convert.ToString(h["id"])]=Tr(hl,h["name"]);}catch{} // hideout station names for craft rewards
    try{var loc=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"maps_"+I18n.ApiLocale)))["data"] as IDictionary;
     foreach(IDictionary m in Seq(((IDictionary)((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"maps")))["data"])["maps"])){var nid=Convert.ToString(m["nameId"]).ToLowerInvariant();if(nid=="factory4_night")continue;
      var ours=maps.ContainsKey(Convert.ToString(m["id"]))?maps[Convert.ToString(m["id"])]:"";if(ours.Length>0&&!mapNames.ContainsKey(ours))mapNames[ours]=Tr(loc,Convert.ToString(m["id"])+" Name");}
     var names=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"items_"+I18n.ApiLocale)))["data"] as IDictionary;itemNames=names;
-    var english=I18n.ApiLocale=="en"?names:((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"items_en")))["data"] as IDictionary;
+    var english=I18n.ApiLocale=="en"?names:((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"items_en")))["data"] as IDictionary;itemsEn=english;
     foreach(var kv in locks){foreach(IDictionary l in (List<object>)kv.Value){var key=Convert.ToString(l["key"]);Dictionary<string,object> info;
      if(keyInfo.ContainsKey(key))info=(Dictionary<string,object>)keyInfo[key];else{var en=Tr(english,key+" Name");info=new Dictionary<string,object>{{"name",Tr(names,key+" Name")},{"description",KeyDescription(names,english,key,briefs)},{"card",en.IndexOf("keycard",StringComparison.OrdinalIgnoreCase)>=0},{"wiki",en.Length>0?"https://escapefromtarkov.fandom.com/wiki/"+en.Replace(' ','_'):""},{"maps",new Dictionary<string,object>()}};keyInfo[key]=info;}
      var per=(Dictionary<string,object>)info["maps"];per[kv.Key]=(per.ContainsKey(kv.Key)?Convert.ToInt32(per[kv.Key]):0)+1;}}}catch{}
+   // Barters and crafts (tarkov.dev), so a reward that opens one can list what it costs.
+   object bartersAll=null,craftsAll=null;try{bartersAll=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"barters")))["data"];}catch{}try{craftsAll=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"crafts")))["data"];}catch{}
+   Func<object,string> nameOf=x=>itemNames!=null?Tr(itemNames,Convert.ToString(x)+" Name"):Convert.ToString(x);
+   // The recipe a reward opens: the one unlocked by this quest, else the same item at that trader/station level.
+   Func<object,bool,string,string,string,int,List<object>> recipe=(all,craft,quest,item,where,level)=>{IDictionary best=null;
+    foreach(IDictionary r in Seq(all)){var o=r[craft?"productItem":"offeredItem"] as IDictionary;if(o==null||Convert.ToString(o["item"])!=item)continue;
+     bool byQuest=Convert.ToString(r["taskUnlock"])==quest;bool atLevel=Convert.ToString(r[craft?"station":"trader"])==where&&Convert.ToInt32(r[craft?"level":"minTraderLevel"])==level;
+     if(byQuest){best=r;break;}if(atLevel&&best==null)best=r;}
+    if(best==null)return null;var parts=new List<object>();foreach(IDictionary p in Seq(best["requiredItems"])){var at=p["attributes"] as IDictionary;parts.Add(new Dictionary<string,object>{{"id",Convert.ToString(p["item"])},{"name",nameOf(p["item"])},{"n",Convert.ToInt64(p["count"])},{"tool",at!=null&&true.Equals(at["tool"])}});}
+    if(craft)parts.Add(new Dictionary<string,object>{{"secs",Convert.ToInt64(best["duration"])}});return parts;};
+   // Most offers a quest opens are for money, not a barter: the trader's price from the items list (17 MB, so only the
+   // few offers are cut out of the text instead of parsing all of it).
+   string itemsRaw=null;try{itemsRaw=FandomMarkers.Get(b+"items");}catch{}
+   Func<string,string,string,int,List<object>> cash=(quest,item,trader,level)=>{if(itemsRaw==null)return null;int at=itemsRaw.IndexOf("{\"id\":\""+item+"\",",StringComparison.Ordinal);if(at<0)return null;
+    at=itemsRaw.IndexOf("\"buyFromTrader\":[",at,StringComparison.Ordinal);if(at<0)return null;at+=16;int depth=0,end=at;for(;end<itemsRaw.Length;end++){var ch=itemsRaw[end];if(ch=='[')depth++;else if(ch==']'&&--depth==0)break;}
+    IDictionary best=null;try{foreach(IDictionary o in Seq(js.DeserializeObject(itemsRaw.Substring(at,end-at+1)))){if(Convert.ToString(o["taskUnlock"])==quest){best=o;break;}if(best==null&&Convert.ToString(o["trader"])==trader&&Convert.ToInt32(o["minTraderLevel"])==level)best=o;}}catch{}
+    if(best==null)return null;var cur=Convert.ToString(best["currencyItem"]);return new List<object>{new Dictionary<string,object>{{"id",cur},{"name",nameOf(cur)},{"n",Convert.ToInt64(best["price"])},{"money",true}}};};
+   var gunInfo=new Dictionary<string,string[]>();
    var outQuests=new Dictionary<string,object>();var listed=new List<string>();foreach(IDictionary t in Seq(tasks["tasks"]))listed.Add(Convert.ToString(t["id"]));
    foreach(IDictionary t in Seq(tasks["tasks"])){var places=new List<object>();
     foreach(IDictionary o in Seq(t.Contains("objectives")?t["objectives"]:null)){var text=objective(o);
@@ -796,12 +869,47 @@ namespace ModePulse {
     var needed=new List<object>();foreach(IDictionary nk in Seq(t.Contains("neededKeys")?t["neededKeys"]:null)){string nm;maps.TryGetValue(Convert.ToString(nk["map"]),out nm);var ids=new List<object>();
      foreach(var k in Seq(nk["keys"])){var kid=Convert.ToString(k);HashSet<string> on;if(nm!=null&&keyMaps.TryGetValue(kid,out on)&&!on.Contains(nm))continue;ids.Add(kid);}if(ids.Count==0)continue;
      needed.Add(new Dictionary<string,object>{{"map",nm??""},{"keys",ids.ConvertAll(k=>(object)new Dictionary<string,object>{{"id",k},{"name",itemNames!=null?Tr(itemNames,k+" Name"):Convert.ToString(k)},{"need",KeyNeed(keyNeeds,Convert.ToString(t["id"]),Convert.ToString(k))}})}});}
-    outQuests[Convert.ToString(t["id"])]=new Dictionary<string,object>{{"name",QuestName(ko,briefs,t,sameQuest(t))},{"places",places},{"steps",steps},{"needed",needed},{"trader",Convert.ToString(t["trader"])},{"wiki",t.Contains("wikiLink")?Convert.ToString(t["wikiLink"]):""},{"brief",sameQuest(t)?Brief(briefs,Convert.ToString(t["id"])):""},{"level",t.Contains("minPlayerLevel")?Convert.ToInt32(t["minPlayerLevel"]):0}};}
+    // What to bring for each objective (map-select card, MapPrep.cs): items to place, markers, items to use, and weapon / clothing conditions.
+    var bring=new List<object>();foreach(IDictionary o in Seq(t.Contains("objectives")?t["objectives"]:null))Bring(bring,o,objective(o),maps,itemNames,itemsEn,itemsRaw,gunInfo);
+    // Finish rewards for the card: items (count), trader barters it opens (trader id, loyalty level), crafts it opens (station, level).
+    var rewards=new List<object>();var fr=t.Contains("finishRewards")?t["finishRewards"] as IDictionary:null;Func<object,string> iname=x=>itemNames!=null?Tr(itemNames,Convert.ToString(x)+" Name"):Convert.ToString(x);
+    if(fr!=null){foreach(IDictionary it in Seq(fr.Contains("items")?fr["items"]:null))rewards.Add(new Dictionary<string,object>{{"kind","item"},{"id",Convert.ToString(it["item"])},{"name",iname(it["item"])},{"n",Convert.ToInt64(it["count"])}});
+     foreach(IDictionary u in Seq(fr.Contains("offerUnlock")?fr["offerUnlock"]:null))rewards.Add(new Dictionary<string,object>{{"kind","barter"},{"id",Convert.ToString(u["item"])},{"name",iname(u["item"])},{"n",Convert.ToInt64(u["count"])},{"trader",Convert.ToString(u["trader"])},{"level",Convert.ToInt32(u["level"])},{"inputs",recipe(bartersAll,false,Convert.ToString(t["id"]),Convert.ToString(u["item"]),Convert.ToString(u["trader"]),Convert.ToInt32(u["level"]))??cash(Convert.ToString(t["id"]),Convert.ToString(u["item"]),Convert.ToString(u["trader"]),Convert.ToInt32(u["level"]))}});
+     foreach(IDictionary c in Seq(fr.Contains("craftUnlock")?fr["craftUnlock"]:null)){string st;stations.TryGetValue(Convert.ToString(c["station"]),out st);rewards.Add(new Dictionary<string,object>{{"kind","craft"},{"id",Convert.ToString(c["item"])},{"name",iname(c["item"])},{"n",Convert.ToInt64(c["count"])},{"station",st??""},{"level",Convert.ToInt32(c["level"])},{"inputs",recipe(craftsAll,true,Convert.ToString(t["id"]),Convert.ToString(c["item"]),Convert.ToString(c["station"]),Convert.ToInt32(c["level"]))}});}}
+    outQuests[Convert.ToString(t["id"])]=new Dictionary<string,object>{{"name",QuestName(ko,briefs,t,sameQuest(t))},{"places",places},{"steps",steps},{"needed",needed},{"bring",bring},{"rewards",rewards},{"trader",Convert.ToString(t["trader"])},{"wiki",t.Contains("wikiLink")?Convert.ToString(t["wikiLink"]):""},{"brief",sameQuest(t)?Brief(briefs,Convert.ToString(t["id"])):""},{"level",t.Contains("minPlayerLevel")?Convert.ToInt32(t["minPlayerLevel"]):0}};}
    // Trader names in the UI language (for the quest card).
    var traders=new Dictionary<string,object>();try{var tn=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"traders_"+I18n.ApiLocale)))["data"] as IDictionary;if(tn!=null)foreach(DictionaryEntry e in tn){var k=Convert.ToString(e.Key);if(k.EndsWith(" Nickname"))traders[k.Substring(0,k.Length-9)]=Convert.ToString(e.Value);}}catch{}
-   var barters=new Dictionary<string,List<object>>();try{var all=((IDictionary)js.DeserializeObject(FandomMarkers.Get(b+"barters")))["data"];foreach(IDictionary trade in Seq(all)){var item=trade.Contains("offeredItem")?trade["offeredItem"] as IDictionary:null;if(item==null||!item.Contains("item"))continue;var itemId=Convert.ToString(item["item"]);if(!keyInfo.ContainsKey(itemId))continue;var vendor=Convert.ToString(trade["trader"]);object label;if(!traders.TryGetValue(vendor,out label))continue;var level=trade.Contains("minTraderLevel")?Convert.ToInt32(trade["minTraderLevel"]):0;var s=I18n.Format("{0} 우호도 {1} · 물물교환",Convert.ToString(label),level);if(trade.Contains("taskUnlock")&&!string.IsNullOrEmpty(Convert.ToString(trade["taskUnlock"])))s+=" · "+I18n.Text("퀘스트 완료 필요");if(!barters.ContainsKey(itemId))barters[itemId]=new List<object>();if(!barters[itemId].Contains(s))barters[itemId].Add(s);}}catch{}
-   return js.Serialize(new Dictionary<string,object>{{"keyDetails",17},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
+   var barters=new Dictionary<string,List<object>>();try{foreach(IDictionary trade in Seq(bartersAll)){var item=trade.Contains("offeredItem")?trade["offeredItem"] as IDictionary:null;if(item==null||!item.Contains("item"))continue;var itemId=Convert.ToString(item["item"]);if(!keyInfo.ContainsKey(itemId))continue;var vendor=Convert.ToString(trade["trader"]);object label;if(!traders.TryGetValue(vendor,out label))continue;var level=trade.Contains("minTraderLevel")?Convert.ToInt32(trade["minTraderLevel"]):0;var s=I18n.Format("{0} 우호도 {1} · 물물교환",Convert.ToString(label),level);if(trade.Contains("taskUnlock")&&!string.IsNullOrEmpty(Convert.ToString(trade["taskUnlock"])))s+=" · "+I18n.Text("퀘스트 완료 필요");if(!barters.ContainsKey(itemId))barters[itemId]=new List<object>();if(!barters[itemId].Contains(s))barters[itemId].Add(s);}}catch{}
+   return js.Serialize(new Dictionary<string,object>{{"keyDetails",20},{"mode",mode},{"quests",outQuests},{"listed",listed},{"bosses",bosses},{"guards",guards},{"traders",traders},{"barters",barters},{"locks",locks},{"keys",keyInfo},{"mapNames",mapNames}});
   }
+  static readonly System.Text.RegularExpressions.Regex Latin=new System.Text.RegularExpressions.Regex(@"\s*\([A-Za-z0-9][A-Za-z0-9 .,'\-]*\)");
+  static string Clean(string s){return System.Text.RegularExpressions.Regex.Replace(s??"","[\u0000-\u001f]","").Trim();}
+  static void Bring(List<object> bring,IDictionary o,string text,Dictionary<string,string> maps,IDictionary names,IDictionary english,string raw,Dictionary<string,string[]> guns){
+   if(names==null||o.Contains("optional")&&Convert.ToBoolean(o["optional"]))return;var type=Convert.ToString(o["type"]);
+   var on=new List<string>();Action<object> at=id=>{string m;if(maps.TryGetValue(Convert.ToString(id),out m)&&!on.Contains(m))on.Add(m);};
+   foreach(var m in Seq(o.Contains("maps")?o["maps"]:null))at(m);if(on.Count==0)foreach(IDictionary z in Seq(o.Contains("zones")?o["zones"]:null))if(z.Contains("map"))at(z["map"]);
+   if(on.Count==0)return; /* any map: not a reason to pack for this one */
+   Func<string,List<string>> ids=k=>{var l=new List<string>();foreach(var x in Seq(o.Contains(k)?o[k]:null))l.Add(x is IDictionary?Convert.ToString(((IDictionary)x)["id"]):Convert.ToString(x));return l;};
+   Func<string,string> name=id=>{var n=Clean(Tr(names,id+" Name"));var en=english!=null&&english!=names?Clean(Tr(english,id+" Name")):"";if(en.Length>0&&n.Length>en.Length+1){var own=n.Replace(en,"").Trim();if(own.Length<n.Length&&Native(own))return own;}return n;}, /* "Golden neck chain 금목걸이": the game repeats the English name */
+    brief=id=>{var n=Clean(Tr(names,id+" ShortName"));return n.Length>0&&n!=id+" ShortName"?n:name(id);};
+   Action<string,string,string,int,string> add=(kind,id,label,n,sub)=>bring.Add(new Dictionary<string,object>{{"maps",on},{"kind",kind},{"id",id},{"name",label},{"n",n},{"text",text},{"sub",sub}});
+   var need=type=="mark"?new List<string>{Convert.ToString(o["markerItem"])}:type=="plantItem"?ids("items"):type=="useItem"?ids("useAny"):null;
+   if(need!=null&&need.Count>0&&need[0].Length>0)add("item",need[0],need.Count==1?name(need[0]):need.Count==2?brief(need[0])+" / "+brief(need[1]):I18n.Format("{0} 외 {1}종",brief(need[0]),need.Count-1),Math.Max(1,type=="useItem"||!o.Contains("count")?1:Convert.ToInt32(o["count"])),"");
+   var why=I18n.Language=="en"?text:Latin.Replace(System.Text.RegularExpressions.Regex.Replace(text,@"^(?:(?:또는 )?[^(),]+\([A-Z][^)]*\),?\s*)+에서\s+",""),""); /* the map is already chosen: "세관(Customs)에서 ..." starts after it */
+   var gun=ids("usingWeapon");if(gun.Count>0){string id=gun[0],label=null;
+    foreach(var g in gun){var b=brief(g);if(text.IndexOf(b,StringComparison.OrdinalIgnoreCase)>=0&&(label==null||b.Length>label.Length)){label=b;id=g;}}
+    if(gun.Count==1)label=brief(id);
+    if(label==null){var head=brief(gun[0]);foreach(var g in gun){var b=brief(g);int i=0;while(i<head.Length&&i<b.Length&&head[i]==b[i])i++;head=head.Substring(0,i);}int cut=head.LastIndexOf(' ');if(cut>0)head=head.Substring(0,cut);if(head.Trim().Length>=3)label=head.Trim();}
+    if(label==null){string cat=null;bool one=true;foreach(var g in gun){var c=Gun(raw,g,guns)[0];if(cat==null)cat=c;else if(cat!=c)one=false;}var n=cat!=null&&cat.Length>0?Clean(Tr(names,cat+" Name")):"";if(one&&n.Length>0&&n!=cat+" Name")label=n;}
+    var preset=Gun(raw,id,guns)[1];add("gun",preset.Length>0?preset:id,label??I18n.Format("지정 무기 {0}종",gun.Count),1,why);why="";}
+   var sets=new List<List<string>>();foreach(var set in Seq(o.Contains("wearing")?o["wearing"]:null)){var l=new List<string>();foreach(var x in Seq(set))l.Add(x is IDictionary?Convert.ToString(((IDictionary)x)["id"]):Convert.ToString(x));if(l.Count>0)sets.Add(l);}
+   if(sets.Count>0){var label=string.Join(" + ",sets[0].ConvertAll(x=>brief(x)).ToArray());add("wear",sets[0][0],sets.Count>2?I18n.Format("{0} 등",label):sets.Count==2?label+" / "+string.Join(" + ",sets[1].ConvertAll(x=>brief(x)).ToArray()):label,1,why);}
+  }
+  // A weapon's class id and its default build (whose picture shows the whole gun), cut out of the items text.
+  static string[] Gun(string raw,string id,Dictionary<string,string[]> seen){string[] r;if(seen.TryGetValue(id,out r))return r;r=new[]{"",""};
+   int at=raw==null?-1:raw.IndexOf("{\"id\":\""+id+"\",",StringComparison.Ordinal);if(at>=0){int own=raw.IndexOf("\"normalizedName\":",at,StringComparison.Ordinal),end=own<0?-1:raw.IndexOf("\"normalizedName\":",own+20,StringComparison.Ordinal);if(end<0)end=raw.Length;
+    Func<string,string> cut=k=>{int i=raw.IndexOf(k,at,end-at,StringComparison.Ordinal);return i<0?"":raw.Substring(i+k.Length,24);};r=new[]{cut("\"categories\":[\""),cut("\"defaultPreset\":\"")};}
+   seen[id]=r;return r;}
   // Fandom boss, cultist and PMC-spawn pins in the UI language with this mode's spawn chance as the note; descriptions
   // translated line by line (FandomText). Exit names stay as they are.
   static readonly Dictionary<string,string> mobOf=new Dictionary<string,string>{{"Reshala","bossBully"},{"Killa","bossKilla"},{"Tagilla","bossTagilla"},{"Shadow of Tagilla","bossTagillaAgro"},
@@ -884,6 +992,16 @@ namespace ModePulse {
    try{if(System.IO.File.Exists(myKeys))mine=((IDictionary)js.DeserializeObject(System.IO.File.ReadAllText(myKeys)))[mode] as IDictionary;}catch{}
    foreach(IDictionary nk in (IEnumerable)quest["needed"]){var map=Convert.ToString(nk["map"]);var mapName=mapNames!=null&&mapNames.Contains(map)?Convert.ToString(mapNames[map]):"";
     foreach(IDictionary k in (IEnumerable)nk["keys"]){var id=Convert.ToString(k["id"]);var trades=new List<string>();if(barters!=null&&barters.Contains(id))foreach(var trade in (IEnumerable)barters[id])trades.Add(Convert.ToString(trade));var info=keyInfo!=null&&keyInfo.Contains(id)?keyInfo[id] as IDictionary:null;rows.Add(new Dictionary<string,object>{{"id",id},{"name",Convert.ToString(k["name"])},{"map",mapName},{"mine",mine!=null&&mine.Contains(id)},{"barters",string.Join("\n",trades)},{"wiki",info!=null&&info.Contains("wiki")?Convert.ToString(info["wiki"]):""},{"need",k.Contains("need")?Convert.ToString(k["need"]):"unknown"}});}}
+   return rows;}
+  // Rewards for the card, with the trader name filled in for barters.
+  // Set by the helper: ammo tier (S-D, as the price window grades it) for a mode and item id, "" when not ammo.
+  public static Func<string,string,string> AmmoGrade;
+  public static List<Dictionary<string,object>> Rewards(IDictionary quest,string logs,string store){var rows=new List<Dictionary<string,object>>();if(quest==null||!quest.Contains("rewards"))return rows;var mode=CurrentMode(logs);
+   var root=mode.Length>0?FandomMarkers.Parsed(CachePath(store,mode)):null;var tr=root!=null&&root.Contains("traders")?root["traders"] as IDictionary:null;
+   foreach(IDictionary r in (IEnumerable)quest["rewards"]){var row=new Dictionary<string,object>();foreach(DictionaryEntry e in r)row[(string)e.Key]=e.Value;var tid=r.Contains("trader")?Convert.ToString(r["trader"]):"";row["traderName"]=tr!=null&&tr.Contains(tid)?Convert.ToString(tr[tid]):"";
+    var ins=r.Contains("inputs")?r["inputs"] as IEnumerable:null;if(ins!=null){var parts=new List<object>();foreach(IDictionary p in ins){if(p.Contains("secs")){long sec=Convert.ToInt64(p["secs"]);if(sec>0)row["time"]=I18n.Format("제작 시간 {0}",sec>=3600?I18n.Format("{0}시간 {1}분",sec/3600,sec%3600/60):I18n.Format("{0}분",Math.Max(1,sec/60)));}else parts.Add(p);}row["inputs"]=parts;}
+    if(AmmoGrade!=null&&mode.Length>0){var g=AmmoGrade(mode,Convert.ToString(r["id"]));if(!string.IsNullOrEmpty(g))row["tier"]=g;}
+    rows.Add(row);}
    return rows;}
   // One quest for the card: name, trader (UI language), level, objectives (text, optional, maps), wiki link; null if unknown.
   public static IDictionary Quest(string logs,string store,string id,out string trader){
@@ -1224,7 +1342,7 @@ namespace ModePulse {
   void DrawLabels(Graphics g){if(!ShowLabels||Labels.Count==0||MapImage==null)return;
    var o=Origin;float s=Scale,k=DeviceDpi/96f,zoomUp=(float)Math.Min(1.35,Math.Sqrt(Math.Max(1,Zoom)));var taken=new List<RectangleF>();
    g.SmoothingMode=SmoothingMode.AntiAlias;
-   using(var fill=new SolidBrush(Color.FromArgb(240,250,246,232)))using(var halo=new Pen(Color.FromArgb(215,8,10,16),3.6f*k){LineJoin=LineJoin.Round})
+   using(var fill=new SolidBrush(Color.FromArgb(240,250,246,232)))using(var halo=new Pen(Color.FromArgb(215,7,12,24),3.6f*k){LineJoin=LineJoin.Round})
    foreach(var l in Labels.OrderByDescending(x=>x.Size)){
     float px=o.X+l.X*MapImage.Width*s,py=o.Y+l.Y*MapImage.Height*s;if(px<-200||py<-50||px>Width+200||py>Height+50)continue;
     float em=12.5f*k*Math.Max(0.85f,Math.Min(1.25f,l.Size/90f))*zoomUp;
@@ -1264,7 +1382,7 @@ namespace ModePulse {
    for(int i=0;i<lines.Length;i++){sizes[i]=g.MeasureString(lines[i],i==0?tipBold:tipFont);w=Math.Max(w,sizes[i].Width);h+=sizes[i].Height;}
    if(SideQuests.Count>0)w=Math.Max(w,300*DeviceDpi/96f-pad*2); // same width as the quest list under it
    var box=new RectangleF(x0,y0,w+pad*2,h+pad*2);using(var path=new GraphicsPath()){float d=10;path.AddArc(box.Left,box.Top,d,d,180,90);path.AddArc(box.Right-d,box.Top,d,d,270,90);path.AddArc(box.Right-d,box.Bottom-d,d,d,0,90);path.AddArc(box.Left,box.Bottom-d,d,d,90,90);path.CloseFigure();
-    using(var b=new SolidBrush(Color.FromArgb(215,14,18,26)))g.FillPath(b,path);using(var pen=new Pen(Color.FromArgb(120,90,110,150),1f))g.DrawPath(pen,path);}
+    using(var b=new SolidBrush(Color.FromArgb(215,12,21,44)))g.FillPath(b,path);using(var pen=new Pen(Color.FromArgb(120,90,110,150),1f))g.DrawPath(pen,path);}
    float y=y0+pad;using(var ink=new SolidBrush(Color.FromArgb(240,240,244,252)))using(var dim=new SolidBrush(Color.FromArgb(230,190,200,218)))for(int i=0;i<lines.Length;i++){g.DrawString(lines[i],i==0?tipBold:tipFont,i==0?ink:dim,x0+pad,y);y+=sizes[i].Height;}
    return box.Bottom;
   }
@@ -1278,7 +1396,7 @@ namespace ModePulse {
    // Open, the list takes at most about 40% of the map height; the rest is "and N more".
    int n=open?Math.Max(1,Math.Min(SideQuests.Count,(int)(Math.Min(Height-top-80*k,Height*0.4f)/rowH))):0;int rest=SideQuests.Count-n;if(open&&rest>0&&n>1){n--;rest++;}
    var box=new RectangleF(x0,top,w,open?pad*2+head+n*rowH+(rest>0?line+4*k:0):pad*2+head-6*k);
-   Theme.Round(g,box,10,Color.FromArgb(215,14,18,26),Color.FromArgb(120,90,110,150),1f);
+   Theme.Round(g,box,10,Color.FromArgb(215,12,21,44),Color.FromArgb(120,90,110,150),1f);
    sideHead=new RectangleF(box.X+4*k,box.Y+3*k,box.Width-8*k,pad*2+head-12*k);if(sideHeadHover)Theme.Round(g,sideHead,8,Color.FromArgb(40,120,150,210),Color.FromArgb(0,0,0,0),1f);
    {float cx=box.Right-pad-6*k,cy=box.Y+pad+tipBold.GetHeight(g)/2;using(var pen=new Pen(Color.FromArgb(220,190,200,218),1.6f*k){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
     if(open)g.DrawLines(pen,new[]{new PointF(cx-4*k,cy-2*k),new PointF(cx,cy+2*k),new PointF(cx+4*k,cy-2*k)});else g.DrawLines(pen,new[]{new PointF(cx-2*k,cy-4*k),new PointF(cx+2*k,cy),new PointF(cx-2*k,cy+4*k)});}
@@ -1301,7 +1419,7 @@ namespace ModePulse {
    using(var f=BlueAshUi.UiFont.New(I18n.FontName,9.5f,FontStyle.Bold)){
     var widths=Floors.Select(fl=>Math.Max(44*k,g.MeasureString(I18n.Text(fl.Key),f).Width+2*pad)).ToList();float total=widths.Sum()+gap*(Floors.Count-1)+8*k;
     var bar=new RectangleF((Width-total)/2,kindTop>0?kindTop-h-16*k:Height-h-40*k,total,h+8*k);
-    using(var bg=new SolidBrush(Color.FromArgb(225,10,16,32)))using(var edge=new Pen(Color.FromArgb(120,90,120,170),1f))Theme.Round(g,bar,bar.Height/2,bg.Color,edge.Color,1f);
+    using(var bg=new SolidBrush(Color.FromArgb(225,11,19,40)))using(var edge=new Pen(Color.FromArgb(120,90,120,170),1f))Theme.Round(g,bar,bar.Height/2,bg.Color,edge.Color,1f);
     float x=bar.X+4*k;
     for(int i=0;i<Floors.Count;i++){var r=new RectangleF(x,bar.Y+4*k,widths[i],h);floorRects.Add(r);
      if(i==FloorIndex)using(var on=new SolidBrush(Theme.Accent))Theme.Round(g,r,h/2,on.Color,on.Color,0f);
@@ -1316,7 +1434,7 @@ namespace ModePulse {
   public string Credit="";
   void DrawCredit(Graphics g){if(Credit.Length==0)return;float k=DeviceDpi/96f;
    using(var f=BlueAshUi.UiFont.New("Segoe UI",7.5f)){var sz=g.MeasureString(Credit,f);var r=new RectangleF(Width-sz.Width-14*k,Height-sz.Height-8*k,sz.Width+8*k,sz.Height+2*k);
-    using(var bg=new SolidBrush(Color.FromArgb(170,7,12,27)))g.FillRectangle(bg,r);using(var ink=new SolidBrush(Color.FromArgb(190,200,210,225)))g.DrawString(Credit,f,ink,r.X+4*k,r.Y+1*k);}}
+    using(var bg=new SolidBrush(Color.FromArgb(170,8,14,31)))g.FillRectangle(bg,r);using(var ink=new SolidBrush(Color.FromArgb(190,200,210,225)))g.DrawString(Credit,f,ink,r.X+4*k,r.Y+1*k);}}
   protected override void OnPaint(PaintEventArgs e){
    var g=e.Graphics;if(MapImage==null||Width<1||Height<1){using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,ClientRectangle);return;}
    var o=Origin;float s=Scale;bool sameView=cache!=null&&cacheSize==Size&&cacheZoom==Zoom;
@@ -1367,7 +1485,7 @@ namespace ModePulse {
    if(Pins.Count>0)foreach(var p in Pins)if(p.Kind=="quest"&&(questHot.Length==0||!Hot(p))){var at=ToScreen(p);DrawQuest(g,at.X,at.Y,Radius*0.55f,p.Count);}
    // A quest row (or its eye) hovered in the side panel: the rest of the map dims and that quest's marks (hidden ones too)
    // come up large with a wave at each spot, so it is plain which marks the eye turns off.
-   if(questHot.Length>0){var hot=HotPins();if(hot.Count>0){using(var dim=new SolidBrush(Color.FromArgb(120,4,8,18)))g.FillRectangle(dim,ClientRectangle);
+   if(questHot.Length>0){var hot=HotPins();if(hot.Count>0){using(var dim=new SolidBrush(Color.FromArgb(120,6,9,21)))g.FillRectangle(dim,ClientRectangle);
     foreach(var p in hot){var at=ToScreen(p);DrawWave(g,at.X,at.Y,Radius*0.7f,1400,Color.FromArgb(255,90,190,255));}foreach(var p in hot){var at=ToScreen(p);DrawQuest(g,at.X,at.Y,QuestR(p),p.Count);}}}
    if(MeShown&&MeGhost&&!string.IsNullOrEmpty(MeFloor))DrawGhost(g);if(MeShown)DrawMe(g);else if((Available.Count>0||HighlightRef.Length>0)&&!pulse.Enabled)pulse.Start();
    foreach(var p in Pins)if(IsHighlighted(p))DrawFocusedKey(g,p,unchecked(Environment.TickCount-keyJumpAt));DrawKindRings(g);
@@ -1419,24 +1537,24 @@ namespace ModePulse {
    float s=Radius*0.74f,b=s*0.55f;var c=Story.ColorOf(p.Chapter);bool done=p.Story=="done",locked=p.Story=="locked";
    if(p.Story=="next")DrawWave(g,x,y,s*0.9f,2400,c);
    if(storyBadge==null||storyGlyphSize!=s){if(storyBadge!=null)storyBadge.Dispose();storyGlyphSize=s;storyBadge=new Font("Segoe MDL2 Assets",b*1.05f,GraphicsUnit.Pixel);}
-   var fill=locked?Color.FromArgb(255,70,76,90):done?Color.FromArgb(150,c):c;
+   var fill=locked?Color.FromArgb(255,56,75,130):done?Color.FromArgb(150,c):c;
    using(var path=new GraphicsPath()){var pts=new[]{new PointF(x,y-s*1.25f),new PointF(x+s*1.25f,y),new PointF(x,y+s*1.25f),new PointF(x-s*1.25f,y)};path.AddPolygon(pts);
     using(var halo=new Pen(Color.FromArgb(220,0,0,0),4.2f){LineJoin=LineJoin.Round})g.DrawPath(halo,path);using(var br=new SolidBrush(fill))g.FillPath(br,path);
     using(var rim=new Pen(locked?c:Color.FromArgb(done?150:245,255,255,255),locked?2f:1.5f){LineJoin=LineJoin.Round})g.DrawPath(rim,path);}
    using(var sf=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})using(var ink=new SolidBrush(Color.FromArgb(done?170:255,255,255,255))){
     StoryIcon.Draw(g,p.Chapter,x,y,s*1.3f,ink);
     float bx=x+s*0.9f,by=y+s*0.9f;string glyph=p.Story=="next"?"":done?"":locked?"":null;
-    if(glyph!=null||p.Branch){Color back=done?Color.FromArgb(255,0,150,80):locked?Color.FromArgb(255,24,28,38):Color.White;
+    if(glyph!=null||p.Branch){Color back=done?Color.FromArgb(255,0,150,80):locked?Color.FromArgb(255,20,33,71):Color.White;
      using(var bb=new SolidBrush(back))using(var be=new Pen(Color.FromArgb(220,0,0,0),1.6f)){g.FillEllipse(bb,bx-b,by-b,2*b,2*b);g.DrawEllipse(be,bx-b,by-b,2*b,2*b);}
-     if(p.Branch&&!done&&!locked){using(var fork=new Pen(Color.FromArgb(255,20,24,34),Math.Max(1.4f,b*0.22f)){StartCap=LineCap.Round,EndCap=LineCap.Round}){g.DrawLine(fork,bx,by+b*0.55f,bx,by);g.DrawLine(fork,bx,by,bx-b*0.45f,by-b*0.5f);g.DrawLine(fork,bx,by,bx+b*0.45f,by-b*0.5f);}}
+     if(p.Branch&&!done&&!locked){using(var fork=new Pen(Color.FromArgb(255,17,28,60),Math.Max(1.4f,b*0.22f)){StartCap=LineCap.Round,EndCap=LineCap.Round}){g.DrawLine(fork,bx,by+b*0.55f,bx,by);g.DrawLine(fork,bx,by,bx-b*0.45f,by-b*0.5f);g.DrawLine(fork,bx,by,bx+b*0.45f,by-b*0.5f);}}
      else using(var gi=new SolidBrush(done||locked?Color.White:c))g.DrawString(glyph,storyBadge,gi,new RectangleF(bx-b,by-b,2*b,2*b),sf);}
-    if(p.Count>1){var n=p.Count.ToString();using(var plate=new SolidBrush(Color.FromArgb(230,12,14,20)))g.FillEllipse(plate,x+s*0.55f,y-s*1.45f,b*1.7f,b*1.7f);g.DrawString(n,pinFont,Brushes.White,new RectangleF(x+s*0.55f,y-s*1.45f,b*1.7f,b*1.7f),sf);}}
+    if(p.Count>1){var n=p.Count.ToString();using(var plate=new SolidBrush(Color.FromArgb(230,11,16,29)))g.FillEllipse(plate,x+s*0.55f,y-s*1.45f,b*1.7f,b*1.7f);g.DrawString(n,pinFont,Brushes.White,new RectangleF(x+s*0.55f,y-s*1.45f,b*1.7f,b*1.7f),sf);}}
    if(StoryFocus.Length>0&&(","+p.Ref+",").Contains(","+StoryFocus+","))using(var ring=new Pen(Color.White,2.4f))using(var halo2=new Pen(Color.FromArgb(200,0,0,0),5f)){float rr=s*2.1f;g.DrawEllipse(halo2,x-rr,y-rr,2*rr,2*rr);g.DrawEllipse(ring,x-rr,y-rr,2*rr,2*rr);}
   }
   // Bottom-left chip "? N story objectives on this map without a spot": opens them in the story card.
   void DrawStoryChip(Graphics g){storyChip=Rectangle.Empty;if(StoryUnknown.Length==0)return;int n=StoryUnknown.Split(',').Length;var text="?  "+I18n.Format("위치 미확인 스토리 목표 {0}개",n);
    var size=g.MeasureString(text,tipFont);var box=new RectangleF(10,kindTop>0?kindTop-size.Height-20:Height-size.Height-26,size.Width+20,size.Height+12);storyChip=Rectangle.Ceiling(box);
-   Theme.Round(g,box,8,Color.FromArgb(225,14,18,26),Color.FromArgb(160,120,140,180),1f);using(var ink=new SolidBrush(Color.FromArgb(240,230,236,248)))g.DrawString(text,tipFont,ink,box.X+10,box.Y+6);}
+   Theme.Round(g,box,8,Color.FromArgb(225,12,21,44),Color.FromArgb(160,120,140,180),1f);using(var ink=new SolidBrush(Color.FromArgb(240,230,236,248)))g.DrawString(text,tipFont,ink,box.X+10,box.Y+6);}
   // Centre and zoom on the marker holding this story step; false when it is not on this map.
   public bool FocusStory(string id){
    if(MapImage==null||string.IsNullOrEmpty(id))return false;foreach(var p in Pins){if(p.Kind!="story"||(","+p.Ref+",").IndexOf(","+id+",",StringComparison.Ordinal)<0)continue;
@@ -1545,7 +1663,7 @@ namespace ModePulse {
    float w=s*1.9f,h=s*1.25f;var r=new RectangleF(x-w/2,y-h/2,w,h);float c=Math.Max(2f,s*0.3f);
    using(var path=new GraphicsPath()){path.AddArc(r.X,r.Y,c,c,180,90);path.AddArc(r.Right-c,r.Y,c,c,270,90);path.AddArc(r.Right-c,r.Bottom-c,c,c,0,90);path.AddArc(r.X,r.Bottom-c,c,c,90,90);path.CloseFigure();
     using(var halo=new Pen(Color.FromArgb(220,0,0,0),Math.Max(2.6f,s*0.45f)))g.DrawPath(halo,path);using(var fill=new SolidBrush(Color.FromArgb(255,64,196,236)))g.FillPath(fill,path);}
-   using(var stripe=new SolidBrush(Color.FromArgb(255,24,28,36)))g.FillRectangle(stripe,r.X,r.Y+h*0.22f,w,h*0.22f);
+   using(var stripe=new SolidBrush(Color.FromArgb(255,20,32,71)))g.FillRectangle(stripe,r.X,r.Y+h*0.22f,w,h*0.22f);
    using(var chip=new SolidBrush(Color.FromArgb(255,240,190,60)))g.FillRectangle(chip,r.X+w*0.14f,r.Y+h*0.56f,w*0.24f,h*0.26f);
   }
   // Small gold key lying across the spot (bow on the left, bit on the right), dark halo; kept smaller than the other markers.
@@ -1694,14 +1812,15 @@ namespace ModePulse {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,int msg,IntPtr w,string l);
   [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h,string app,string id);
   // ---- 퀘스트 tab: this map's active quests, an eye per row hides one from the map (Story.HiddenQuests); hidden rows stay, faded.
-  public class QuestRow{public string Id="",Name="",Sub="";public bool Hidden,Added;}
+  public class QuestRow{public string Id="",Name="",Sub="",En="",Trader="";public bool Hidden,Added;}
   public event EventHandler<KeyLocationEventArgs> QuestOpen,QuestToggle,QuestAdd;public event EventHandler QuestHoverChanged,QuestRescan;public string QuestHover="";
   // Every quest of this mode not on the list yet, for the add box (asked when the box is typed in).
   public Func<List<QuestRow>> QuestCandidates;List<QuestRow> candidates;
   string emptyRaw="";
   // Break at spaces ourselves: the label (GDI) cuts Korean words in the middle.
-  static string Wrap(string text,Font f,int width){if(width<20)return text;var sb=new System.Text.StringBuilder();foreach(var para in text.Split('\n')){var line="";foreach(var w in para.Split(' ')){var t=line.Length==0?w:line+" "+w;if(line.Length>0&&TextRenderer.MeasureText(t,f).Width>width-4){sb.Append(line).Append('\n');line=w;}else line=t;}sb.Append(line).Append('\n');}return sb.ToString().TrimEnd('\n');}
-  readonly Panel keyAll=new Panel();bool keyAllHot;int allCount;string AllText{get{return I18n.Text("모든 맵")+(allCount>0?" "+allCount:"");}}readonly CueBox qSearch=new CueBox();readonly ListBox qFound=new ListBox();readonly Panel qSync=new Panel();bool syncHot;
+  // Lines broken at spaces (Windows breaks Korean inside words).
+  internal static string Wrap(string text,Font f,int width){if(width<20)return text;var sb=new System.Text.StringBuilder();foreach(var para in text.Split('\n')){var line="";foreach(var w in para.Split(' ')){var t=line.Length==0?w:line+" "+w;if(line.Length>0&&TextRenderer.MeasureText(t,f).Width>width-4){sb.Append(line).Append('\n');line=w;}else line=t;}sb.Append(line).Append('\n');}return sb.ToString().TrimEnd('\n');}
+  readonly Panel keyAll=new Panel();bool keyAllHot;int allCount;string AllText{get{return I18n.Text("모든 맵")+(allCount>0?" "+allCount:"");}}readonly CueBox qSearch=new CueBox();readonly ListBox qFound=new ListBox();readonly Panel qFrame=new Panel(),qHead=new Panel();int foundCount; /* search results float in a framed card so they never read as the quest list */readonly Panel qSync=new Panel();bool syncHot;
   readonly Panel tabs=new Panel();readonly Label qTitle=new Label(),qEmpty=new Label();readonly ListBox qList=new ListBox();readonly ToolTip qTip=new ToolTip();
   List<QuestRow> qRows=new List<QuestRow>();bool keysOn=true,questsOn;static bool keyTab;int keyCount;string qTipText="";
   bool KeyView{get{return keysOn&&(!questsOn||keyTab);}}
@@ -1709,9 +1828,11 @@ namespace ModePulse {
    qRows.Sort((a,b)=>a.Hidden!=b.Hidden?(a.Hidden?1:-1):string.Compare(a.Name,b.Name,StringComparison.CurrentCulture));
    qList.BeginUpdate();qList.Items.Clear();foreach(var r in qRows)qList.Items.Add(r);qList.EndUpdate();if(qList.Items.Count>0)qList.TopIndex=Math.Min(top,qList.Items.Count-1);
    int hidden=qRows.FindAll(r=>r.Hidden).Count;qTitle.Text=I18n.Format("이 맵 진행 중 {0}개",qRows.Count-hidden)+(hidden>0?"  ·  "+I18n.Format("숨김 {0}개",hidden):"");
-   qEmpty.Visible=qRows.Count==0;candidates=null;if(qFound.Visible)FindQuest();ShowTab();}
+   if(hidden>0&&qTitle.Width>0&&TextRenderer.MeasureText(qTitle.Text,TitleTiny).Width>qTitle.Width-4)qTitle.Text=I18n.Format("이 맵 진행 중 {0}개",qRows.Count-hidden); /* long languages: the hidden rows still say so themselves */
+   FitTitle();
+   qEmpty.Visible=qRows.Count==0;candidates=null;if(qFrame.Visible)FindQuest();ShowTab();}
   void ShowTab(){bool k=KeyView,q=questsOn&&!k;foreach(var c in new Control[]{title,search,list,keyAll})c.Visible=k;empty.Visible=k&&list.Items.Count==0;if(empty.Visible)empty.BringToFront();if(!k)found.Visible=false;
-   qTitle.Visible=q;qList.Visible=q;qEmpty.Visible=q&&qRows.Count==0;qSearch.Visible=q;qSync.Visible=q;if(!q)qFound.Visible=false;tabs.Visible=keysOn&&questsOn;OnResize(EventArgs.Empty);tabs.Invalidate();}
+   qTitle.Visible=q;qList.Visible=q&&!qFrame.Visible;qEmpty.Visible=q&&!qFrame.Visible&&qRows.Count==0;qSearch.Visible=q;qSync.Visible=q;if(!q)qFrame.Visible=false;tabs.Visible=keysOn&&questsOn;OnResize(EventArgs.Empty);tabs.Invalidate();}
   int EyeWidth{get{return (int)(34*K);}}
   void QuestHot(Point at){int i=qList.IndexFromPoint(at);var row=i>=0&&qList.GetItemRectangle(i).Contains(at)?(QuestRow)qList.Items[i]:null;bool eye=row!=null&&at.X>=qList.Width-EyeWidth;
    var id=row!=null?row.Id:"";qList.Cursor=row!=null?Cursors.Hand:Cursors.Default;
@@ -1728,10 +1849,11 @@ namespace ModePulse {
   void DrawQuestRow(object s,DrawItemEventArgs e){if(e.Index<0)return;var row=(QuestRow)qList.Items[e.Index];var r=e.Bounds;var g=e.Graphics;bool hot=row.Id==QuestHover;
    using(var bg=new SolidBrush(hot?Theme.Hover:Well))g.FillRectangle(bg,r);using(var sep=new Pen(Line))g.DrawLine(sep,r.Left,r.Bottom-1,r.Right,r.Bottom-1);
    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;float k=K;int d=(int)(22*k),cx=r.Left+(int)(8*k),cy=r.Top+(r.Height-d)/2;
+   var face=TraderFace(row.Trader);if(face!=null){d=(int)(34*k);cy=r.Top+(r.Height-d)/2;DrawFace(g,face,new Rectangle(cx,cy,d,d),row.Hidden,false,k);}else{
    var blue=row.Hidden?Color.FromArgb(70,90,130):Color.FromArgb(24,140,255);using(var b=new SolidBrush(blue))g.FillEllipse(b,cx,cy,d,d);using(var p=new Pen(Color.FromArgb(row.Hidden?110:230,255,255,255),1.4f*k))g.DrawEllipse(p,cx,cy,d,d);
-   using(var w=new SolidBrush(row.Hidden?Muted:Color.White)){float bw=d*0.16f,mx=cx+d/2f;g.FillRectangle(w,mx-bw/2,cy+d*0.2f,bw,d*0.38f);g.FillEllipse(w,mx-bw*0.65f,cy+d*0.66f,bw*1.3f,bw*1.3f);} // "!" drawn, so it sits in the middle
+   using(var w=new SolidBrush(row.Hidden?Muted:Color.White)){float bw=d*0.16f,mx=cx+d/2f;g.FillRectangle(w,mx-bw/2,cy+d*0.2f,bw,d*0.38f);g.FillEllipse(w,mx-bw*0.65f,cy+d*0.66f,bw*1.3f,bw*1.3f);}} // "!" drawn, so it sits in the middle
    int tx=cx+d+(int)(8*k),right=r.Right-EyeWidth;var ink=row.Hidden?Muted:Ink;
-   TextRenderer.DrawText(g,row.Name,RowBold,new Rectangle(tx,r.Top+(int)(6*k),right-tx,(int)(22*k)),ink,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   TextRenderer.DrawText(g,row.Name,Fit(g,row.Name,right-tx,RowBold,FitBold),new Rectangle(tx,r.Top+(int)(6*k),right-tx,(int)(22*k)),ink,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
    TextRenderer.DrawText(g,row.Hidden?I18n.Text("지도에서 숨김"):row.Sub,RowSmall,new Rectangle(tx,r.Top+(int)(28*k),right-tx,(int)(21*k)),row.Hidden?Color.FromArgb(130,Muted):Muted,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
    int ew=(int)(28*k);var er=new Rectangle(r.Right-EyeWidth+(EyeWidth-ew)/2,r.Top+(r.Height-ew)/2,ew,ew);if(row.Added)DrawRemove(g,er,hot&&eyeHot,k);else EyeIcon.Draw(g,er,!row.Hidden,hot&&eyeHot,k);}
   static void DrawRemove(Graphics g,Rectangle r,bool hot,float k){if(hot)using(var b=new SolidBrush(Theme.Hover))g.FillEllipse(b,r);float c=r.Width*0.22f;
@@ -1746,16 +1868,29 @@ namespace ModePulse {
     double a=-60*Math.PI/180;float ex=x+d/2+(float)(Math.Cos(a)*d/2),ey=y+d/2+(float)(Math.Sin(a)*d/2);g.DrawLine(p,ex,ey,ex-4.5f*k,ey-0.5f*k);g.DrawLine(p,ex,ey,ex+0.5f*k,ey+4.5f*k);}}
   void FindQuest(){var q=qSearch.Text.Trim();qFound.BeginUpdate();qFound.Items.Clear();
    if(q.Length>0){if(candidates==null)try{candidates=QuestCandidates!=null?QuestCandidates():new List<QuestRow>();}catch{candidates=new List<QuestRow>();}
-    foreach(var c in candidates)if(c.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0){qFound.Items.Add(c);if(qFound.Items.Count>=40)break;}
+    foreach(var c in candidates)if(c.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0||c.En.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0) /* English too: many players know quests by their English names */{qFound.Items.Add(c);if(qFound.Items.Count>=40)break;}
     if(qFound.Items.Count==0)qFound.Items.Add(new QuestRow{Name=I18n.Text("찾는 퀘스트가 없습니다")});}
-   qFound.EndUpdate();qFound.Visible=q.Length>0;if(qFound.Visible){qFound.BringToFront();qFound.Height=Math.Max(qFound.ItemHeight,Math.Min(Height-qSearch.Bottom-10,qFound.ItemHeight*Math.Max(1,Math.Min(7,qFound.Items.Count))+2));}}
-  void AddQuest(QuestRow c){if(c.Id.Length==0)return;qSearch.Text="";qFound.Visible=false;if(QuestAdd!=null)QuestAdd(this,new KeyLocationEventArgs(c.Id,""));}
+   foundCount=0;foreach(QuestRow c in qFound.Items)if(c.Id.Length>0)foundCount++;
+   qFound.EndUpdate();qFrame.Visible=q.Length>0;qList.Visible=!qFrame.Visible;qEmpty.Visible=!qFrame.Visible&&qRows.Count==0; /* while searching only the results show, so they never read as the quest list */if(qFrame.Visible){qFrame.BringToFront();qHead.Invalidate();qFrame.Height=FrameHeight();}}
+  // All results when they fit under the search box (the list is hidden meanwhile); only more than that scroll.
+  int FrameHeight(){int b=FrameEdge,room=Height-qSearch.Bottom-(int)(4*K)-(int)(10*K)-qHead.Height-2*b;return Math.Max(qFound.ItemHeight,Math.Min(room,qFound.ItemHeight*Math.Max(1,qFound.Items.Count)))+qHead.Height+2*b;}
+  int FrameEdge{get{return Math.Max(1,(int)Math.Round(1.5f*K));}}
+  static readonly Color FoundBack=Color.FromArgb(27,46,98),FoundHead=Color.FromArgb(30,58,128);
+  void DrawFoundHead(object s,PaintEventArgs e){var g=e.Graphics;float k=K;var r=qHead.ClientRectangle;int x=(int)(10*k);
+   TextRenderer.DrawText(g,"+",RowBold,new Rectangle(x,0,(int)(16*k),r.Height),Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+   var head=string.Format(I18n.Text("추가할 퀘스트 {0}개"),foundCount);int hw=r.Width-x-(int)(24*k);
+   TextRenderer.DrawText(g,head,Fit(g,head,hw,RowBold,FitBold),new Rectangle(x+(int)(18*k),0,hw,r.Height),Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+  void AddQuest(QuestRow c){if(c.Id.Length==0)return;qSearch.Text="";qFrame.Visible=false;if(QuestAdd!=null)QuestAdd(this,new KeyLocationEventArgs(c.Id,""));}
   void DrawFoundQuest(object s,DrawItemEventArgs e){if(e.Index<0)return;var c=(QuestRow)qFound.Items[e.Index];var r=e.Bounds;var g=e.Graphics;bool sel=(e.State&DrawItemState.Selected)!=0&&c.Id.Length>0;
-   using(var b=new SolidBrush(sel?Theme.Hover:Well))g.FillRectangle(b,r);float k=K;int x=r.Left+(int)(10*k);
+   using(var b=new SolidBrush(sel?Theme.Hover:FoundBack))g.FillRectangle(b,r);if(e.Index>0)using(var p=new Pen(Line))g.DrawLine(p,r.Left+(int)(10*K),r.Top,r.Right-(int)(10*K),r.Top);float k=K;int x=r.Left+(int)(10*k);
    if(c.Id.Length==0){TextRenderer.DrawText(g,c.Name,RowSmall,new Rectangle(x,r.Top,r.Width-x,r.Height),Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);return;}
-   TextRenderer.DrawText(g,"+",RowBold,new Rectangle(x,r.Top,(int)(16*k),r.Height),Accent,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);x+=(int)(18*k);
-   TextRenderer.DrawText(g,c.Name,RowBold,new Rectangle(x,r.Top+(int)(6*k),r.Right-x-(int)(6*k),(int)(22*k)),Ink,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-   TextRenderer.DrawText(g,c.Sub,RowSmall,new Rectangle(x,r.Top+(int)(28*k),r.Right-x-(int)(6*k),(int)(21*k)),Muted,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+   var face=TraderFace(c.Trader);if(face!=null){int fd=(int)(34*k);DrawFace(g,face,new Rectangle(x,r.Top+(r.Height-fd)/2,fd,fd),false,true,k);x+=fd+(int)(8*k);}
+   else{TextRenderer.DrawText(g,"+",RowBold,new Rectangle(x,r.Top,(int)(16*k),r.Height),Accent,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);x+=(int)(18*k);}
+   int fw=r.Right-x-(int)(8*k);TextRenderer.DrawText(g,c.Name,Fit(g,c.Name,fw,RowBold,FitBold),new Rectangle(x,r.Top+(int)(6*k),fw,(int)(22*k)),Ink,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+   TextRenderer.DrawText(g,c.Sub,Fit(g,c.Sub,fw,RowSmall,FitSmall),new Rectangle(x,r.Top+(int)(28*k),fw,(int)(21*k)),Muted,TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+  /* part numbers sit at the end of quest names (" - Part 2"), so shrink a long name before cutting it */
+  static Font Fit(Graphics g,string t,int w,Font f,Font[] smaller){if(TextRenderer.MeasureText(g,t,f,new Size(9999,99),TextFormatFlags.NoPrefix).Width<=w)return f;foreach(var s in smaller)if(TextRenderer.MeasureText(g,t,s,new Size(9999,99),TextFormatFlags.NoPrefix).Width<=w)return s;return smaller[smaller.Length-1];}
+  static readonly Font[] FitBold={new Font("Malgun Gothic",8.5f,FontStyle.Bold),new Font("Malgun Gothic",7.5f,FontStyle.Bold)},FitSmall={new Font("Malgun Gothic",7.5f),new Font("Malgun Gothic",7f)};
   static readonly Font TabFont=new Font("Malgun Gothic",9.5f,FontStyle.Bold),RowBold=new Font("Malgun Gothic",9.5f,FontStyle.Bold),RowSmall=new Font("Malgun Gothic",8.5f);
   public KeyPanel(){
    BackColor=Back;
@@ -1763,7 +1898,7 @@ namespace ModePulse {
    typeof(Panel).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(tabs,true,null);
    qTitle.ForeColor=Ink;qTitle.AutoSize=false;qTitle.TextAlign=ContentAlignment.MiddleLeft;qTitle.Font=TitleFont;
    qEmpty.ForeColor=Muted;qEmpty.AutoSize=false;qEmpty.Font=EmptyFont;qEmpty.Text=I18n.Text("이 맵에서 진행 중인 퀘스트가 없습니다.");
-   qList.DrawMode=DrawMode.OwnerDrawFixed;qList.BackColor=Well;qList.ForeColor=Ink;qList.BorderStyle=BorderStyle.None;qList.IntegralHeight=false;qList.DrawItem+=DrawQuestRow;foreach(var b in new[]{qList,list})b.HandleCreated+=(s,e)=>{try{SetWindowTheme(((Control)s).Handle,"DarkMode_Explorer",null);}catch{}}; // dark scrollbars
+   qList.DrawMode=DrawMode.OwnerDrawFixed;qList.BackColor=Well;qList.ForeColor=Ink;qList.BorderStyle=BorderStyle.None;qList.IntegralHeight=false;qList.DrawItem+=DrawQuestRow;foreach(var b in new[]{qList,list,qFound})b.HandleCreated+=(s,e)=>{try{SetWindowTheme(((Control)s).Handle,"DarkMode_Explorer",null);}catch{}}; // dark scrollbars
    qList.MouseMove+=(s,e)=>QuestHot(e.Location);qList.MouseLeave+=delegate{eyeHot=false;if(QuestHover.Length>0){QuestHover="";if(QuestHoverChanged!=null)QuestHoverChanged(this,EventArgs.Empty);}qList.Invalidate();};
    qList.MouseWheel+=delegate{if(IsHandleCreated)BeginInvoke((Action)(()=>QuestHot(qList.PointToClient(MousePosition))));};
    qList.MouseClick+=(s,e)=>{int i=qList.IndexFromPoint(e.Location);if(i<0||!qList.GetItemRectangle(i).Contains(e.Location))return;var row=(QuestRow)qList.Items[i];
@@ -1772,14 +1907,17 @@ namespace ModePulse {
    qSync.Paint+=DrawSync;qSync.Cursor=Cursors.Hand;qSync.MouseEnter+=delegate{syncHot=true;qSync.Invalidate();};qSync.MouseLeave+=delegate{syncHot=false;qSync.Invalidate();};qTip.SetToolTip(qSync,I18n.Text("퀘스트 기록 다시 읽기"));
    qSync.Click+=delegate{if(QuestRescan!=null)QuestRescan(this,EventArgs.Empty);};typeof(Panel).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(qSync,true,null);
    qSearch.BackColor=Well;qSearch.ForeColor=Ink;qSearch.BorderStyle=BorderStyle.FixedSingle;qSearch.Cue=I18n.Text("기록에 없는 퀘스트 직접 추가");
-   qFound.DrawMode=DrawMode.OwnerDrawFixed;qFound.BackColor=Well;qFound.ForeColor=Ink;qFound.BorderStyle=BorderStyle.FixedSingle;qFound.IntegralHeight=false;qFound.DrawItem+=DrawFoundQuest;qFound.Visible=false;
+   qFound.DrawMode=DrawMode.OwnerDrawFixed;qFound.BackColor=FoundBack;qFound.ForeColor=Ink;qFound.BorderStyle=BorderStyle.None;qFound.IntegralHeight=false;qFound.DrawItem+=DrawFoundQuest;qFound.Dock=DockStyle.Fill;
+   qHead.Dock=DockStyle.Top;qHead.BackColor=FoundHead;qHead.Paint+=DrawFoundHead;qFrame.BackColor=Theme.Accent;qFrame.Visible=false;qFrame.Controls.Add(qFound);qFrame.Controls.Add(qHead);
    qSearch.TextChanged+=delegate{FindQuest();};
-   qSearch.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Down&&qFound.Visible&&qFound.Items.Count>0){qFound.Focus();qFound.SelectedIndex=0;e.Handled=true;}
-    else if(e.KeyCode==Keys.Enter&&qFound.Visible&&qFound.Items.Count>0){AddQuest((QuestRow)qFound.Items[0]);e.Handled=true;e.SuppressKeyPress=true;}
+   // The wheel reaches the search box (focus) when Windows does not scroll the window under the cursor: it scrolls the results.
+   qSearch.MouseWheel+=(s,e)=>{if(!qFrame.Visible||qFound.Items.Count==0)return;int lines=Math.Max(1,SystemInformation.MouseWheelScrollLines)*Math.Sign(e.Delta);qFound.TopIndex=Math.Max(0,Math.Min(qFound.Items.Count-1,qFound.TopIndex-lines));};
+   qSearch.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Down&&qFrame.Visible&&qFound.Items.Count>0){qFound.Focus();qFound.SelectedIndex=0;e.Handled=true;}
+    else if(e.KeyCode==Keys.Enter&&qFrame.Visible&&qFound.Items.Count>0){AddQuest((QuestRow)qFound.Items[0]);e.Handled=true;e.SuppressKeyPress=true;}
     else if(e.KeyCode==Keys.Escape&&qSearch.Text.Length>0){qSearch.Text="";e.Handled=true;e.SuppressKeyPress=true;}};
    qFound.MouseClick+=(s,e)=>{int i=qFound.IndexFromPoint(e.Location);if(i>=0)AddQuest((QuestRow)qFound.Items[i]);};
    qFound.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter&&qFound.SelectedIndex>=0){AddQuest((QuestRow)qFound.Items[qFound.SelectedIndex]);e.Handled=true;}};
-   Controls.AddRange(new Control[]{qSync,qSearch,qFound});qSync.Visible=qSearch.Visible=false;qFound.BringToFront();
+   Controls.AddRange(new Control[]{qSync,qSearch,qFrame});qSync.Visible=qSearch.Visible=false;qFrame.BringToFront();
    title.ForeColor=Ink;title.AutoSize=false;title.TextAlign=ContentAlignment.MiddleLeft;
    keyAll.Paint+=DrawKeyAll;keyAll.Cursor=Cursors.Hand;keyAll.MouseEnter+=delegate{keyAllHot=true;keyAll.Invalidate();};keyAll.MouseLeave+=delegate{keyAllHot=false;keyAll.Invalidate();};qTip.SetToolTip(keyAll,I18n.Text("다른 맵에서 쓰는 등록 열쇠도 보기"));
    keyAll.Click+=delegate{Story.AllKeysList=!Story.AllKeysList;Story.Save();Fill();};typeof(Panel).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(keyAll,true,null);Controls.Add(keyAll);
@@ -1807,8 +1945,8 @@ namespace ModePulse {
   protected override void OnResize(EventArgs e){base.OnResize(e);float k=K;int pad=(int)(10*k),w=Width-2*pad;
    int aw=Math.Max((int)(64*k),TextRenderer.MeasureText(I18n.Text("모든 맵")+" 99",RowSmall).Width+(int)(22*k));title.SetBounds(pad,pad,w,(int)(26*k));FitTitle();keyAll.SetBounds(pad+w-aw,pad+(int)(30*k),aw,(int)(28*k));
    search.Font=SearchFont;search.SetBounds(pad,pad+(int)(30*k),w-aw-(int)(6*k),(int)(28*k));
-   int y0=tabs.Visible?pad+(int)(44*k):pad;if(tabs.Visible)tabs.SetBounds(pad,pad,w,(int)(36*k));
-   title.Top+=y0-pad;search.Top+=y0-pad;keyAll.Top+=y0-pad;int sw=(int)(28*k);qTitle.SetBounds(pad,y0,w-sw-(int)(4*k),(int)(26*k));qSync.SetBounds(pad+w-sw,y0-1,sw,sw);qSearch.Font=SearchFont;qSearch.SetBounds(pad,y0+(int)(30*k),w,(int)(28*k));qFound.ItemHeight=(int)(52*k);qFound.SetBounds(pad,qSearch.Bottom+2,w,Math.Min(Height-qSearch.Bottom-pad,qFound.ItemHeight*7+2));int qt=y0+(int)(66*k);qList.ItemHeight=(int)(52*k);qList.SetBounds(pad,qt,w,Math.Max(0,Height-qt-pad));qEmpty.SetBounds(pad,qt,w,(int)(80*k));
+   bool two=keysOn&&questsOn; /* not tabs.Visible: false while the map window is hidden, which left the tabs unplaced over the first rows */int y0=two?pad+(int)(44*k):pad;if(two)tabs.SetBounds(pad,pad,w,(int)(36*k));
+   title.Top+=y0-pad;search.Top+=y0-pad;keyAll.Top+=y0-pad;int sw=(int)(28*k);qTitle.SetBounds(pad,y0,w-sw-(int)(4*k),(int)(26*k));qSync.SetBounds(pad+w-sw,y0-1,sw,sw);qSearch.Font=SearchFont;qSearch.SetBounds(pad,y0+(int)(30*k),w,(int)(28*k));qFound.ItemHeight=(int)(52*k);int fb=FrameEdge;qFrame.Padding=new Padding(fb);qHead.Height=(int)(30*k);qFrame.SetBounds(pad,qSearch.Bottom+(int)(4*k),w,FrameHeight());int qt=y0+(int)(66*k);qList.ItemHeight=(int)(52*k);qList.SetBounds(pad,qt,w,Math.Max(0,Height-qt-pad));qEmpty.SetBounds(pad,qt,w,(int)(80*k));
    list.ItemHeight=(int)(50*k);found.ItemHeight=(int)(40*k);int top=y0+(int)(66*k);
    list.SetBounds(pad,top,w,Height-top-pad);empty.SetBounds(pad,top,w,(int)(120*k));empty.Font=EmptyFont;if(emptyRaw.Length>0)empty.Text=Wrap(emptyRaw,EmptyFont,w);
    found.SetBounds(pad,search.Bottom+2,w,Math.Min(Height-search.Bottom-pad,found.ItemHeight*8+2));base.OnResize(e);}
@@ -1830,8 +1968,8 @@ namespace ModePulse {
   public bool Describe(string id,out string name,out string places,out string description,out string wiki,out bool card){var e=ById(id);name=places=description=wiki="";card=false;if(e==null)return false;name=e.Name;places=Where(e);description=e.Description;wiki=e.Wiki;card=e.Card;return true;}
   // The map in the UI language (quest data mapNames), for the key title ("해안선의 등록된 열쇠 2개").
   // Long map names: a step smaller title instead of a cut one (then an ellipsis).
-  static readonly Font TitleSmall=new Font("Malgun Gothic",9f,FontStyle.Bold);
-  void FitTitle(){var f=TextRenderer.MeasureText(title.Text,TitleFont).Width<=title.Width-4?TitleFont:TitleSmall;if(title.Font!=f)title.Font=f;}
+  static readonly Font TitleSmall=new Font("Malgun Gothic",9f,FontStyle.Bold),TitleTiny=new Font("Malgun Gothic",8f,FontStyle.Bold);
+  void FitTitle(){foreach(var l in new[]{title,qTitle}){var f=TitleFont;foreach(var c in new[]{TitleFont,TitleSmall,TitleTiny}){f=c;if(TextRenderer.MeasureText(l.Text,c).Width<=l.Width-4)break;}if(l.Font!=f)l.Font=f;}}
   string MapName(string id){string n;return mapNames.TryGetValue(id??"",out n)&&n.Length>0?n:I18n.Text("이 맵");}
   void Fill(){
    // This map's keys only, unless 모든 맵 is on (Story.AllKeysList): a key for another map is noise here.
@@ -1868,6 +2006,18 @@ namespace ModePulse {
     if(any&&IsHandleCreated)try{BeginInvoke((Action)(()=>{list.Invalidate();found.Invalidate();}));}catch{}});
    t.IsBackground=true;t.Priority=System.Threading.ThreadPriority.BelowNormal;t.Start();
   }
+  // Trader portraits (tarkov.dev <trader id>.webp, 64 px), cached as icons\trader-<id>.png, fetched once in the background.
+  Image TraderFace(string id){if(string.IsNullOrEmpty(id))return null;Image img;if(icons.TryGetValue("t:"+id,out img))return img;var file=System.IO.Path.Combine(IconDir,"trader-"+id+".png");
+   if(System.IO.File.Exists(file)){try{using(var s=new System.IO.MemoryStream(System.IO.File.ReadAllBytes(file)))img=new Bitmap(Image.FromStream(s));icons["t:"+id]=img;return img;}catch{}}
+   if(fetching.Add("t:"+id)){var t=new System.Threading.Thread(()=>{try{var bytes=FandomMarkers.Webp("https://assets.tarkov.dev/"+id+".webp");System.IO.Directory.CreateDirectory(IconDir);System.IO.File.WriteAllBytes(file,bytes);
+     if(IsHandleCreated)BeginInvoke((Action)(()=>{qList.Invalidate();qFound.Invalidate();}));}catch{}});t.IsBackground=true;t.Start();}
+   return null;}
+  // Rounded portrait with a thin frame and the small blue quest badge, so a row still reads as a quest mark.
+  static void DrawFace(Graphics g,Image face,Rectangle r,bool dim,bool plus,float k){ /* plus: "+" badge on search results (not taken yet), "!" on taken quests */var old=g.InterpolationMode;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+   using(var path=Round(r,(int)(7*k))){var clip=g.Clip;g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);g.DrawImage(face,r);if(dim)using(var b=new SolidBrush(Color.FromArgb(150,Theme.Field)))g.FillRectangle(b,r);g.Clip=clip;
+    using(var p=new Pen(Color.FromArgb(dim?50:90,255,255,255),1f*k))g.DrawPath(p,path);}g.InterpolationMode=old;
+   float bd=13*k,bx=r.Right-bd*0.72f,by=r.Bottom-bd*0.72f;using(var b=new SolidBrush(dim?Color.FromArgb(70,90,130):plus?Color.FromArgb(255,176,102):Color.FromArgb(24,140,255)))g.FillEllipse(b,bx,by,bd,bd); /* + on search results: soft orange, apart from the blue quest mark */using(var p=new Pen(Theme.Field,1.5f*k))g.DrawEllipse(p,bx,by,bd,bd);
+   using(var w=new SolidBrush(dim?Theme.Muted:Color.White)){float bw=bd*0.16f,mx=bx+bd/2f,my=by+bd/2f;if(plus){float a=bd*0.27f;g.FillRectangle(w,mx-a,my-bw/2,2*a,bw);g.FillRectangle(w,mx-bw/2,my-a,bw,2*a);}else{g.FillRectangle(w,mx-bw/2,by+bd*0.2f,bw,bd*0.38f);g.FillEllipse(w,mx-bw*0.65f,by+bd*0.66f,bw*1.3f,bw*1.3f);}}}
   Image Icon(string id){
    Image img;if(icons.TryGetValue(id,out img))return img;
    var dir=System.IO.Path.Combine(DataDir.Folder,"icons");var file=System.IO.Path.Combine(dir,id+".jpg");
@@ -2153,7 +2303,7 @@ namespace ModePulse {
   readonly Label close=new Label{Text="✕",TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand};
   int generation;
   // Set by MapWindow while WebView2 is missing: offers Microsoft's installer (pictures then show on the map).
-  public Action<Button> InstallBrowser;public Func<IDictionary,List<Dictionary<string,object>>> NeededKeys;
+  public Action<Button> InstallBrowser;public Func<IDictionary,List<Dictionary<string,object>>> NeededKeys,Rewards;
   public QuestCard(){BackColor=Theme.Panel;ForeColor=Theme.Ink;Padding=new Padding(1);body.BackColor=Theme.Panel;
    close.ForeColor=Theme.Muted;close.BackColor=Theme.Panel;close.Click+=delegate{Hide();};close.MouseEnter+=delegate{close.ForeColor=Theme.Ink;close.BackColor=Theme.Hover;};close.MouseLeave+=delegate{close.ForeColor=Theme.Muted;close.BackColor=Theme.Panel;};
    Controls.Add(close);Controls.Add(body);}
@@ -2178,6 +2328,11 @@ namespace ModePulse {
      var t="• "+Convert.ToString(st["text"])+(Convert.ToBoolean(st["optional"])?" "+I18n.Text("(선택)"):"");body.Controls.Add(Line(t,9.5f,here?FontStyle.Bold:FontStyle.Regular,here?Theme.AccentText:Theme.Muted));}
     if(NeededKeys!=null){var ks=NeededKeys(q);if(ks.Count>0){body.Controls.Add(Line(I18n.Text("필요한 열쇠"),10f,FontStyle.Bold,Theme.Ink,(int)(10*K)));
      foreach(var k in ks)body.Controls.Add(Line("• "+Convert.ToString(k["name"])+(Convert.ToString(k["need"])=="optional"?" "+I18n.Text("(선택)"):Convert.ToString(k["need"])=="unknown"?" "+I18n.Text("(필요 여부 확인)"):"")+(Convert.ToString(k["map"]).Length>0?" · "+k["map"]:"")+(Convert.ToBoolean(k["mine"])?"  ✓ "+I18n.Text("내 열쇠에 있음"):""),9.5f,FontStyle.Regular,Convert.ToBoolean(k["mine"])?Theme.AccentText:Theme.Muted));}}
+    if(Rewards!=null){var rs=Rewards(q);if(rs.Count>0){body.Controls.Add(Line(I18n.Text("완료 보상"),10f,FontStyle.Bold,Theme.Ink,(int)(10*K)));
+     foreach(var w in rs){var kind=Convert.ToString(w["kind"]);long n=Convert.ToInt64(w["n"]);var where=kind=="barter"?Convert.ToString(w["traderName"]):kind=="craft"?Convert.ToString(w["station"]):"";int lv=w.ContainsKey("level")?Convert.ToInt32(w["level"]):0;
+      body.Controls.Add(Line("• "+Convert.ToString(w["name"])+(n>1?" ×"+n.ToString("N0"):"")+(kind=="item"?"":" · "+I18n.Text(kind=="barter"?"물물교환 해금":"제작 해금")+(where.Length>0?" · "+where:"")+(lv>0?" Lv."+lv:"")),9.5f,FontStyle.Regular,kind=="item"?Theme.Muted:Theme.AccentText));
+      var ins=w.ContainsKey("inputs")?w["inputs"] as IEnumerable:null;if(kind!="item"&&ins!=null){var need=new List<string>();bool money=false;foreach(IDictionary p in ins){money=p.Contains("money");need.Add(Convert.ToString(p["name"])+(money?" ":" ×")+Convert.ToInt64(p["n"]).ToString("N0"));}
+       if(need.Count>0)body.Controls.Add(Line("   "+I18n.Text(money&&need.Count==1?"가격":kind=="barter"?"교환에 필요한 재료":"제작에 필요한 재료")+": "+string.Join(", ",need)+(w.ContainsKey("time")?" · "+Convert.ToString(w["time"]):""),9f,FontStyle.Regular,Theme.Muted));}}}}
     var wiki=q.Contains("wiki")?Convert.ToString(q["wiki"]):"";if(wiki.Length==0)continue;
     var status=Line(I18n.Text("위키 안내를 불러오는 중…"),9f,FontStyle.Regular,Theme.Muted,(int)(10*K));body.Controls.Add(status);
     var open=new ThemeButton{Text=I18n.Text("위키에서 사진 보기"),AutoSize=false,FlatStyle=FlatStyle.Flat,BackColor=Theme.Field,ForeColor=Theme.Ink,Cursor=Cursors.Hand,TabStop=false,Font=BlueAshUi.UiFont.New(I18n.FontName,9.5f),Margin=new Padding(0,(int)(8*K),0,0)};
@@ -2262,9 +2417,10 @@ namespace ModePulse {
     foreach(var o in (q.Contains("steps")?(IEnumerable)q["steps"]:new object[0])){var st=o as IDictionary;if(st==null)continue;bool here=false;foreach(var m in (IEnumerable)st["maps"])if(Convert.ToString(m)==map)here=true;var stText=Convert.ToString(st["text"]);steps.Add(new Dictionary<string,object>{{"text",stText},{"optional",Convert.ToBoolean(st["optional"])},{"here",here},{"spot",spot!=null&&spot.Contains(stText)},{"done",Story.DoneSteps.Contains(Story.StepKey(quests[i].Key,stText))}});texts.Add(stText);}
     int level=q.Contains("level")?Convert.ToInt32(q["level"]):0;var wiki=q.Contains("wiki")?Convert.ToString(q["wiki"]):"";wikis.Add(wiki);
     List<Dictionary<string,object>> keys;try{keys=Quests.NeededKeys(q,owner.QuestLogs,owner.Store,owner.MyKeys);}catch{keys=new List<Dictionary<string,object>>();}foreach(var k in keys)keyWikis[Convert.ToString(k["id"])]=Convert.ToString(k["wiki"]);
-    data.Add(new Dictionary<string,object>{{"id",quests[i].Key},{"keys",keys},{"name",Convert.ToString(q["name"])},{"meta",string.Join(" · ",new List<string>(new[]{traders[i],level>1?I18n.Format("레벨 {0} 이상",level):""}).FindAll(x=>x.Length>0))},{"steps",steps},{"wiki",wiki.Length>0},{"brief",q.Contains("brief")?Convert.ToString(q["brief"]):""}});}
+    List<Dictionary<string,object>> rewards;try{rewards=Quests.Rewards(q,owner.QuestLogs,owner.Store);}catch{rewards=new List<Dictionary<string,object>>();}
+    data.Add(new Dictionary<string,object>{{"id",quests[i].Key},{"keys",keys},{"rewards",rewards},{"name",Convert.ToString(q["name"])},{"meta",string.Join(" · ",new List<string>(new[]{traders[i],level>1?I18n.Format("레벨 {0} 이상",level):""}).FindAll(x=>x.Length>0))},{"steps",steps},{"wiki",wiki.Length>0},{"brief",q.Contains("brief")?Convert.ToString(q["brief"]):""}});}
    var text=new Dictionary<string,object>{{"hide",I18n.Text("지도에서 숨기기")},{"tick",I18n.Text("끝낸 목표는 체크하면 지도에서 사라집니다")},{"goals",I18n.Text("목표")},{"spot",I18n.Text("이 자리 목표")},{"more",I18n.Text("이 퀘스트의 다른 목표 {0}개")},{"optional",I18n.Text("(선택)")},{"loading",I18n.Text("위키 안내를 불러오는 중…")},{"failed",I18n.Text("위키를 불러오지 못했습니다.")},
-    {"guide",I18n.Text("위키 안내")},{"brief",I18n.Text("퀘스트 설명")},{"own",I18n.Text("퀘스트 설명")},{"auto",I18n.Text("위키 안내")},{"keys",I18n.Text("필요한 열쇠")},{"unknown",I18n.Text("(필요 여부 확인)")},{"mine",I18n.Text("내 열쇠에 있음")},{"toggle",I18n.Text("눌러서 내 열쇠 등록·해제")},{"keyLocation",I18n.Text("열쇠 획득처 · 위키 원문")},{"keyLoading",I18n.Text("획득처를 불러오는 중…")},{"open",I18n.Text("위키에서 보기")},{"hint",I18n.Text("사진을 누르면 크게 봅니다.")},{"source",I18n.Text("출처: Escape from Tarkov Wiki (Fandom) · CC BY-SA")},{"close",I18n.Text("닫기 (Esc)")},{"aiWorking",I18n.Text("번역하는 중…")},{"aiOffer",I18n.Text("번역하기 (처음 한 번 약 2.5GB 받기)")},{"aiFailed",I18n.Text("번역하지 못했습니다.")}};
+    {"guide",I18n.Text("위키 안내")},{"brief",I18n.Text("퀘스트 설명")},{"own",I18n.Text("퀘스트 설명")},{"auto",I18n.Text("위키 안내")},{"keys",I18n.Text("필요한 열쇠")},{"rewards",I18n.Text("완료 보상")},{"barter",I18n.Text("물물교환 해금")},{"craft",I18n.Text("제작 해금")},{"rBuy",I18n.Text("상인 판매 해금")},{"tier",I18n.Text("탄 티어 {0}")},{"rPrice",I18n.Text("가격")},{"dBarter",I18n.Text("퀘스트를 깨면 {0}에서 이 교환이 열립니다.")},{"dCraft",I18n.Text("퀘스트를 깨면 {0}에서 이 제작이 열립니다.")},{"dBuy",I18n.Text("퀘스트를 깨면 {0}에서 살 수 있습니다.")},{"rNeedB",I18n.Text("교환에 필요한 재료")},{"rNeedC",I18n.Text("제작에 필요한 재료")},{"rGet",I18n.Text("보상 아이템")},{"rNone",I18n.Text("재료 정보 없음")},{"rTool",I18n.Text("도구 · 제작 후 돌려받음")},{"unknown",I18n.Text("(필요 여부 확인)")},{"mine",I18n.Text("내 열쇠에 있음")},{"toggle",I18n.Text("눌러서 내 열쇠 등록·해제")},{"keyLocation",I18n.Text("열쇠 획득처 · 위키 원문")},{"keyLoading",I18n.Text("획득처를 불러오는 중…")},{"open",I18n.Text("위키에서 보기")},{"hint",I18n.Text("사진을 누르면 크게 봅니다.")},{"source",I18n.Text("출처: Escape from Tarkov Wiki (Fandom) · CC BY-SA")},{"close",I18n.Text("닫기 (Esc)")},{"aiWorking",I18n.Text("번역하는 중…")},{"aiOffer",I18n.Text("번역하기 (처음 한 번 약 2.5GB 받기)")},{"aiFailed",I18n.Text("번역하지 못했습니다.")}};
    html=Page(Json(data),Json(text));var v=(Microsoft.Web.WebView2.WinForms.WebView2)view;view.Visible=true;view.BringToFront();
    if(ready){loaded=false;v.CoreWebView2.NavigateToString(html);}else if(!starting){starting=true;try{v.EnsureCoreWebView2Async(null);}catch{Failed=true;owner.CardFailed();return;}}
    for(int i=0;i<quests.Count;i++){if(wikis[i].Length==0)continue;var id=quests[i].Key;var url=wikis[i];int index=i;
@@ -2291,6 +2447,12 @@ h1{font-size:17px;margin:2px 0 2px}h2{font-size:13.5px;margin:12px 0 4px}.meta{c
 .pic{margin:8px 0 0;cursor:zoom-in}.pic img{display:block;width:100%;height:auto;border-radius:6px}.sk{position:relative;overflow:hidden;border-radius:6px;background:FIELD}.sk:not(.ok){min-height:120px}.sk::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 25%,rgba(255,255,255,.10) 50%,transparent 75%);transform:translateX(-100%);animation:sk 1.4s ease-in-out infinite}.sk.ok{background:none}.sk.ok::after{display:none}@keyframes sk{to{transform:translateX(100%)}}.sk img{opacity:0;transition:opacity .25s ease-out}.sk.ok img{opacity:1}.pic div{color:MUTED;font-size:12px;margin-top:3px}
 .key{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px;cursor:pointer;border-radius:6px;padding:3px}.key:hover{background:HOVER}.key img{width:30px;height:30px;border-radius:4px;background:FIELD;flex:none}.km{color:MUTED}.mine{color:ATEXT;font-weight:600}
 .keytip{position:fixed;display:none;z-index:4;max-width:min(360px,90vw);max-height:60vh;overflow:hidden;white-space:pre-line;background:FIELD;color:INK;border:1px solid BORDER;border-radius:8px;padding:10px 12px;box-shadow:0 6px 20px #0009;font-size:12px;pointer-events:none}
+.rw{display:grid;grid-template-columns:repeat(auto-fill,66px);gap:10px 8px;margin:6px 0 2px}.rwi{min-width:0;text-align:center;overflow-wrap:anywhere}.rwb{position:relative;height:56px;border-radius:7px;background:FIELD;border:1px solid BORDER;display:flex;align-items:center;justify-content:center}
+.rwb img{max-width:46px;max-height:46px}.rwn{position:absolute;right:3px;bottom:2px;font-size:11px;font-weight:700;color:INK;text-shadow:0 1px 2px #000,0 0 3px #000}.rwt{position:absolute;left:-5px;top:-5px;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid PANEL}
+.rtip{white-space:normal;word-break:keep-all;overflow-wrap:anywhere;width:300px;max-height:none;padding:12px 14px}.rth{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px}.rth .rwt{position:static;flex:none;border:0;width:24px;height:24px}.rth .rwt svg{width:14px;height:14px}.rth.b b{color:#ffb56e}.rth.c b{color:#7fb0ff}.rtx{color:INK;opacity:.82;font-size:12px;line-height:1.4;margin-top:8px}.rtx.rtt{margin-top:2px;color:MUTED;opacity:1;font-size:11.5px}
+.rtl{color:MUTED;font-size:11px;margin:10px 0 4px;letter-spacing:.02em}.rtr{display:flex;align-items:center;gap:9px;padding:3px 0}.rtr img{width:32px;height:32px;object-fit:contain;background:PANEL;border:1px solid BORDER;border-radius:6px;padding:2px;flex:none}.rtr .nm{flex:1;min-width:0;line-height:1.25;font-size:12px}.rtr .nm i{display:block;font-style:normal;color:MUTED;font-size:10.5px}.rtr .ct{font-weight:700;font-size:12.5px;padding-left:6px;white-space:nowrap}.rtr.out .ct{color:#ffd27a}.rtd{height:1px;background:BORDER;margin:10px 0 2px}.rtm{color:MUTED;font-size:11px;margin-top:8px}
+.rwg{position:absolute;left:-6px;top:-6px;width:22px;height:24px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;color:#fff;text-shadow:0 1px 1px #0008;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}.rwg.S{background:linear-gradient(#d7b4ff,#9a5ee8)}.rwg.A{background:linear-gradient(#9fcdff,#3d86e8)}.rwg.B{background:linear-gradient(#a9e6b3,#4fae62)}.rwg.C{background:linear-gradient(#e4e4e4,#a8a8a8)}.rwg.D{background:linear-gradient(#b4b4b4,#787878)}.rwt.r{left:auto;right:-5px}
+.rwt.b{background:#ff9a3d}.rwt.c{background:#4a8dff}.rwt svg{width:12px;height:12px}.rwl{font-size:11.5px;line-height:1.3;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all}.rws{font-size:10.5px;color:MUTED;line-height:1.25;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 a.wiki,.ai a{display:inline-block;margin-top:10px;color:ATEXT;font-size:13px;cursor:pointer;text-decoration:underline}.src{color:MUTED;font-size:11.5px;margin-top:16px}
 
 .ai{color:ATEXT;font-size:12px;margin-top:6px}.qmeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px}.qmeta .meta{flex:1;min-width:0}
@@ -2299,12 +2461,20 @@ a.wiki,.ai a{display:inline-block;margin-top:10px;color:ATEXT;font-size:13px;cur
 details.more{margin-top:8px}details.more summary{color:MUTED;font-size:12.5px;cursor:pointer;padding:4px 0;list-style:none}details.more summary::before{content:'▸ ';color:ATEXT}details.more[open] summary::before{content:'▾ '}details.more summary:hover{color:INK}.ai a{margin-top:0;font-size:12px}
 #big{display:none;position:fixed;inset:0;background:#0a0c10;z-index:5;cursor:zoom-out}#big img{position:absolute;inset:24px 24px 56px 24px;margin:auto;max-width:calc(100% - 48px);max-height:calc(100% - 80px);object-fit:contain;cursor:default}
 #big .cap{position:absolute;left:24px;right:24px;bottom:18px;text-align:center;color:INK;font-size:15px}
-#bx{position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;border:1.5px solid rgba(255,255,255,.8);background:rgba(30,34,44,.86);color:#fff;font-size:20px;cursor:pointer}#bx:hover{background:ACCENT}";
+#bx{position:absolute;top:14px;right:14px;width:42px;height:42px;border-radius:50%;border:1.5px solid rgba(255,255,255,.8);background:rgba(25,34,58,.86);color:#fff;font-size:20px;cursor:pointer}#bx:hover{background:ACCENT}";
    css=css.Replace("INK",Hex(Theme.Ink)).Replace("PANEL",Hex(Theme.Panel)).Replace("BORDER",Hex(Theme.Border)).Replace("ACCENT",Hex(Theme.Accent)).Replace("MUTED",Hex(Theme.Muted)).Replace("HOVER",Hex(Theme.Hover)).Replace("ATEXT",Hex(Theme.AccentText)).Replace("FIELD",Hex(Theme.Field)).Replace("FONT",I18n.FontName);
    var script=@"const D=DATA,T=TEXT,post=m=>window.chrome.webview.postMessage(m),card=document.getElementById('card'),big=document.getElementById('big'),bi=big.querySelector('img'),bc=big.querySelector('.cap');
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const tip=el('div','keytip'),locations={},pending=new Set();document.body.append(tip);let hovering=null;
 function showTip(r,k){hovering=r;const loc=locations[k.id];tip.textContent=[k.barters,loc?T.keyLocation+'\n'+loc:(k.wiki&&!(k.id in locations)?T.keyLoading:''),T.toggle].filter(Boolean).join('\n\n');tip.style.display='block';const b=r.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(4,Math.min(innerWidth-w-4,b.left))+'px';tip.style.top=Math.max(4,Math.min(innerHeight-h-4,b.bottom+4))+'px';if(k.wiki&&!(k.id in locations)&&!pending.has(k.id)){pending.add(k.id);post('keylocation:'+k.id)}}
+function ico(id){const im=document.createElement('img');im.src='https://assets.tarkov.dev/'+id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.style.visibility='hidden'};return im}
+function rwRow(p,out){const r=el('div','rtr'+(out?' out':''));const n=el('div','nm',p.name.replace(/ \([^()]*\)$/,''));if(p.tool)n.append(el('i','',T.rTool));r.append(ico(p.id),n,el('span','ct',p.money?p.n.toLocaleString():p.n>=1000?p.n.toLocaleString():'×'+p.n));return r}
+function showRw(c,w,sub,svg){hovering=null;const b=w.kind==='barter',buy=b&&w.inputs&&w.inputs.length===1&&w.inputs[0].money;tip.className='keytip rtip';tip.replaceChildren();
+ const h=el('div','rth '+(b?'b':'c')),t=el('span','rwt '+(b?'b':'c'));t.innerHTML=svg;h.append(t,el('b','',buy?T.rBuy:b?T.barter:T.craft));tip.append(h);
+ if(sub)tip.append(el('div','rtx',(buy?T.dBuy:b?T.dBarter:T.dCraft).replace('{0}',sub)));if(w.time)tip.append(el('div','rtx rtt',w.time));
+ tip.append(el('div','rtl',T.rGet),rwRow(w,true),el('div','rtd'));
+ if(w.inputs&&w.inputs.length){tip.append(el('div','rtl',buy?T.rPrice:b?T.rNeedB:T.rNeedC));w.inputs.forEach(p=>tip.append(rwRow(p,false)));}else tip.append(el('div','rtm',T.rNone));
+ tip.style.display='block';const r=c.getBoundingClientRect(),ww=tip.offsetWidth,hh=tip.offsetHeight;tip.style.left=Math.max(4,Math.min(innerWidth-ww-4,r.left))+'px';let y=r.bottom+6;if(y+hh>innerHeight-4)y=Math.max(4,r.top-hh-6);tip.style.top=y+'px'}
 function keyLocation(id,text){locations[id]=text;pending.delete(id);if(hovering&&hovering.dataset.key===id)showTip(hovering,hovering._key)}
 document.getElementById('x').title=T.close;document.getElementById('x').onclick=()=>post('close');
 const step=(t,qi)=>{const r=el('div','step'+(t.here?' here':'')+(t.done?' done':''));r.append(el('span','ck'),el('span','tx',t.text+(t.optional?' '+T.optional:'')));r.title=T.tick;r.onclick=()=>{t.done=!t.done;r.classList.toggle('done',t.done);post('step:'+qi+'.'+q_steps(qi).indexOf(t))};return r};const q_steps=qi=>D[qi].steps;
@@ -2314,6 +2484,13 @@ D.forEach((q,i)=>{const s=el('div','q');s.append(el('h1','',q.name));const row=e
  if(sp.length&&rest.length){s.append(el('h2','',T.spot));const b=el('div','spot');sp.forEach(t=>b.append(step(t,i)));s.append(b);const d=el('details','more');d.append(el('summary','',T.more.replace('{0}',rest.length)));rest.forEach(t=>d.append(step(t,i)));s.append(d);}
  else{s.append(el('h2','',T.goals));q.steps.forEach(t=>s.append(step(t,i)));}if(q.steps.length)s.append(el('div','tick',T.tick));
  if(q.keys.length){s.append(el('h2','',T.keys));q.keys.forEach(k=>{const r=el('div','key'),im=document.createElement('img');r.dataset.key=k.id;r._key=k;r.onmouseenter=()=>showTip(r,k);r.onmouseleave=()=>{hovering=null;tip.style.display='none'};r.onclick=()=>post('togglekey:'+k.id);im.src='https://assets.tarkov.dev/'+k.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};r.append(im);const n=el('div','');n.append(el('b','',k.name));if(k.need==='optional')n.append(el('span','km',' '+T.optional));else if(k.need==='unknown')n.append(el('span','km',' '+T.unknown));if(k.map)n.append(el('span','km',' · '+k.map));const m=el('span','mine',k.mine?' ✓ '+T.mine:'');n.append(m);r.append(n);s.append(r)})}
+ if(q.rewards&&q.rewards.length){s.append(el('h2','',T.rewards));const g=el('div','rw');const sw='<svg viewBox=""0 0 24 24"" fill=""none"" stroke=""#fff"" stroke-width=""2.6"" stroke-linecap=""round"" stroke-linejoin=""round"">',BAR=sw+'<path d=""M4 8h14l-4-4M20 16H6l4 4""/></svg>',BUY=sw+'<circle cx=""12"" cy=""12"" r=""8""/><path d=""M10 16V8h3a2.5 2.5 0 0 1 0 5H8.5M8.5 14.5H13""/></svg>',CRA=sw+'<path d=""M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.3 2.3-2.6-.4-.4-2.6z""/></svg>';
+  q.rewards.forEach(w=>{const c=el('div','rwi'),b=el('div','rwb'),im=document.createElement('img');im.src='https://assets.tarkov.dev/'+w.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};b.append(im);
+   if(w.n>1)b.append(el('span','rwn',w.kind==='item'&&w.n>=1000?w.n.toLocaleString():'×'+w.n));let sub='';
+   const buy=w.kind==='barter'&&w.inputs&&w.inputs.length===1&&w.inputs[0].money,svg=buy?BUY:w.kind==='barter'?BAR:CRA;
+   if(w.tier){const gt=el('span','rwg '+w.tier,w.tier);gt.title=T.tier.replace('{0}',w.tier);b.append(gt)}
+   if(w.kind!=='item'){const t=el('span','rwt '+(w.kind==='barter'?'b':'c')+(w.tier?' r':''));t.innerHTML=svg;b.append(t);sub=w.kind==='barter'?(w.traderName||'')+(w.level?' Lv.'+w.level:''):(w.station||'')+(w.level?' Lv.'+w.level:'');}
+   if(w.kind==='item')c.title=w.name+(w.tier?'\n'+T.tier.replace('{0}',w.tier):'');else{c.onmouseenter=()=>showRw(c,w,sub,svg);c.onmouseleave=()=>{tip.style.display='none';tip.className='keytip'};}c.append(b,el('div','rwl',w.name.replace(/ \([^()]*\)$/,'')));if(sub)c.append(el('div','rws',sub));g.append(c)});s.append(g)}
  if(q.brief)s.append(el('div','guide',T.own+'\n'+q.brief));
  if(q.wiki){const g=el('div','guide',T.loading);g.id='g'+i;s.append(g);const p=el('div','');p.id='p'+i;s.append(p);const a=el('a','wiki',T.open);a.onclick=()=>post('wiki:'+i);s.append(a);}
  card.append(s)});
@@ -2402,7 +2579,7 @@ const fit=()=>{const ims=[...t.querySelectorAll('.p img')];ims.forEach(i=>i.styl
  const ih=ims.reduce((a,i)=>a+i.getBoundingClientRect().height,0);if(ih<=0)return;const r=Math.max(.25,(ih-over-6)/ih);ims.forEach(i=>i.style.width=(r*100)+'%')};
 const size=()=>{fit();if(G)post('h:'+G+':'+Math.ceil(t.getBoundingClientRect().height))};addEventListener('resize',size);
 function show(g,d){G=g;t.replaceChildren();const top=el('div','top'),im=document.createElement('img');im.src='https://assets.tarkov.dev/'+d.id+'-icon.jpg';im.onerror=()=>{if(im.src.endsWith('.jpg'))im.src=im.src.replace(/jpg$/,'webp');else im.remove();};top.append(im,el('b','',d.name));t.append(top);
- if(d.places)t.append(el('div','pl',d.places));if(d.description)t.append(el('div','ds',d.description));t.append(el('div',d.on?'hn on':'hn',d.hint||T.hint));
+ if(d.places)t.append(el('div','pl',d.places));if(d.description)t.append(el('div','ds',d.description));if(d.hint!=='-')t.append(el('div',d.on?'hn on':'hn',d.hint||T.hint));
  const w=el('div','');w.id='w';if(d.wiki)w.append(el('div','st',T.loading));t.append(w);size()}
 function desc(g,t){if(g!==G)return;const d=t&&document.querySelector('#t .ds');if(d){d.textContent=t;size()}}
 function pics(g,r){if(g!==G)return;const w=document.getElementById('w');if(!w)return;w.replaceChildren();
@@ -2629,7 +2806,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
   public void StorySpoiler(bool show){Story.Spoiler=show?"all":"hide";Story.Save();StoryUpdated();}
   public void QuestStep(string id,string text){var key=Story.StepKey(id,text);if(!Story.DoneSteps.Remove(key))Story.DoneSteps.Add(key);Story.Save();StoryUpdated();}
   public void QuestHidden(string id){Story.HiddenQuests.Add(id);Story.Save();CloseCard();shownPin=null;StoryUpdated();Canvas.Focus();}
-  void StoryUpdated(){var h=StoryChanged;if(h!=null)h(this,EventArgs.Empty);if(story!=null)story.Refresh();}
+  public void StoryUpdated(){var h=StoryChanged;if(h!=null)h(this,EventArgs.Empty);if(story!=null)story.Refresh();}
   // Show where a step is: this map, or the helper switches maps (StoryLocateRequested) and then calls Canvas.FocusStory.
   public void LocateStory(string id){Story.Step s;if(!Story.Steps.TryGetValue(id,out s))return;string target=s.Maps.Contains(MapId)?MapId:"";foreach(var m in s.Marks)if(target.Length==0||m.Map==MapId){target=m.Map;if(m.Map==MapId)break;}if(target.Length==0&&s.Maps.Count>0)target=s.Maps[0];if(target.Length==0)return;
    Story.Focus=id;if(story!=null)story.Pick=id;
@@ -2709,9 +2886,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    header.Dock=DockStyle.Top;header.BackColor=HeaderBg;header.Height=40;
    title.AutoSize=false;title.AutoEllipsis=true;title.Dock=DockStyle.Fill;title.TextAlign=ContentAlignment.MiddleLeft;title.Padding=new Padding(12,0,0,0);title.Font=BlueAshUi.UiFont.New(I18n.FontName,12f,FontStyle.Bold);title.ForeColor=Theme.Ink;
    var tools=toolRow;
-   Maps.DropDownStyle=ComboBoxStyle.DropDownList;Role.DropDownStyle=ComboBoxStyle.DropDownList;Role.Items.AddRange(new object[]{"PMC","SCAV"});Role.SelectedIndex=0;
-   // Owner-drawn so the pickers stay dark (a flat DropDownList still paints a white box).
-   foreach(var c in new[]{Maps,Role}){c.FlatStyle=FlatStyle.Flat;c.BackColor=Theme.Field;c.ForeColor=ForeColor;c.Margin=new Padding(3,0,3,0);c.DrawMode=DrawMode.OwnerDrawFixed;
+   Maps.DropDownStyle=ComboBoxStyle.DropDownList;Role.DropDownStyle=ComboBoxStyle.DropDownList;ComboSkin.Attach(Maps);ComboSkin.Attach(Role);Role.Items.AddRange(new object[]{"PMC","SCAV"});Role.SelectedIndex=0;
+   // Owner-drawn so the pickers stay dark (the closed box: ComboSkin).
+   foreach(var c in new[]{Maps,Role}){c.FlatStyle=FlatStyle.Flat;c.BackColor=Theme.Field;c.ForeColor=ForeColor;c.Margin=new Padding(3,3,3,0);c.DrawMode=DrawMode.OwnerDrawFixed;
     c.DrawItem+=(s,e)=>{var box=(ComboBox)s;bool sel=(e.State&DrawItemState.Selected)!=0&&(e.State&DrawItemState.ComboBoxEdit)==0;
      using(var b=new SolidBrush(sel?Theme.Hover:Theme.Field))e.Graphics.FillRectangle(b,e.Bounds);
      if(e.Index>=0)TextRenderer.DrawText(e.Graphics,box.Items[e.Index].ToString(),box.Font,e.Bounds,box.ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.EndEllipsis);};}
@@ -2752,7 +2929,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();
    Card.Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;Canvas.Controls.Add(Card);Canvas.CardArea=()=>CardBounds;Card.VisibleChanged+=delegate{Canvas.Invalidate();};
    filterMenu.Closing+=(s,e)=>{if(e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;};
    Canvas.PinClicked+=(s,e)=>{if(e.Pin.Story=="unknown"){var ids=new List<string>(e.Pin.Ref.Split(','));ShowStory(ids,ids[0]);}else if(e.Pin.Kind=="lock"||e.Pin.Kind=="key"||e.Pin.Kind=="keycard")ShowKeyPin(e.Pin);else ShowQuest(e.Pin);};
-   Canvas.MouseDown+=(s,e)=>{if(!keyPinOpen)return;keyPinOpen=false;if(keyTip!=null)keyTip.Hide();Canvas.SetKeyTip("","","",0);}; /* the card a clicked key opened closes on the next click (a key click opens it again) */Card.NeededKeys=q=>Quests.NeededKeys(q,QuestLogs,Store,MyKeys);
+   Canvas.MouseDown+=(s,e)=>{if(!keyPinOpen)return;keyPinOpen=false;if(keyTip!=null)keyTip.Hide();Canvas.SetKeyTip("","","",0);}; /* the card a clicked key opened closes on the next click (a key click opens it again) */Card.NeededKeys=q=>Quests.NeededKeys(q,QuestLogs,Store,MyKeys);Card.Rewards=q=>Quests.Rewards(q,QuestLogs,Store);
    Controls.Add(Canvas);Controls.Add(KeyList);Controls.Add(State);Controls.Add(editBar);Controls.Add(header);Bind();InitShare();Resize+=delegate{FitShape();};
    EventHandler retitle=delegate{title.Text=I18n.Text("지도")+"  ·  "+Maps.SelectedItem+"  ·  "+Role.SelectedItem;};Maps.SelectedIndexChanged+=retitle;Role.SelectedIndexChanged+=retitle;
    FormClosing+=delegate(object s,FormClosingEventArgs e){if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;HideMap();}};

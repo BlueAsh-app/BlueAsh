@@ -7,7 +7,7 @@ $stage=Join-Path $PSScriptRoot ('.bundle/helpers-'+[Guid]::NewGuid().ToString('N
 [IO.Directory]::CreateDirectory($stage)|Out-Null
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319';$meta=Join-Path $env:WINDIR 'System32\WinMetadata'
 $companion=Join-Path $repo 'companion';$price=Join-Path $repo 'price'
-$sources=@('CompanionUI.cs','MapShare.cs','MapKinds.cs','MapSearch.cs','UiFont.cs','CompanionLogic.cs','CompanionApp.cs','CompanionApp.Map.cs','CompanionApp.Hideout.cs','CompanionApp.Net.cs','CompanionApp.Run.cs','CompanionApp.Loop.cs','HelperMain.cs'|ForEach-Object {Join-Path $companion $_})
+$sources=@('CompanionUI.cs','MapShare.cs','MapKinds.cs','MapSearch.cs','UiFont.cs','CompanionLogic.cs','CompanionApp.cs','CompanionApp.Map.cs','CompanionApp.Hideout.cs','CompanionApp.Net.cs','CompanionApp.Run.cs','CompanionApp.Loop.cs','MapPrep.cs','HelperMain.cs'|ForEach-Object {Join-Path $companion $_})
 $sources+=@('PriceCore.cs','PriceWindow.cs','PriceCatalog.cs','PriceLanguage.cs','PaddleOcr.cs','PriceApp.cs'|ForEach-Object {Join-Path $price $_})
 $refs=@('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.Security.dll',(Join-Path $fx 'System.Runtime.dll'),(Join-Path $fx 'System.Runtime.WindowsRuntime.dll'))
 $refs+=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'|ForEach-Object {Join-Path $companion $_})

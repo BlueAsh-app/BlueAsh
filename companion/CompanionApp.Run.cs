@@ -20,7 +20,7 @@ namespace ModePulse {
   // ---- layout: the pages are built in 96-DPI design units and scaled to the system DPI (k) before fitting ----
   // Rows retain their original gaps. Longer translations wrap and scroll at the native page size.
   void FitPage(Form f){
-   var actions=f.Controls.Cast<Control>().Where(c=>c.Top>=Px(540)).ToList();var footer=new Panel{Dock=DockStyle.Bottom,Height=Px(56),Width=f.ClientSize.Width,BackColor=Theme.Panel};
+   var actions=f.Controls.Cast<Control>().Where(c=>c==closeMapBtn||c==saveMapBtn).ToList();var footer=new Panel{Dock=DockStyle.Bottom,Height=Px(56),Width=f.ClientSize.Width,BackColor=Theme.Panel};
    foreach(var c in actions){footer.Controls.Add(c);c.Top=Px(6);if(c.Left>=Px(400))c.Anchor=AnchorStyles.Top|AnchorStyles.Right;}
    var body=new Panel{Dock=DockStyle.Fill,Width=f.ClientSize.Width,BackColor=Theme.Panel,AutoScroll=true};
    foreach(var c in f.Controls.Cast<Control>().ToList()){body.Controls.Add(c);if(c.Right>=Px(660)){c.Width=Math.Max(Px(40),f.ClientSize.Width-Px(16)-c.Left);c.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;}}
@@ -46,17 +46,26 @@ namespace ModePulse {
   // The notifications page uses two measured blocks instead of a status box that fills the unused height.
   // Control variables and event handlers stay the same, including the relay-free webhook route.
   Panel discordBody,discordActions;ThemeCard connectionCard,alertCard;bool notificationLayout;
+  // 휴대폰 알림: a card with the phone and its state, a card with the alerts (a line each, the switch at its end), then the buttons
+  // where every BlueAsh page has them.
   void FitNotifications(){
    discordForm.BackColor=Theme.Panel;
    discordBody=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Panel,AutoScroll=true};
-   connectionCard=new ThemeCard{BackColor=Theme.Panel};alertCard=new ThemeCard{BackColor=Theme.Panel};
-   discordActions=new Panel{BackColor=Theme.Panel};
-   foreach(var c in new Control[]{phoneTitle,phoneLabel,phoneBtn,phoneHelp,linkLabel,connectBtn,helpBtn,hookLabel,hook,discordStatus})connectionCard.Controls.Add(c);
-   foreach(var c in new Control[]{alertTitle,discordCheck,restockCheck,maintenanceCheck,idleLabel,idleBox,idleHint,serverHint})alertCard.Controls.Add(c);
+   connectionCard=new ThemeCard{BackColor=Theme.Card,Edge=Theme.Card,Radius=12};alertCard=new ThemeCard{BackColor=Theme.Card,Edge=Theme.Card,Radius=12};
+   discordActions=new Panel{BackColor=Theme.Panel};var px=GraphicsUnit.Pixel;
+   phoneArt=new PhoneArt{Message=T("게임이 곧 시작됩니다. 자리로 돌아오세요!"),Bold=UiFont.New(fontName,15*k,FontStyle.Bold,px),Small=UiFont.New(fontName,12.5f*k,FontStyle.Bold,px),Clock=UiFont.New(fontName,31*k,FontStyle.Bold,px)};
+   phoneLabel.BigFont=UiFont.New(fontName,25*k,FontStyle.Bold,px);phoneLabel.Font=pageFont;phoneTitle.Visible=alertTitle.Visible=false;
+   Action<ThemeSwitch,string,string> row=(c,head,text)=>{c.Heading=head;c.HeadingFont=sectionFont;c.Text=text;c.Font=hintFont;};var restock=restockCheck.Text.Split(new[]{" · "},2,StringSplitOptions.None);
+   row(discordCheck,T("자리 비움 알림"),discordCheck.Text);row(restockCheck,restock[0],restock.Length>1?restock[1]:"");
+   idleRow=new RowLabel{Heading=idleLabel.Text,HeadingFont=sectionFont,Font=hintFont};idleLabel.Visible=idleHint.Visible=false;ShowIdle();
+   foreach(var c in new Control[]{phoneArt,phoneLabel,phoneBtn,phoneHelp,helpBtn,hookLabel,hook,discordStatus})connectionCard.Controls.Add(c);
+   foreach(var c in new Control[]{discordCheck,restockCheck,idleRow,idleBox,serverHint})alertCard.Controls.Add(c);idleBox.BringToFront();
+   foreach(var c in new Control[]{phoneHelp,hookLabel,discordStatus,serverHint,idleBox,idleValue})c.BackColor=Theme.Card;
    foreach(var c in new Control[]{testBtn,hideBtn,saveBtn}){discordActions.Controls.Add(c);c.Top=0;}
    foreach(var c in new Control[]{connectionCard,alertCard,discordActions})discordBody.Controls.Add(c);
    discordForm.Controls.Add(discordBody);DarkScroll(discordBody);
-   discordForm.Resize+=delegate{LayoutNotifications();};discordBody.SizeChanged+=delegate{LayoutNotifications();};phoneLabel.TextChanged+=delegate{LayoutNotifications();};
+   alertCard.Paint+=(s,e)=>{using(var p=new Pen(Theme.Border))foreach(var y in new[]{discordCheck.Bottom,restockCheck.Bottom,idleRow.Bottom})e.Graphics.DrawLine(p,Px(20),y+Px(1),alertCard.Width-Px(20),y+Px(1));};
+   discordForm.Resize+=delegate{LayoutNotifications();};discordBody.SizeChanged+=delegate{LayoutNotifications();};
    LayoutNotifications();
   }
   int TextHeight(Control c,int width,int minimum){
@@ -65,29 +74,19 @@ namespace ModePulse {
   void LayoutNotifications(){
    if(notificationLayout||discordBody==null)return;notificationLayout=true;var body=discordBody;
    try{
-    body.SuspendLayout();int w=Math.Max(Px(420),body.ClientSize.Width-Px(16)),inner=w-Px(32),y=Px(16),m=Px(16);
-    phoneTitle.SetBounds(m,y,inner,Px(28));y+=Px(36);
-    int buttonWidth=Math.Min(Px(224),Math.Max(Px(210),TextRenderer.MeasureText(phoneBtn.Text,phoneBtn.Font).Width+Px(24)));
-    int labelWidth=relay.Length>0?inner-buttonWidth-m:inner,rowHeight=Px(40);
-    phoneLabel.SetBounds(m,y+Px(5),Math.Min(labelWidth,phoneLabel.PreferredWidthFor(phoneLabel.Text)),Px(30));phoneBtn.SetBounds(w-m-buttonWidth,y,buttonWidth,Px(40));y+=rowHeight+Px(12);
-    int hintHeight=TextHeight(phoneHelp,inner,Px(42));phoneHelp.SetBounds(m,y,inner,hintHeight);y+=hintHeight+Px(12);
-    if(webhookRoute){
-     labelWidth=Math.Max(Px(130),TextRenderer.MeasureText(hookLabel.Text,hookLabel.Font).Width+Px(8));
-     hookLabel.SetBounds(m,y+Px(4),labelWidth,Px(30));hook.SetBounds(m+labelWidth+Px(12),y,inner-labelWidth-Px(12),Px(30));y+=Px(42);
-     helpBtn.SetBounds(w-m-Px(224),y,Px(224),Px(40));y+=Px(52);
-    }
-    discordStatus.SetBounds(m,y,inner,Px(64));y+=Px(80);connectionCard.SetBounds(Px(8),Px(12),w,y);
-    y=m;alertTitle.SetBounds(m,y,inner,Px(28));y+=Px(36);
-    int checkHeight=TextHeight(discordCheck,inner-Px(24),Px(30));discordCheck.SetBounds(m,y,inner,checkHeight);y+=checkHeight+Px(10);
-    checkHeight=TextHeight(restockCheck,inner-Px(24),Px(30));restockCheck.SetBounds(m,y,inner,checkHeight);y+=checkHeight+Px(14);
-    labelWidth=Math.Max(Px(130),TextRenderer.MeasureText(idleLabel.Text,idleLabel.Font).Width+Px(8));
-    int hintWidth=inner-labelWidth-Px(90)-Px(32);rowHeight=TextHeight(idleHint,hintWidth,Px(30));
-    idleLabel.SetBounds(m,y+Px(4),labelWidth,rowHeight);idleBox.Location=new Point(m+labelWidth+Px(12),y-Px(1));idleHint.SetBounds(m+labelWidth+Px(160),y+Px(3),hintWidth-Px(42),rowHeight);y+=rowHeight+Px(14);
-    hintHeight=TextHeight(serverHint,inner,Px(28));serverHint.SetBounds(m,y,inner,hintHeight);y+=hintHeight+m;
-    alertCard.SetBounds(Px(8),connectionCard.Bottom+Px(12),w,y);
-    discordActions.SetBounds(Px(8),alertCard.Bottom+m,w,Px(40));
-    int testWidth=Math.Min(Px(280),Math.Max(Px(240),TextRenderer.MeasureText(testBtn.Text,testBtn.Font).Width+Px(24)));
-    testBtn.SetBounds(0,0,testWidth,Px(40));saveBtn.SetBounds(w-Px(140),0,Px(140),Px(40));hideBtn.SetBounds(w-Px(272),0,Px(120),Px(40));
+    body.SuspendLayout();int side=Px(28),w=Math.Max(Px(560),body.ClientSize.Width-2*side),art=Px(264),x=art+Px(8),inner=w-x-Px(28);
+    // the phone on the left, what it says on the right
+    connectionCard.SetBounds(side,side,w,Px(244));phoneArt.SetBounds(Px(6),0,art-Px(6),Px(243));
+    phoneLabel.SetBounds(x,Px(18),inner,Px(62));
+    if(webhookRoute){hookLabel.SetBounds(x,Px(92),inner,Px(24));hook.SetBounds(x,Px(118),inner,Px(30));helpBtn.SetBounds(x,Px(158),Px(224),Px(40));phoneHelp.Visible=false;}
+    else{phoneHelp.SetBounds(x,Px(84),inner,Px(80));phoneBtn.SetBounds(x,Px(176),Math.Min(inner,Math.Max(Px(190),TextRenderer.MeasureText(phoneBtn.Text,phoneBtn.Font).Width+Px(40))),Px(42));}
+    int sx=phoneBtn.Right+Px(16);if(webhookRoute)sx=helpBtn.Right+Px(16);discordStatus.SetBounds(sx,Px(webhookRoute?158:178),Math.Max(Px(60),x+inner-sx),Px(webhookRoute?40:56));
+    DStatus(dText);if(phoneHelp.Tag==null)phoneHelp.Tag=phoneHelp.Text.Replace("\r","");phoneHelp.Text=KeyPanel.Wrap((string)phoneHelp.Tag,phoneHelp.Font,phoneHelp.Width-Px(6));
+    int row=Px(64),y=Px(4);foreach(var c in new Control[]{discordCheck,restockCheck,idleRow}){c.SetBounds(Px(20),y,w-Px(40),row);y+=row+Px(2);}idleRow.Width=w-Px(40)-Px(150);idleBox.Location=new Point(w-Px(20)-idleBox.Width,idleRow.Top+(row-idleBox.Height)/2);
+    int note=TextHeight(serverHint,w-Px(40),Px(24));serverHint.SetBounds(Px(20),y+Px(10),w-Px(40),note);y+=note+Px(16);alertCard.SetBounds(side,connectionCard.Bottom+Px(12),w,y);
+    discordActions.SetBounds(side,Math.Max(alertCard.Bottom+Px(12),body.ClientSize.Height-Px(66)),w,Px(40));
+    int testWidth=Math.Min(Px(280),Math.Max(Px(200),TextRenderer.MeasureText(testBtn.Text,testBtn.Font).Width+Px(24)));
+    testBtn.SetBounds(0,0,testWidth,Px(40));saveBtn.SetBounds(w-Px(136),0,Px(136),Px(40));hideBtn.SetBounds(w-Px(268),0,Px(120),Px(40));
     body.AutoScrollMinSize=new Size(0,discordActions.Bottom+Px(12));
    }finally{body.ResumeLayout(true);notificationLayout=false;}
   }

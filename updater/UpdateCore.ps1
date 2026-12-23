@@ -27,6 +27,26 @@ function Get-UpdatePlan([string]$Zip,[string]$Stage) {
   return @($plan | ForEach-Object {[pscustomobject]@{Relative=$_.Relative;Staged=$_.Staged}})
  }finally{$archive.Dispose()}
 }
+# Copy over a file that may still be in use: right after BlueAsh closes, Windows or an antivirus can hold the exe for a
+# moment (it failed at the first try before). Retries for $Seconds; after 3 s the old file is moved aside instead, which
+# Windows allows even while it runs, and the new one takes its name. The moved file is deleted by Clear-Aside.
+function Copy-Over([string]$From,[string]$To,[double]$Seconds=20){
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ while($true){
+  try{[IO.File]::Copy($From,$To,$true);return}catch{
+   $why=$_;$inner=$_.Exception;while($inner.InnerException){$inner=$inner.InnerException}
+   $busy=($inner -is [IO.IOException] -or $inner -is [UnauthorizedAccessException]) -and $inner -isnot [IO.FileNotFoundException] -and $inner -isnot [IO.DirectoryNotFoundException]
+   if(!$busy -or !(Test-Path -LiteralPath $From)){throw $why}
+   if($clock.Elapsed.TotalSeconds -ge [Math]::Min(3,$Seconds) -and (Test-Path -LiteralPath $To)){
+    $aside=$To+'.old-'+[Guid]::NewGuid().ToString('N').Substring(0,8);$moved=$false
+    try{[IO.File]::Move($To,$aside);$moved=$true;[IO.File]::Copy($From,$To,$true);return}catch{if($moved){try{[IO.File]::Delete($To);[IO.File]::Move($aside,$To)}catch{}}}
+   }
+   if($clock.Elapsed.TotalSeconds -ge $Seconds){throw $why}
+   Start-Sleep -Milliseconds 300
+  }
+ }
+}
+function Clear-Aside([string]$Install){Get-ChildItem -LiteralPath $Install -File -Force -ErrorAction SilentlyContinue|Where-Object{$_.Name -match '^(BlueAsh\.exe|README\.txt|NOTICE\.txt|LICENSE\.txt)\.old-[0-9a-f]{8}$'}|ForEach-Object{try{[IO.File]::Delete($_.FullName)}catch{}}}
 function Apply-UpdatePlan($Plan,[string]$Install,[string]$Backup) {
  $changed=New-Object 'System.Collections.Generic.List[object]'
  try {
@@ -46,11 +66,11 @@ function Apply-UpdatePlan($Plan,[string]$Install,[string]$Backup) {
    if($existed){[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($old));[IO.File]::Copy($dest,$old,$true)}
    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
    $changed.Add([pscustomobject]@{Path=$dest;Old=$old;Existed=$existed})
-   [IO.File]::Copy($p.Staged,$dest,$true)
+   Copy-Over $p.Staged $dest
   }
  }catch{
   $failure=$_;$rollbackFailed=$false
-  for($i=$changed.Count-1;$i -ge 0;$i--){$p=$changed[$i];try{if($p.Existed){[IO.File]::Copy($p.Old,$p.Path,$true)}elseif(Test-Path -LiteralPath $p.Path){[IO.File]::Delete($p.Path)}}catch{$rollbackFailed=$true}}
+  for($i=$changed.Count-1;$i -ge 0;$i--){$p=$changed[$i];try{if($p.Existed){Copy-Over $p.Old $p.Path}elseif(Test-Path -LiteralPath $p.Path){[IO.File]::Delete($p.Path)}}catch{$rollbackFailed=$true}}
   if($rollbackFailed){throw (U '복구 일부 실패. 백업 위치: {0} / {1}' @($Backup,(Update-Error $failure.Exception)))}
   throw $failure
  }
@@ -59,6 +79,6 @@ function Apply-UpdatePlan($Plan,[string]$Install,[string]$Backup) {
 # Put the files an applied plan replaced back (the new version did not start); new files it added are removed.
 function Restore-UpdatePlan($Changed){
  $failed=$false
- for($i=$Changed.Count-1;$i -ge 0;$i--){$p=$Changed[$i];try{if($p.Existed){[IO.File]::Copy($p.Old,$p.Path,$true)}elseif(Test-Path -LiteralPath $p.Path){[IO.File]::Delete($p.Path)}}catch{$failed=$true}}
+ for($i=$Changed.Count-1;$i -ge 0;$i--){$p=$Changed[$i];try{if($p.Existed){Copy-Over $p.Old $p.Path}elseif(Test-Path -LiteralPath $p.Path){[IO.File]::Delete($p.Path)}}catch{$failed=$true}}
  return !$failed
 }

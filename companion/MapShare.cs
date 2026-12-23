@@ -228,7 +228,7 @@ namespace ModePulse {
    else{label=I18n.Text("중요 지역");ly=bottom+6*k;}
    var sz=TextRenderer.MeasureText(g,label,markFont);var at=new Point((int)(cx-sz.Width/2f),(int)ly);
    // text with a dark outline, no box: it reads on any part of the map without looking like an app panel
-   foreach(var o in new[]{new Point(-2,0),new Point(2,0),new Point(0,-2),new Point(0,2),new Point(-1,-1),new Point(1,1),new Point(-1,1),new Point(1,-1)})TextRenderer.DrawText(g,label,markFont,new Point(at.X+o.X,at.Y+o.Y),Color.FromArgb(6,10,22),TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+   foreach(var o in new[]{new Point(-2,0),new Point(2,0),new Point(0,-2),new Point(0,2),new Point(-1,-1),new Point(1,1),new Point(-1,1),new Point(1,-1)})TextRenderer.DrawText(g,label,markFont,new Point(at.X+o.X,at.Y+o.Y),Color.FromArgb(7,12,25),TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
    TextRenderer.DrawText(g,label,markFont,at,fading?Color.FromArgb(150,c):Color.FromArgb(Math.Min(255,c.R+40),Math.Min(255,c.G+40),Math.Min(255,c.B+40)),TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);}
   // A small mouse with the right button (or the wheel) lit.
   public static void DrawMouse(Graphics g,Rectangle r,bool right){using(var path=new GraphicsPath()){float d=r.Width*0.9f;path.AddArc(r.X,r.Y,d,d,180,90);path.AddArc(r.Right-d,r.Y,d,d,270,90);path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);path.AddArc(r.X,r.Bottom-d,d,d,90,90);path.CloseFigure();
@@ -245,7 +245,7 @@ namespace ModePulse {
     using(var b=new SolidBrush(Color.FromArgb(a,c)))g.FillEllipse(b,x-r,y-r,2*r,2*r);using(var ring=new Pen(Color.FromArgb(a,Color.White),1.8f*k))g.DrawEllipse(ring,x-r,y-r,2*r,2*r);
     if(markFont==null)markFont=BlueAshUi.UiFont.New(I18n.FontName,10.5f,FontStyle.Bold);
     var label=m.Name+(old?" · "+I18n.Format("{0}분 전",(int)age.TotalMinutes):"");var lsz=TextRenderer.MeasureText(g,label,markFont);var at=new Point((int)(x-lsz.Width/2f),(int)(y+r+5*k));
-    foreach(var d in new[]{new Point(-2,0),new Point(2,0),new Point(0,-2),new Point(0,2),new Point(-1,-1),new Point(1,1),new Point(-1,1),new Point(1,-1)})TextRenderer.DrawText(g,label,markFont,new Point(at.X+d.X,at.Y+d.Y),Color.FromArgb(6,10,22),TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+    foreach(var d in new[]{new Point(-2,0),new Point(2,0),new Point(0,-2),new Point(0,2),new Point(-1,-1),new Point(1,1),new Point(-1,1),new Point(1,-1)})TextRenderer.DrawText(g,label,markFont,new Point(at.X+d.X,at.Y+d.Y),Color.FromArgb(7,12,25),TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
     TextRenderer.DrawText(g,label,markFont,at,old?Color.FromArgb(170,c):c,TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);}}
   // Middle button: a short press on one of my lines takes that line; held for HoldClear a ring fills round the cursor and then all my lines on this map go.
   public static readonly TimeSpan HoldClear=TimeSpan.FromSeconds(1.0),HoldShow=TimeSpan.FromSeconds(0.18);
@@ -259,7 +259,7 @@ namespace ModePulse {
   void MidUp(Point at){if(midAt==DateTime.MinValue)return;bool tap=!midDone&&DateTime.Now-midAt<HoldShow+TimeSpan.FromMilliseconds(120);var where=midPos;
    if(!midDone){midAt=DateTime.MinValue;if(midTimer!=null)midTimer.Stop();Invalidate(MidArea);}if(tap){var id=OwnStrokeAt(where);if(id.Length>0)Share.Delete(new[]{id});}}
   void DrawMidRing(Graphics g){if(midAt==DateTime.MinValue)return;float k=SK,p=MidProgress;bool flash=midDone;if(!flash&&p<=0)return;float r=17*k,cx=midPos.X,cy=midPos.Y;var c=ShareColors.Of(Share.Color);
-   using(var bg=new SolidBrush(Color.FromArgb(200,13,22,44)))g.FillEllipse(bg,cx-r-6*k,cy-r-6*k,2*r+12*k,2*r+12*k);
+   using(var bg=new SolidBrush(Color.FromArgb(200,15,25,54)))g.FillEllipse(bg,cx-r-6*k,cy-r-6*k,2*r+12*k,2*r+12*k);
    using(var track=new Pen(Color.FromArgb(70,255,255,255),4*k))g.DrawEllipse(track,cx-r,cy-r,2*r,2*r);
    using(var pen=new Pen(flash?Color.FromArgb(255,130,150):c,4*k){StartCap=LineCap.Round,EndCap=LineCap.Round}){if(flash)g.DrawEllipse(pen,cx-r,cy-r,2*r,2*r);else g.DrawArc(pen,cx-r,cy-r,2*r,2*r,-90,360*p);}
    using(var pen=new Pen(Color.FromArgb(230,255,255,255),2f*k){StartCap=LineCap.Round,EndCap=LineCap.Round}){float s=6*k;g.DrawLine(pen,cx-s,cy-s,cx+s,cy+s);g.DrawLine(pen,cx-s,cy+s,cx+s,cy-s);}}
@@ -304,7 +304,7 @@ namespace ModePulse {
    var now=DateTime.UtcNow;var rows=Share.Members.OrderBy(m=>m.Id==Share.Member?0:m.Online?1:2).ToList();int online=rows.Count(m=>m.Online||m.Id==Share.Member);
    string head=I18n.Format("팀원 {0} / {1}",online,rows.Count);int pad=(int)(10*k),rowH=(int)(36*k),headH=(int)(32*k),w=(int)(252*k);
    var box=new Rectangle(Point.Empty,new Size(w,headH+rows.Count*rowH+pad));box.Location=RosterSpot(box.Size);
-   Theme.Round(g,box,12*k,Color.FromArgb(232,13,22,44),Theme.Border,1f);
+   Theme.Round(g,box,12*k,Color.FromArgb(232,15,25,54),Theme.Border,1f);
    TextRenderer.DrawText(g,head,rosterSmall,new Rectangle(box.X+(int)(16*k),box.Y+(int)(8*k),box.Width-(int)(32*k),headH-(int)(8*k)),Theme.Muted,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
    int y=box.Y+headH;foreach(var m in rows){bool me=m.Id==Share.Member,on=m.Online||me,fresh=!me&&on&&now-m.JoinedAt<MapShareClient.JustJoined;var c=ShareColors.Of(m.Color);
     var row=new Rectangle(box.X+(int)(6*k),y,box.Width-(int)(12*k),rowH-(int)(4*k));
@@ -329,7 +329,7 @@ namespace ModePulse {
    if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
    int tw=TextRenderer.MeasureText(g,text,bannerFont).Width,bw=btn.Length>0?TextRenderer.MeasureText(g,btn,bannerFont).Width+(int)(26*k):0,h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k);
    int w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+tw+(bw>0?(int)(12*k)+bw:0)+(int)(6*k)+pad/2);var box=new Rectangle(BannerSpot(new Size(w,h)),new Size(w,h));var c=ShareColors.Of(who.Color);
-   Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(210,c),1.5f);using(var b=new SolidBrush(c))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
+   Theme.Round(g,box,h/2f,Color.FromArgb(238,15,25,54),Color.FromArgb(210,c),1.5f);using(var b=new SolidBrush(c))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
    var textBox=new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,Math.Max(10,box.Width-pad-dot-(int)(10*k)-(bw>0?bw+(int)(12*k):0)-pad/2),h);
    TextRenderer.DrawText(g,text,bannerFont,textBox,Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
    if(bw>0){bannerBtn=new Rectangle(box.Right-bw-(int)(6*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,bannerBtn,bannerBtn.Height/2f,Theme.Accent,Theme.Accent,1f);
@@ -349,7 +349,7 @@ namespace ModePulse {
    int h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k),w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+TextRenderer.MeasureText(g,PositionNote,bannerFont).Width+pad);
    var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
    var box=new Rectangle(at,new Size(w,h));var blue=Color.FromArgb(110,160,255);
-   Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(200,blue),1.5f);using(var b=new SolidBrush(blue))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
+   Theme.Round(g,box,h/2f,Color.FromArgb(238,15,25,54),Color.FromArgb(200,blue),1.5f);using(var b=new SolidBrush(blue))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
    TextRenderer.DrawText(g,PositionNote,bannerFont,new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,box.Width-pad*2-dot-(int)(10*k),h),Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
   // "!title\nbody": my spot cannot show yet (the game's screenshot key has no map key): an amber card in the top right
   // with a "!" mark, the reason and what happens next, closable with its x (until the note changes).
@@ -363,7 +363,7 @@ namespace ModePulse {
    int th=tl.Count*tlh,bh=bl.Count*blh,h=pad+th+(int)(7*k)+bh+pad;
    int x=Width-w-(int)(12*k),y=(int)(12*k);if(!rosterRect.IsEmpty&&rosterRect.Right>x&&rosterRect.Top<y+h)y=rosterRect.Bottom+Gap;
    var box=new Rectangle(x,y,w,h);var amber=Color.FromArgb(255,176,64);
-   Theme.Round(g,box,14*k,Color.FromArgb(246,14,21,42),Color.FromArgb(150,amber),1.4f*k);
+   Theme.Round(g,box,14*k,Color.FromArgb(246,15,25,53),Color.FromArgb(150,amber),1.4f*k);
    // the mark: a soft amber disc with a solid ring and a "!" drawn as a bar and a dot (font glyphs sit off-centre)
    var c=new RectangleF(box.X+pad,box.Y+pad-(int)(2*k),icon,icon);
    using(var b=new SolidBrush(Color.FromArgb(46,amber)))g.FillEllipse(b,c);
@@ -392,7 +392,7 @@ namespace ModePulse {
    int w=Math.Min(Width-(int)(24*k),pad+icon+gap+text+pad+(int)(6*k));
    var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
    var box=new Rectangle(at,new Size(w,h));var accent=live?Color.FromArgb(72,214,150):Color.FromArgb(110,160,255);
-   Theme.Round(g,box,12*k,Color.FromArgb(240,12,20,40),Color.FromArgb(90,accent),1.2f);
+   Theme.Round(g,box,12*k,Color.FromArgb(240,14,23,50),Color.FromArgb(90,accent),1.2f);
    // the mark: a soft disc, a ring and a solid centre (a "position" target)
    var c=new RectangleF(box.X+pad,box.Y+(h-icon)/2f,icon,icon);
    using(var b=new SolidBrush(Color.FromArgb(40,accent)))g.FillEllipse(b,c);
@@ -409,7 +409,7 @@ namespace ModePulse {
    int tw=TextRenderer.MeasureText(g,text+(after.Length>0?" · "+after:""),bannerFont).Width,bw=btn.Length>0?TextRenderer.MeasureText(g,btn,bannerFont).Width+(int)(26*k):0,h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k);
    int w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+tw+(bw>0?(int)(12*k)+bw:0)+(int)(6*k)+pad/2);var at=BannerSpot(new Size(w,h));if(!bannerRect.IsEmpty)at.Y=bannerRect.Bottom+(int)(8*k);
    var box=new Rectangle(at,new Size(w,h));var amber=Color.FromArgb(255,176,64);
-   Theme.Round(g,box,h/2f,Color.FromArgb(238,13,22,44),Color.FromArgb(220,amber),1.5f);using(var b=new SolidBrush(amber))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
+   Theme.Round(g,box,h/2f,Color.FromArgb(238,15,25,54),Color.FromArgb(220,amber),1.5f);using(var b=new SolidBrush(amber))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
    var textBox=new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,Math.Max(10,box.Width-pad-dot-(int)(10*k)-(bw>0?bw+(int)(12*k):0)-pad/2),h);
    TextRenderer.DrawText(g,text+(after.Length>0?" · "+after:""),bannerFont,textBox,Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
    if(bw>0){fsBtn=new Rectangle(box.Right-bw-(int)(6*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,fsBtn,fsBtn.Height/2f,Theme.Accent,Theme.Accent,1f);

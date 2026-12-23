@@ -3,15 +3,20 @@
 namespace dashboard {
 inline int profileIndex(){return active?appliedProfileIndex:0;}
 inline int low(int id){return id==62?(int)settings::gammaLow:0;}inline int high(int id){return id==62?(int)settings::gammaHigh:100;}
-inline int value(int id){const auto& p=active&&!fps&&normalRestored?appliedProfile:profiles[profileIndex()];return id==62?(int)p.gamma:(int)p.volume;}
+// The profile behind an index: 0..3 fixed, 4 = the running PC game's own one (gameProfiles, not in the array).
+inline settings::Profile& slot(int index){if(index==4){auto g=gameProfiles.find(gameProfileId);if(g!=gameProfiles.end())return g->second;}return profiles[index>=0&&index<4?index:1];}
+inline bool store(int index){return index==4?saveString(configPath,L"GameProfiles",gameprofiles::encodeProfiles(gameProfiles)):saveString(configPath,L"ProfilesV2",settings::encodeV2(profiles,autoGame));}
+// 일반 모드 changes only what was dragged: the volume leaves the screen alone, the gamma leaves the player's own vibrance and hue.
+inline bool apply(int id,int index){if(index)return changeMode(true,index);if(id==61)return normalVolume();autoGammaOnly=true;bool ok=changeMode(false,0);autoGammaOnly=false;return ok;}
+inline int value(int id){const auto& p=active&&!fps&&normalRestored?appliedProfile:slot(profileIndex());return id==62?(int)p.gamma:(int)p.volume;}
 // The track runs from x 40 (after the icon) to 64 px before the right edge, where the value is written.
 constexpr int trackLeft=40,valueWidth=64;
 inline int fromPoint(int id,int x,int width){int span=std::max(1,width-valueWidth-trackLeft);return std::clamp(low(id)+(x-trackLeft)*(high(id)-low(id))/span,low(id),high(id));}
 inline bool commit(int id,int value,int index=-1){
  // The profile shown right now always applies at once, also before any mode was picked (then it is 일반 모드).
- if(index<0){index=profileIndex();}bool apply=index==profileIndex();auto before=profiles[index];if(id==62)settings::allGamma(profiles[index],(unsigned)value);else profiles[index].volume=(unsigned)value;
- if(apply&&!changeMode(index!=0,index)){profiles[index]=before;return false;}
- if(!saveString(configPath,L"ProfilesV2",settings::encodeV2(profiles,autoGame))){profiles[index]=before;if(apply&&!changeMode(index!=0,index)){problem(std::wstring(i18n::text(L"설정을 저장하지 못했습니다."))+i18n::text(L" 복원에도 실패했습니다. NVIDIA 앱에서 컬러를 확인하세요."));}else problem(i18n::text(L"설정을 저장하지 못했습니다."));return false;}
+ if(index<0){index=profileIndex();}bool now=index==profileIndex();auto& p=slot(index);auto before=p;if(id==62)settings::allGamma(p,(unsigned)value);else p.volume=(unsigned)value;
+ if(now&&!apply(id,index)){p=before;return false;}
+ if(!store(index)){p=before;if(now&&!apply(id,index)){problem(std::wstring(i18n::text(L"설정을 저장하지 못했습니다."))+i18n::text(L" 복원에도 실패했습니다. NVIDIA 앱에서 컬러를 확인하세요."));}else problem(i18n::text(L"설정을 저장하지 못했습니다."));return false;}
  for(int controlId:{1,2,61,62}){InvalidateRect(GetDlgItem(win,controlId),nullptr,FALSE);}refreshStatus();return true;
 }
 struct Slider {int id=0,pending=0,index=0;bool drag=false;ULONGLONG keyUntil=0;};

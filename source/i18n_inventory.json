@@ -773,7 +773,8 @@
     "key": "연결 안 됨",
     "files": [
       "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui.h",
+      "ModeSwitch.cpp"
     ],
     "localized": true,
     "exclusion": ""
@@ -1741,7 +1742,8 @@
     "key": "전체",
     "files": [
       "aim_ui-attachment-isolated.h",
-      "aim_ui.h"
+      "aim_ui.h",
+      "stability_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -3692,6 +3694,15 @@
     "key": "교전 습관 보기",
     "files": [
       "aim_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "선 그림",
+    "files": [
+      "aim_ui.h",
+      "perf_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -5987,7 +5998,23 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh를 응원해 주세요",
+    "key": "이 PC 브라우저로 열기",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "휴대폰 카메라로 QR을 찍으세요.",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "금액을 고르고 휴대폰 카메라로 QR을 찍으세요.",
     "files": [
       "donate_ui.h"
     ],
@@ -5996,6 +6023,38 @@
   },
   {
     "key": "찍으면 Ko-fi 후원 페이지가 열립니다. 금액은 원하는 만큼 정하고 응원 메시지도 남길 수 있습니다. 카드나 페이팔로 결제합니다.",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "찍으면 토스가 열리고 금액이 들어가 있습니다. 토스 화면에서 금액을 바꿀 수도 있습니다.",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "찍으면 페이팔 결제 화면이 그 금액으로 열립니다. 페이팔 계정이 없어도 카드나 Apple Pay로 결제할 수 있습니다.",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "후원은 선택입니다. 후원하지 않아도 모든 기능을 그대로 쓸 수 있습니다. 보내 주신 마음은 서버 비용과 새 기능에 씁니다.",
+    "files": [
+      "donate_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh를 응원해 주세요",
     "files": [
       "donate_ui.h"
     ],
@@ -6020,54 +6079,6 @@
   },
   {
     "key": "남겨 주신 응원 메시지는 모두 읽습니다",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "휴대폰 카메라로 QR을 찍으세요.",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "후원은 선택입니다. 후원하지 않아도 모든 기능을 그대로 쓸 수 있습니다. 보내 주신 마음은 서버 비용과 새 기능에 씁니다.",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "이 PC 브라우저로 열기",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "금액을 고르고 휴대폰 카메라로 QR을 찍으세요.",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "찍으면 토스가 열리고 금액이 들어가 있습니다. 토스 화면에서 금액을 바꿀 수도 있습니다.",
-    "files": [
-      "donate_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "찍으면 페이팔 결제 화면이 그 금액으로 열립니다. 페이팔 계정이 없어도 카드나 Apple Pay로 결제할 수 있습니다.",
     "files": [
       "donate_ui.h"
     ],
@@ -6139,7 +6150,32 @@
     "exclusion": ""
   },
   {
-    "key": "사진 추가",
+    "key": "Win+Shift+S로 화면을 캡처하고 캡처 붙여넣기를 누르세요. 사진을 누르면 뺍니다.",
+    "files": [
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "진단 정보 같이 보내기",
+    "files": [
+      "feedback_ui.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "진단 정보: BlueAsh 버전, Windows 버전, 관리자 권한 여부, 타르코프 화면 모드·지도 키, 도우미 오류 기록. 사용자 폴더 경로는 가려서 보냅니다.",
+    "files": [
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "언제, 어느 화면에서, 어떻게 됐는지 적어 주시면 더 빨리 고칠 수 있습니다.",
     "files": [
       "feedback_ui.h"
     ],
@@ -6155,15 +6191,7 @@
     "exclusion": ""
   },
   {
-    "key": "Win+Shift+S로 화면을 캡처하고 캡처 붙여넣기를 누르세요. 사진을 누르면 뺍니다.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "진단 정보: BlueAsh 버전, Windows 버전, 관리자 권한 여부, 타르코프 화면 모드·지도 키, 도우미 오류 기록. 사용자 폴더 경로는 가려서 보냅니다.",
+    "key": "사진 추가",
     "files": [
       "feedback_ui.h"
     ],
@@ -6183,6 +6211,15 @@
     "key": "최근 시세 인식에 실패한 화면을 사진에 넣었습니다. 보내지 않으려면 사진을 누르세요.",
     "files": [
       "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임이 시작될 때 자리에 없으면 휴대폰으로 알려 줍니다.",
+    "files": [
+      "feedback_ui.h",
+      "ModeSwitch.cpp"
     ],
     "localized": true,
     "exclusion": ""
@@ -6463,6 +6500,7 @@
       "perf_ui.h",
       "price_ui.h",
       "sound_boost.h",
+      "sound_page.h",
       "tune_ui.h"
     ],
     "localized": true,
@@ -6598,40 +6636,6 @@
   },
   {
     "key": "흰 점은 내 위치입니다. 배그 회전값을 가정한 추정이라 실제와 조금 다를 수 있습니다.",
-    "files": [
-      "help_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "게임 알림",
-    "files": [
-      "help_ui.h",
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "타르코프 · 배치 카운트다운 몇 초 전(1~10초)에 소리로 알려 줍니다.",
-    "files": [
-      "help_ui.h",
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "배그 · 비행기 탑승 카운트다운이 끝나면 알려 줍니다. 배그 창을 보고 있을 때는 울리지 않습니다.",
-    "files": [
-      "help_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "자리 비움 알림 · 게임이 시작됐는데 PC 앞에 없으면 휴대폰으로 알려 줍니다.",
     "files": [
       "help_ui.h"
     ],
@@ -6880,7 +6884,7 @@
     "files": [
       "ModeSwitch.cpp"
     ],
-    "localized": false,
+    "localized": true,
     "exclusion": ""
   },
   {
@@ -6896,7 +6900,7 @@
     "files": [
       "ModeSwitch.cpp"
     ],
-    "localized": false,
+    "localized": true,
     "exclusion": ""
   },
   {
@@ -6912,7 +6916,7 @@
     "files": [
       "ModeSwitch.cpp"
     ],
-    "localized": false,
+    "localized": true,
     "exclusion": ""
   },
   {
@@ -7160,7 +7164,7 @@
     "files": [
       "ModeSwitch.cpp"
     ],
-    "localized": false,
+    "localized": true,
     "exclusion": ""
   },
   {
@@ -7176,7 +7180,8 @@
     "files": [
       "ModeSwitch.cpp",
       "perf_ui.h",
-      "profiles.h"
+      "profiles.h",
+      "settings_ui.h"
     ],
     "localized": true,
     "exclusion": "Profile display key translated at UI sinks"
@@ -7185,7 +7190,8 @@
     "key": "일반 모드",
     "files": [
       "ModeSwitch.cpp",
-      "profiles.h"
+      "profiles.h",
+      "settings_ui.h"
     ],
     "localized": true,
     "exclusion": "Profile display key translated at UI sinks"
@@ -7263,6 +7269,14 @@
     "exclusion": ""
   },
   {
+    "key": "한 번 더 종료하면 그대로 끕니다.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "아이템 시세",
     "files": [
       "ModeSwitch.cpp"
@@ -7321,14 +7335,6 @@
   },
   {
     "key": "익명 사용 통계 보내기 · 임의 번호·버전·쓴 게임·문제 종류·오류 문구 (사용자 이름 제외)",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "진단 정보 같이 보내기",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7458,54 +7464,6 @@
     "exclusion": ""
   },
   {
-    "key": "화면 설정",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "브라우저 볼륨",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "켜진 알림 · ",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "사용 중",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "일상적인 사용에 최적화된 설정입니다.",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "게임 플레이에 최적화된 설정입니다.",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "모드 번역",
     "files": [
       "ModeSwitch.cpp",
@@ -7547,7 +7505,55 @@
     "exclusion": ""
   },
   {
-    "key": "자리 비움 알림",
+    "key": "연결됨",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "확인하는 중…",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 화질 향상",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최적화 모드 켜짐",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최적화 모드 꺼짐",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최근 30일 문제 없음",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최근 30일 문제 %d건",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7692,7 +7698,7 @@
     "exclusion": ""
   },
   {
-    "key": "게임이 시작될 때 자리에 없으면 휴대폰으로 알려 줍니다.",
+    "key": "타르코프 · 배치 카운트다운 몇 초 전(1~10초)에 소리로 알려 줍니다.",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7837,6 +7843,14 @@
     "exclusion": ""
   },
   {
+    "key": "브라우저 볼륨",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "모니터 ",
     "files": [
       "ModeSwitch.cpp"
@@ -7945,23 +7959,15 @@
     "exclusion": ""
   },
   {
-    "key": "배그 도구",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "레이드 알림 설정",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "타르코프 도구",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 도구",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7978,14 +7984,6 @@
   },
   {
     "key": "화면과 소리 도움말",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "게임 알림 도움말",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -8041,7 +8039,7 @@
     "exclusion": ""
   },
   {
-    "key": "현재 상태",
+    "key": "게임 플레이에 최적화된 설정입니다.",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -8049,7 +8047,32 @@
     "exclusion": ""
   },
   {
-    "key": "지금 실행 중인 기능을 한눈에 확인하세요.",
+    "key": "일상적인 사용에 최적화된 설정입니다.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "감마",
+    "files": [
+      "ModeSwitch.cpp",
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "선명도",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "볼륨",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -9121,7 +9144,9 @@
   {
     "key": "드라이버",
     "files": [
-      "perf_ui.h"
+      "perf_ui.h",
+      "stability_core.h",
+      "stability_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -9236,6 +9261,7 @@
     "key": "켜짐",
     "files": [
       "perf_ui.h",
+      "sound_page.h",
       "tune_ui.h"
     ],
     "localized": true,
@@ -9969,17 +9995,10 @@
     "exclusion": ""
   },
   {
-    "key": "그래픽카드·CPU·램·저장 장치를 확인해 병목이 있는지, 무엇을 업그레이드하면 좋은지 알려 줍니다.",
-    "files": [
-      "perf_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "그래픽카드",
     "files": [
-      "perf_ui.h"
+      "perf_ui.h",
+      "stability_core.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -9987,13 +10006,23 @@
   {
     "key": "램",
     "files": [
-      "perf_ui.h"
+      "perf_ui.h",
+      "stability_core.h"
     ],
     "localized": true,
     "exclusion": ""
   },
   {
     "key": "저장 장치",
+    "files": [
+      "perf_ui.h",
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽카드·CPU·램·저장 장치를 확인해 병목이 있는지, 무엇을 업그레이드하면 좋은지 알려 줍니다.",
     "files": [
       "perf_ui.h"
     ],
@@ -10010,6 +10039,14 @@
   },
   {
     "key": "진단",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "내 PC 성능 체크",
     "files": [
       "perf_ui.h"
     ],
@@ -10083,14 +10120,6 @@
   },
   {
     "key": "시작 프로그램·백그라운드·정리 같은 나머지 점검은 위 탭에 있습니다.",
-    "files": [
-      "perf_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "내 PC 성능 체크",
     "files": [
       "perf_ui.h"
     ],
@@ -10219,14 +10248,6 @@
   },
   {
     "key": "글자 인식 언어를 설치하지 못했습니다. Windows 설정 > 시간 및 언어에서 언어를 추가해 주세요.",
-    "files": [
-      "price_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "시세 단축키 등록 실패 · 다른 키를 선택하세요.",
     "files": [
       "price_ui.h"
     ],
@@ -10388,22 +10409,6 @@
   },
   {
     "key": "게임 도우미에서 켜 두면 타르코프와 함께 자동으로 켜지고 꺼집니다.",
-    "files": [
-      "price_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "켜고 끄는 단축키",
-    "files": [
-      "price_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "기본값 (숫자패드 +)",
     "files": [
       "price_ui.h"
     ],
@@ -11143,7 +11148,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.38.1\r\n알림: ",
+    "key": "BlueAsh 2.38.2\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -11975,23 +11980,7 @@
     "exclusion": ""
   },
   {
-    "key": "채널",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "디스플레이 컬러",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "게임 화면의 색감과 밝기를 조정합니다.",
     "files": [
       "settings_ui.h"
     ],
@@ -12007,7 +11996,7 @@
     "exclusion": ""
   },
   {
-    "key": "더 세밀한 화면 표현을 조정합니다.",
+    "key": "밝기",
     "files": [
       "settings_ui.h"
     ],
@@ -12015,7 +12004,7 @@
     "exclusion": ""
   },
   {
-    "key": "추가 옵션",
+    "key": "대비",
     "files": [
       "settings_ui.h"
     ],
@@ -12023,7 +12012,39 @@
     "exclusion": ""
   },
   {
-    "key": "환경에 맞게 자동 적용 기능을 설정합니다.",
+    "key": "디지털 선명도 (%)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "색조 (°)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "브라우저 볼륨 (%)",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "키",
+    "files": [
+      "settings_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "조합 키",
     "files": [
       "settings_ui.h"
     ],
@@ -12103,54 +12124,6 @@
     "exclusion": ""
   },
   {
-    "key": "밝기",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "대비",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "감마",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "디지털 선명도 (%)",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "색조 (°)",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "브라우저 볼륨 (%)",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "이 프로필에서 밝기·대비·디지털 선명도·색조까지 바꾸기 (끄면 감마만)",
     "files": [
       "settings_ui.h"
@@ -12192,22 +12165,6 @@
   },
   {
     "key": "화면에 미리 적용 중 · 저장을 누르면 저장되고, 닫으면 원래대로 돌아갑니다.",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "키",
-    "files": [
-      "settings_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "조합 키",
     "files": [
       "settings_ui.h"
     ],
@@ -12815,7 +12772,7 @@
     "exclusion": ""
   },
   {
-    "key": "Windows 기본 기능",
+    "key": "여기서 바로 켜고 끌 수 있습니다 · 큰 소리와 작은 소리를 고르게 맞춥니다",
     "files": [
       "sound_page.h"
     ],
@@ -12823,7 +12780,47 @@
     "exclusion": ""
   },
   {
-    "key": "여기서 바로 켜고 끌 수 있습니다 · 큰 소리와 작은 소리를 고르게 맞춥니다",
+    "key": "끄는 것을 추천합니다. 사운드 부스트와 같은 일을 두 번 해서 거리감이 흐려질 수 있습니다.",
+    "files": [
+      "sound_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "추천 설정입니다. 작은 소리는 사운드 부스트가 키웁니다.",
+    "files": [
+      "sound_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "배그 HRTF (3D 입체 음향)",
+    "files": [
+      "sound_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "총소리의 앞뒤를 구분하게 돕는 배그 설정입니다. 배그를 한 번 실행하면 지금 상태가 보입니다.",
+    "files": [
+      "sound_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "추천 설정입니다. 총소리가 앞인지 뒤인지 구분하는 데 도움이 됩니다.",
+    "files": [
+      "sound_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "켜는 것을 추천합니다. 배그 설정 > 사운드에서 HRTF를 켜면 총소리의 앞뒤를 구분하는 데 도움이 됩니다.",
     "files": [
       "sound_page.h"
     ],
@@ -14073,6 +14070,138 @@
     "exclusion": ""
   },
   {
+    "key": "전원 버튼으로 끔",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "갑자기 꺼짐",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "블루스크린",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽 멈춤",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "하드웨어 오류",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "저장 장치 오류",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 튕김",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 멈춤",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh 오류",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "파워",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽 드라이버",
+    "files": [
+      "stability_core.h",
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "CPU·램·메인보드",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "오버레이·모드",
+    "files": [
+      "stability_core.h",
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "안티치트",
+    "files": [
+      "stability_core.h",
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 프로그램",
+    "files": [
+      "stability_core.h",
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "원인 확인 필요",
+    "files": [
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "최근 90일 동안 같은 오류가 여러 번 반복됐습니다",
     "files": [
       "stability_core.h"
@@ -14217,14 +14346,6 @@
     "exclusion": ""
   },
   {
-    "key": "%d건",
-    "files": [
-      "stability_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "오류 개요",
     "files": [
       "stability_ui.h"
@@ -14281,7 +14402,15 @@
     "exclusion": ""
   },
   {
-    "key": "발생",
+    "key": "d'일' ddd",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "문제 %d건",
     "files": [
       "stability_ui.h"
     ],
@@ -14289,7 +14418,7 @@
     "exclusion": ""
   },
   {
-    "key": "다시 켜짐",
+    "key": "최근 90일",
     "files": [
       "stability_ui.h"
     ],
@@ -14297,7 +14426,7 @@
     "exclusion": ""
   },
   {
-    "key": "기록 %d개",
+    "key": "가장 의심되는 곳",
     "files": [
       "stability_ui.h"
     ],
@@ -14306,14 +14435,6 @@
   },
   {
     "key": "먼저 해 볼 것",
-    "files": [
-      "stability_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "사용 중인 그래픽카드에 비해 파워가 낮습니다 · 전력 부족이 가장 의심됩니다",
     "files": [
       "stability_ui.h"
     ],
@@ -14402,6 +14523,14 @@
   },
   {
     "key": "Windows 기록을 확인하는 중…",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "문제 없음",
     "files": [
       "stability_ui.h"
     ],
@@ -14706,6 +14835,14 @@
   },
   {
     "key": "게임 모드      ",
+    "files": [
+      "tray_menu.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지도 열기",
     "files": [
       "tray_menu.h"
     ],
@@ -15657,6 +15794,22 @@
     "exclusion": ""
   },
   {
+    "key": "이번 버전의 바뀐 점 설명이 없습니다.",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "바뀐 점",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "패치 내역",
     "files": [
       "update_ui.h"
@@ -15666,6 +15819,30 @@
   },
   {
     "key": "‹ 돌아가기",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "업데이트 중",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "다 받으면 BlueAsh가 잠깐 꺼졌다가 새 버전으로 다시 켜집니다.",
+    "files": [
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "업데이트 취소됨",
     "files": [
       "update_ui.h"
     ],
@@ -15705,14 +15882,6 @@
     "exclusion": ""
   },
   {
-    "key": "아직 확인하지 않았습니다",
-    "files": [
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "마지막 확인  %ls %d:%02d",
     "files": [
       "update_ui.h"
@@ -15737,31 +15906,7 @@
     "exclusion": ""
   },
   {
-    "key": "업데이트 취소됨",
-    "files": [
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "업데이트 중",
-    "files": [
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "다 받으면 BlueAsh가 잠깐 꺼졌다가 새 버전으로 다시 켜집니다.",
-    "files": [
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "바뀐 점",
+    "key": "아직 확인하지 않았습니다",
     "files": [
       "update_ui.h"
     ],
@@ -15810,14 +15955,6 @@
   },
   {
     "key": "자동 업데이트를 켜 두면 게임이 꺼져 있고 10분 동안 입력이 없을 때 알아서 설치합니다. 15초 전에 알리고, 마우스를 움직이면 취소됩니다.",
-    "files": [
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "이번 버전의 바뀐 점 설명이 없습니다.",
     "files": [
       "update_ui.h"
     ],

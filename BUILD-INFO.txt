@@ -1,2 +1,2 @@
-﻿BlueAsh 2.38.1 — 2.38.0 다듬기: 시세 단축키 제거(숫자패드 +), 지도 검색칸 안내, 카드 열 때 마크 버튼 위치, PMC 스폰 크기 (2026-12-19)
+﻿BlueAsh 2.38.2 — 새 화면 디자인, 타르코프 맵 준비물·퀘스트 보상, PC 안정성 날짜별 기록, 3D 성능 체크, 새 설치 화면, 업데이트 실패 수정
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

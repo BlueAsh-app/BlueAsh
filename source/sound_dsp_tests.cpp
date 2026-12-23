@@ -59,5 +59,14 @@ int main(){
         for(size_t i=0;i<96000;i++){double a=i<48000?amp/300:(i<52800?amp*std::exp(-(double)(i-48000)/1200):amp/300);double v=a*nd(rng);s[i*2]=s[i*2+1]=(float)v;}in=s;
         Chain c;c.setPreset(1);c.enable(true);c.process(s.data(),96000);auto loud=[](const std::vector<float>& v){double a=0;for(size_t i=48000;i<50400;i++)a+=v[i*2]*v[i*2];return a;};
         double d=10*std::log10(loud(s)/loud(in));char m[64];snprintf(m,64,"shot at %.2f: %+.1f dB",amp,d);CHECK(d<=-2,m);}
+    // 11. a far shot keeps its own tone, a footstep of the same level still gets the presence lift (발소리 집중). Both are noise
+    //     bursts 30 dB under a nearby shot heard earlier; the step dies in 12 ms, the shot falls as slowly as the recorded M4. Tone = 2.5 kHz against 250 Hz.
+    {double lift[2];for(int k=0;k<2;k++){std::mt19937 rng(11);std::normal_distribution<double> nd(0,1);std::vector<float> s(240000*2),in;
+        for(size_t i=0;i<240000;i++){double a=1e-5;if(i<4800)a+=.3*std::exp(-(double)i/1200);if(i>=96000){double u=(double)((i-96000)%24000);a+=k?.01*(.6*std::exp(-u/2900)+.4*std::exp(-u/8000)):.01*std::exp(-u/580);}s[i*2]=s[i*2+1]=(float)(a*nd(rng));}in=s;
+        Chain c;c.setPreset(1);c.enable(true);c.process(s.data(),240000);
+        // energy around hz: four band-pass biquads in a row
+        auto e=[](const std::vector<float>& v,double hz){double w=2*Pi*hz/Rate,al=std::sin(w)/2,a0=1+al,z[4][2]={},sum=0;for(size_t i=0;i<240000;i++){double x=v[i*2];for(auto& q:z){double y=al/a0*x+q[0];q[0]=2*std::cos(w)/a0*y+q[1];q[1]=-al/a0*x-(1-al)/a0*y;x=y;}if(i>=96000)sum+=x*x;}return sum;};
+        lift[k]=10*std::log10(e(s,2500)/e(s,250)*e(in,250)/e(in,2500));}
+     char m[80];snprintf(m,80,"tone: step %+.1f dB, far shot %+.1f dB",lift[0],lift[1]);CHECK(lift[0]>3&&lift[1]<1.5,m);printf("%s\n",m);}
     if(!fails){printf("sound_dsp ok\n");}
     return fails?1:0;}

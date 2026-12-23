@@ -40,12 +40,12 @@ namespace ModePulse {
    Func<List<float>> measure=()=>Kinds.Select(c=>{var t=text(c);return icon+(t.Length>0?6*k+g.MeasureString(t,f).Width:0)+2*pad;}).ToList();
    var widths=measure();float total=widths.Sum()+gap*(Kinds.Count-1)+10*k;if(total>room-16*k){compact=true;widths=measure();total=widths.Sum()+gap*(Kinds.Count-1)+10*k;}
    float y=Height-h-30*k;var bar=new RectangleF(Math.Max(8*k,(room-total)/2),y-5*k,total,h+10*k);
-   Theme.Round(g,bar,bar.Height/2,Color.FromArgb(225,10,16,32),Color.FromArgb(120,90,120,170),1f);float x=bar.X+5*k;
+   Theme.Round(g,bar,bar.Height/2,Color.FromArgb(225,11,19,40),Color.FromArgb(120,90,120,170),1f);float x=bar.X+5*k;
    for(int i=0;i<Kinds.Count;i++){var c=Kinds[i];var r=new RectangleF(x,y,widths[i],h);kindRects.Add(new KeyValuePair<RectangleF,KindChip>(r,c));bool hot=c.Key==kindHot;
     if(c.On||hot)Theme.Round(g,r,h/2,hot?Color.FromArgb(c.On?70:40,120,150,210):Color.FromArgb(40,120,150,210),Color.Empty,0f);
     float ix=r.X+pad+icon/2,iy=r.Y+h/2;Icon(g,c.Key,ix,iy,icon);
     // Off: the icon under a veil of the bar's colour (no per-frame bitmap) and the label struck through.
-    if(!c.On)using(var veil=new SolidBrush(Color.FromArgb(170,10,16,32)))g.FillRectangle(veil,ix-icon*0.7f,iy-icon*0.7f,icon*1.4f,icon*1.4f);
+    if(!c.On)using(var veil=new SolidBrush(Color.FromArgb(170,11,19,40)))g.FillRectangle(veil,ix-icon*0.7f,iy-icon*0.7f,icon*1.4f,icon*1.4f);
     var t=text(c);if(t.Length>0){var sz=g.MeasureString(t,f);using(var b=new SolidBrush(c.On?Color.FromArgb(240,232,238,250):Color.FromArgb(130,170,182,204)))g.DrawString(t,f,b,r.X+pad+icon+6*k,r.Y+(h-sz.Height)/2);
      if(!c.On)using(var p=new Pen(Color.FromArgb(150,170,182,204),1.3f*k))g.DrawLine(p,r.X+pad+icon+6*k,r.Y+h/2,r.X+pad+icon+6*k+sz.Width-2*k,r.Y+h/2);}
     else if(!c.On)using(var p=new Pen(Color.FromArgb(170,170,182,204),1.4f*k))g.DrawLine(p,ix-icon*0.55f,iy+icon*0.55f,ix+icon*0.55f,iy-icon*0.55f);

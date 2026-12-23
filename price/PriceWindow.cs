@@ -101,10 +101,11 @@ namespace ModeSwitchPrice {
   }
   // A ready-made picture (premultiplied 32-bit, e.g. the restock card) at screen x,y, click-through like the price tags.
   public void ShowBitmap(Bitmap bmp,int x,int y){Blit(bmp,x,y);}
+  // The picture is set before the window shows: a hidden layered window keeps its last one, which would flash first.
   void Blit(Bitmap bmp,int x,int y){
-   if(!Visible)Show();
    var screen=GetDC(IntPtr.Zero);var mem=CreateCompatibleDC(screen);var hbmp=bmp.GetHbitmap(Color.FromArgb(0));var old=SelectObject(mem,hbmp);
-   try{var size=new SIZE{cx=bmp.Width,cy=bmp.Height};var pos=new Desktop.POINT{X=x,Y=y};var src=new Desktop.POINT();var blend=new BLEND{Op=0,Flags=0,Alpha=255,Format=1};UpdateLayeredWindow(Handle,screen,ref pos,ref size,mem,ref src,0,ref blend,2);}
+   try{var size=new SIZE{cx=bmp.Width,cy=bmp.Height};var pos=new Desktop.POINT{X=x,Y=y};var src=new Desktop.POINT();var blend=new BLEND{Op=0,Flags=0,Alpha=255,Format=1};UpdateLayeredWindow(Handle,screen,ref pos,ref size,mem,ref src,0,ref blend,2);
+    if(!Visible){Show();UpdateLayeredWindow(Handle,screen,ref pos,ref size,mem,ref src,0,ref blend,2);}} /* the first Show may apply the form's own size */
    finally{SelectObject(mem,old);DeleteObject(hbmp);DeleteDC(mem);ReleaseDC(IntPtr.Zero,screen);}
    SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x2|0x1|0x10|0x40);
   }
@@ -275,8 +276,8 @@ namespace ModeSwitchPrice {
   public bool HasFlare{get{return flareCard!=null;}}
   // The map-key tile (kind 4) for keys and keycards: hovering shows the key tooltip (keyShow, given the tile row on screen),
   // a click registers or unregisters the key (keyToggle returns the new state); a green check marks a registered key.
-  bool keyOn;Action<Rectangle,bool> keyShow;Action keyHide;Func<bool> keyToggle;
-  public void SetKey(bool on,Action<Rectangle,bool> show,Action hide,Func<bool> toggle){keyOn=on;keyShow=show;keyHide=hide;keyToggle=toggle;}
+  bool keyOn,keyInfo;Action<Rectangle,bool> keyShow;Action keyHide;Func<bool> keyToggle;
+  public void SetKey(bool on,Action<Rectangle,bool> show,Action hide,Func<bool> toggle,bool infoOnly=false){keyInfo=infoOnly;keyOn=on;keyShow=show;keyHide=hide;keyToggle=toggle;}
   public void ClearKey(){if(keyHide!=null)keyHide();keyShow=null;keyHide=null;keyToggle=null;}
   public bool HasKey{get{return keyToggle!=null;}}
   Rectangle TileRow(){int tw=kinds.Count*size+(kinds.Count-1)*gap+2;return new Rectangle(right-tw,top,tw,size+2);}
@@ -296,7 +297,7 @@ namespace ModeSwitchPrice {
   protected override void OnVisibleChanged(EventArgs e){if(!Visible){hot=-1;tracking=false;if(Tip.Visible)Tip.Hide();if(keyHide!=null)keyHide();}base.OnVisibleChanged(e);}
   protected override void WndProc(ref Message m){
    const int MOUSEACTIVATE=0x21,MOUSEMOVE=0x200,MOUSELEAVE=0x2A3,LBUTTONUP=0x202;
-   if(m.Msg==LBUTTONUP&&Visible&&hot==4&&keyToggle!=null){keyOn=keyToggle();Draw();if(keyShow!=null)keyShow(TileRow(),keyOn);}
+   if(m.Msg==LBUTTONUP&&Visible&&hot==4&&keyToggle!=null&&!keyInfo){keyOn=keyToggle();Draw();if(keyShow!=null)keyShow(TileRow(),keyOn);}
    if(m.Msg==MOUSEACTIVATE){m.Result=new IntPtr(3);return;}
    if(Visible&&kinds.Count>0){
     if(m.Msg==MOUSEMOVE){if(!tracking){var t=new TRACK{Size=Marshal.SizeOf(typeof(TRACK)),Flags=2,Window=Handle};tracking=TrackMouseEvent(ref t);}
@@ -366,20 +367,22 @@ namespace ModeSwitchPrice {
   // Flare effect icons on a 24-unit grid, filled, scaled into r: 0 flare exit (door with an arrow out), 1 airdrop (parachute over
   // a crate), 2 mortar (a shell falling, fins up), 3 friendly (two people, the front one full).
   // The map-key mark: a folded map (three panels) with a key over it; registered adds a green round check at the bottom-right.
+  // An "i": the tile only explains the item (the Labs access card opens no lock).
+  static void InfoGlyph(Graphics g,RectangleF r,Color c){float s=r.Width,cx=r.X+s/2;using(var b=new SolidBrush(c)){g.FillEllipse(b,cx-s*0.075f,r.Y+s*0.2f,s*0.15f,s*0.15f);g.FillRectangle(b,cx-s*0.065f,r.Y+s*0.42f,s*0.13f,s*0.38f);}}
   static void MapGlyph(Graphics g,RectangleF r,Color c,bool on){
    var st=g.Save();float k=r.Width*0.64f/24f;g.TranslateTransform(r.X+r.Width/2,r.Y+r.Height/2);g.ScaleTransform(k,k);g.TranslateTransform(-12,-12);
    using(var pen=new Pen(Color.FromArgb(150,c),1.6f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})using(var b=new SolidBrush(Color.FromArgb(50,c))){
     var map=new[]{new PointF(2,5),new PointF(8,3),new PointF(16,5),new PointF(22,3),new PointF(22,19),new PointF(16,21),new PointF(8,19),new PointF(2,21)};
     g.FillPolygon(b,map);g.DrawPolygon(pen,map);g.DrawLine(pen,8,3,8,19);g.DrawLine(pen,16,5,16,21);}
    // The key: big, over the map, with a dark halo so it reads at tile size.
-   var dark=Color.FromArgb(255,14,22,42);var rc=System.Drawing.Drawing2D.LineCap.Round;
+   var dark=Color.FromArgb(255,15,26,54);var rc=System.Drawing.Drawing2D.LineCap.Round;
    foreach(var pass in new[]{0,1}){var col=pass==0?dark:c;float extra=pass==0?2.6f:0f;
     using(var kp=new Pen(col,2.6f+extra){StartCap=rc,EndCap=rc,LineJoin=System.Drawing.Drawing2D.LineJoin.Round})using(var kb=new SolidBrush(col)){
      g.FillEllipse(kb,4.6f-extra/2,5.6f-extra/2,8.6f+extra,8.6f+extra);g.DrawLines(kp,new[]{new PointF(11.6f,12.4f),new PointF(20.5f,20.5f)});g.DrawLine(kp,17.6f,17.8f,15.4f,20.2f);g.DrawLine(kp,19.9f,19.9f,18.3f,21.6f);}}
    using(var hole=new SolidBrush(dark))g.FillEllipse(hole,7.6f,8.6f,2.6f,2.6f);
    g.Restore(st);
    if(on){float d=r.Width*0.44f,cx=r.Right-d*0.62f,cy=r.Bottom-d*0.62f;
-    using(var cb=new SolidBrush(Color.FromArgb(255,108,230,146)))using(var rim=new Pen(Color.FromArgb(255,12,20,40),Math.Max(1.2f,r.Width/22f)))using(var ck=new Pen(Color.FromArgb(255,10,30,18),Math.Max(1.4f,r.Width/16f)){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
+    using(var cb=new SolidBrush(Color.FromArgb(255,108,230,146)))using(var rim=new Pen(Color.FromArgb(255,14,23,50),Math.Max(1.2f,r.Width/22f)))using(var ck=new Pen(Color.FromArgb(255,10,30,18),Math.Max(1.4f,r.Width/16f)){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round}){
      g.FillEllipse(cb,cx-d/2,cy-d/2,d,d);g.DrawEllipse(rim,cx-d/2,cy-d/2,d,d);g.DrawLines(ck,new[]{new PointF(cx-d*0.24f,cy+d*0.02f),new PointF(cx-d*0.06f,cy+d*0.2f),new PointF(cx+d*0.26f,cy-d*0.18f)});}}
   }
   static void FlareGlyph(Graphics g,RectangleF r,Color c,int icon){
@@ -408,7 +411,7 @@ namespace ModeSwitchPrice {
     float lhAll=ft*1.22f+fs2*1.3f*(string.IsNullOrEmpty(usage)?1:2);int w=(int)Math.Ceiling(pad*2+s+th*0.36f+textW+2),h=(int)Math.Ceiling(pad*2+Math.Max(s,lhAll));
     var bmp=new Bitmap(w+2,h+2,PixelFormat.Format32bppArgb);
     using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.Clear(Color.Transparent);
-     using(var p=Round(1,1,w-1,h-1,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,h),Color.FromArgb(250,18,30,58),Color.FromArgb(250,9,15,32),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,c),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
+     using(var p=Round(1,1,w-1,h-1,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,h),Color.FromArgb(250,20,34,75),Color.FromArgb(250,10,18,38),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,c),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
      float x0=1+pad,y0=1+pad;
      using(var tp=Round(x0,y0,s,s,s*0.26f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x0,y0,s,s),Color.FromArgb(255,c.R/3+18,c.G/3+22,c.B/3+34),Color.FromArgb(255,c.R/6+8,c.G/6+10,c.B/6+18),90f))g.FillPath(b,tp);using(var pen=new Pen(Color.FromArgb(200,c),Math.Max(1.2f,s/26f)))g.DrawPath(pen,tp);}
      FlareGlyph(g,new RectangleF(x0,y0,s,s),c,icon);
@@ -461,9 +464,9 @@ namespace ModeSwitchPrice {
     float headH=fh*1.9f;int w=(int)Math.Ceiling(inner+pad*2);float hgt=pad+s+th*0.36f+headH+names.Length*rowH+th*0.26f+(string.IsNullOrEmpty(foot)?0:f2*1.45f)+pad;
     var bmp=new Bitmap(w+2,(int)Math.Ceiling(hgt)+2,PixelFormat.Format32bppArgb);
     using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.Clear(Color.Transparent);
-     using(var p=Round(1,1,w-1,bmp.Height-3,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,bmp.Height),Color.FromArgb(250,18,30,58),Color.FromArgb(250,9,15,32),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,tier),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
+     using(var p=Round(1,1,w-1,bmp.Height-3,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,bmp.Height),Color.FromArgb(250,20,34,75),Color.FromArgb(250,10,18,38),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,tier),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
      float x0=1+pad,y=1+pad;
-     using(var tp=Round(x0,y,s,s,s*0.26f)){using(var b=new SolidBrush(Color.FromArgb(235,22,34,62)))g.FillPath(b,tp);using(var pen=new Pen(Color.FromArgb(170,tier),Math.Max(1.2f,s/24f)))g.DrawPath(pen,tp);}Shield(g,new RectangleF(x0,y,s,s),tier,letter);
+     using(var tp=Round(x0,y,s,s,s*0.26f)){using(var b=new SolidBrush(Color.FromArgb(235,23,39,85)))g.FillPath(b,tp);using(var pen=new Pen(Color.FromArgb(170,tier),Math.Max(1.2f,s/24f)))g.DrawPath(pen,tp);}Shield(g,new RectangleF(x0,y,s,s),tier,letter);
      float tx=x0+s+th*0.36f,lineH=ft*1.22f+fs2*1.3f,ty=y+(s-lineH)/2;
      using(var tb=new SolidBrush(Color.FromArgb(244,248,255)))g.DrawString(title,titleF,tb,tx,ty,gt);using(var d=new SolidBrush(tier))g.DrawString(sub,subF,d,tx,ty+ft*1.22f,gt);
      y+=s+th*0.36f;
@@ -474,13 +477,13 @@ namespace ModeSwitchPrice {
      y+=headH;
      for(int i=0;i<names.Length;i++){bool me=i==current;float ry=y+i*rowH,cy=ry+rowH/2;
       if(me){using(var hp=Round(x0-f2*0.45f,ry+rowH*0.08f,inner+f2*0.9f,rowH*0.84f,rowH*0.22f))using(var hb=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x0,ry,inner,rowH),Color.FromArgb(58,108,230,146),Color.FromArgb(16,108,230,146),0f))using(var hpen=new Pen(Color.FromArgb(110,108,230,146),1f)){g.FillPath(hb,hp);g.DrawPath(hpen,hp);}}
-      var ink=me?Color.White:Color.FromArgb(255,88,96,114);var dim=me?Color.FromArgb(255,226,232,242):Color.FromArgb(255,74,82,98);
+      var ink=me?Color.White:Color.FromArgb(255,88,96,114);var dim=me?Color.FromArgb(255,226,232,242):Color.FromArgb(255,61,81,140);
       // Rank: a ring (filled green for this material) with the number centred on its ink.
-      using(var rp=new System.Drawing.Drawing2D.GraphicsPath()){rp.AddEllipse(x0,cy-dot/2,dot,dot);if(me){using(var rb=new SolidBrush(Color.White))g.FillPath(rb,rp);}else using(var rpen=new Pen(Color.FromArgb(255,52,60,78),1.2f))g.DrawPath(rpen,rp);}
-      using(var nb=new SolidBrush(me?Color.FromArgb(255,12,20,40):Color.FromArgb(255,74,82,98)))InkCentre(g,(i+1).ToString(),num,nb,x0+dot/2,cy);
+      using(var rp=new System.Drawing.Drawing2D.GraphicsPath()){rp.AddEllipse(x0,cy-dot/2,dot,dot);if(me){using(var rb=new SolidBrush(Color.White))g.FillPath(rb,rp);}else using(var rpen=new Pen(Color.FromArgb(255,41,69,151),1.2f))g.DrawPath(rpen,rp);}
+      using(var nb=new SolidBrush(me?Color.FromArgb(255,14,23,50):Color.FromArgb(255,61,81,140)))InkCentre(g,(i+1).ToString(),num,nb,x0+dot/2,cy);
       var rf=me?cur:small;Func<string,float> textAt=t=>{using(var tp=new System.Drawing.Drawing2D.GraphicsPath()){tp.AddString(string.IsNullOrEmpty(t)?"가":t,rf.FontFamily,(int)rf.Style,rf.Size,PointF.Empty,gt);var bb=tp.GetBounds();return cy+0.5f-(bb.Y+bb.Height/2);}};
       using(var b=new SolidBrush(ink))g.DrawString(names[i],rf,b,x0+xName,textAt(names[i]),gt);
-      Action<float,int,string,bool> meter=(mx,lv,word,wrench)=>{for(int k=0;k<5;k++)GaugeIcon(g,wrench,mx+k*(ic+icGap),cy-ic/2,ic,k<lv,me?green:Color.FromArgb(255,58,66,84),me?Color.FromArgb(150,108,230,146):Color.FromArgb(255,48,56,72));
+      Action<float,int,string,bool> meter=(mx,lv,word,wrench)=>{for(int k=0;k<5;k++)GaugeIcon(g,wrench,mx+k*(ic+icGap),cy-ic/2,ic,k<lv,me?green:Color.FromArgb(255,49,65,113),me?Color.FromArgb(150,108,230,146):Color.FromArgb(255,38,64,140));
        using(var b=new SolidBrush(dim))g.DrawString(word,rf,b,mx+barW+f2*0.6f,textAt(word),gt);};
       meter(x0+xWear,wearLv[i],wear[i],false);meter(x0+xRep,repairLv[i],repair[i],true);
       if(me)using(var ab=new SolidBrush(green)){var bar=Round(x0-f2*0.45f,ry+rowH*0.2f,Math.Max(2.5f,th/16f),rowH*0.6f,th/32f);g.FillPath(ab,bar);bar.Dispose();}}
@@ -499,10 +502,10 @@ namespace ModeSwitchPrice {
     int w=(int)Math.Ceiling(inner+pad*2+2);float titleH=f1*1.32f+th*0.26f;int h=(int)Math.Ceiling(pad+titleH+s+pad);
     var bmp=new Bitmap(w+2,h+2,PixelFormat.Format32bppArgb);
     using(var g=Graphics.FromImage(bmp)){g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.Clear(Color.Transparent);
-     using(var p=Round(1,1,w-1,h-1,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,h),Color.FromArgb(250,18,30,58),Color.FromArgb(250,9,15,32),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,accent),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
+     using(var p=Round(1,1,w-1,h-1,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,h),Color.FromArgb(250,20,34,75),Color.FromArgb(250,10,18,38),90f))g.FillPath(b,p);using(var pen=new Pen(Color.FromArgb(150,accent),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
      float x0=1+pad,y=1+pad;
      Swap(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),accent);using(var ab=new SolidBrush(accent))g.DrawString(title,big,ab,x0+f1*1.45f,y,gt);y+=titleH;
-     using(var ring=new System.Drawing.Drawing2D.GraphicsPath()){ring.AddEllipse(x0,y,s,s);using(var b=new SolidBrush(Color.FromArgb(255,26,38,64)))g.FillPath(b,ring);
+     using(var ring=new System.Drawing.Drawing2D.GraphicsPath()){ring.AddEllipse(x0,y,s,s);using(var b=new SolidBrush(Color.FromArgb(255,26,43,94)))g.FillPath(b,ring);
       if(face!=null){var st=g.Save();g.SetClip(ring);float k=Math.Max(s/face.Width,s/face.Height);float iw=face.Width*k,ih=face.Height*k;g.DrawImage(face,x0+(s-iw)/2,y+(s-ih)/2,iw,ih);g.Restore(st);}
       else using(var ph=new SolidBrush(Color.FromArgb(120,accent)))InkCentre(g,string.IsNullOrEmpty(name)?"?":name.Substring(0,1),big,ph,x0+s/2,y+s/2);
       using(var pen=new Pen(Color.FromArgb(220,accent),Math.Max(1.6f,th/20f)))g.DrawPath(pen,ring);}
@@ -512,9 +515,9 @@ namespace ModeSwitchPrice {
   }
   static System.Drawing.Drawing2D.GraphicsPath Round(float x,float y,float w,float h,float r){var p=new System.Drawing.Drawing2D.GraphicsPath();float d=r*2;p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();return p;}
   // Round navy tiles with the Segoe MDL2 swap (barter) / repair (craft) glyph in the kind's colour; the hovered one lights up.
-  void Draw(){if(!Visible)return;using(var bmp=Tiles(kinds,hot,size,gap,matColor,matLetter,"",flareColor,flareIcon,keyOn))Blit(bmp,right-bmp.Width,top);}
+  void Draw(){if(!Visible)return;using(var bmp=Tiles(kinds,hot,size,gap,matColor,matLetter,"",flareColor,flareIcon,keyOn,keyInfo))Blit(bmp,right-bmp.Width,top);}
   public static Bitmap Tiles(System.Collections.Generic.IList<int> kinds,int hot,int size,int gap){return Tiles(kinds,hot,size,gap,Color.Gray,"","");}
-  public static Bitmap Tiles(System.Collections.Generic.IList<int> kinds,int hot,int size,int gap,Color mat,string letter,string label,Color? flare=null,int flareIcon=0,bool keyOn=false){
+  public static Bitmap Tiles(System.Collections.Generic.IList<int> kinds,int hot,int size,int gap,Color mat,string letter,string label,Color? flare=null,int flareIcon=0,bool keyOn=false,bool keyInfo=false){
    int w=kinds.Count*size+(kinds.Count-1)*gap+2,h=size+2;float lw=0;
    // The material tile carries its label to the right ("재질 상세보기"), dim, brightening with the tile on hover.
    using(var lf=string.IsNullOrEmpty(label)?null:BlueAshUi.UiFont.New(Language.FontName,Math.Max(11,size*0.42f),FontStyle.Bold,GraphicsUnit.Pixel)){if(lf!=null)using(var pb=new Bitmap(1,1))using(var pg=Graphics.FromImage(pb))lw=pg.MeasureString(label,lf,PointF.Empty,StringFormat.GenericTypographic).Width+gap*1.2f;w+=(int)Math.Ceiling(lw);
@@ -524,10 +527,10 @@ namespace ModeSwitchPrice {
      for(int i=0;i<kinds.Count;i++){int k=kinds[i];bool on=k==hot;float x=1+i*(size+gap);var a=k==4?(keyOn?Color.FromArgb(108,230,146):Color.FromArgb(70,205,225)):k==3?(flare??Color.Gray):k==2?mat:Accent[k];
       // Navy glass tile: soft vertical gradient, a faint top sheen, a thin accent rim; the hovered tile glows a little.
       using(var p=Round(x,1,size-1,size-1,size*0.26f)){
-       using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x,1,size,size),on?Color.FromArgb(250,40,62,108):Color.FromArgb(235,28,42,74),on?Color.FromArgb(250,16,26,52):Color.FromArgb(235,10,16,32),90f))g.FillPath(b,p);
+       using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x,1,size,size),on?Color.FromArgb(250,40,62,108):Color.FromArgb(235,29,48,104),on?Color.FromArgb(250,18,29,65):Color.FromArgb(235,11,19,40),90f))g.FillPath(b,p);
        using(var sheen=Round(x+size*0.1f,1+size*0.06f,size*0.8f-1,size*0.38f,size*0.18f))using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x,1,size,size*0.45f),Color.FromArgb(on?46:30,255,255,255),Color.FromArgb(0,255,255,255),90f))g.FillPath(b,sheen);
        using(var pen=new Pen(Color.FromArgb(on?255:150,a),Math.Max(1.2f,size/24f)))g.DrawPath(pen,p);}
-      var ink=on?Color.White:a;if(k==0)Swap(g,new RectangleF(x,1,size-1,size-1),ink);else if(k==1)Wrench(g,new RectangleF(x,1,size-1,size-1),ink);else if(k==2)Shield(g,new RectangleF(x,1,size-1,size-1),a,letter);else if(k==4)MapGlyph(g,new RectangleF(x,1,size-1,size-1),on?Color.White:a,keyOn);else FlareGlyph(g,new RectangleF(x,1,size-1,size-1),on?Color.White:a,flareIcon);}
+      var ink=on?Color.White:a;if(k==0)Swap(g,new RectangleF(x,1,size-1,size-1),ink);else if(k==1)Wrench(g,new RectangleF(x,1,size-1,size-1),ink);else if(k==2)Shield(g,new RectangleF(x,1,size-1,size-1),a,letter);else if(k==4){if(keyInfo)InfoGlyph(g,new RectangleF(x,1,size-1,size-1),on?Color.White:a);else MapGlyph(g,new RectangleF(x,1,size-1,size-1),on?Color.White:a,keyOn);}else FlareGlyph(g,new RectangleF(x,1,size-1,size-1),on?Color.White:a,flareIcon);}
      if(lw>0){bool on=hot==2;float tx=kinds.Count*size+(kinds.Count-1)*gap+2+gap*0.6f;var sz=g.MeasureString(label,lf,PointF.Empty,StringFormat.GenericTypographic);
       using(var lb=new SolidBrush(on?Color.FromArgb(255,244,248,255):Color.FromArgb(235,190,200,220)))g.DrawString(label,lf,lb,tx,1+(size-sz.Height)/2f,StringFormat.GenericTypographic);}
     }
@@ -566,11 +569,11 @@ namespace ModeSwitchPrice {
     var bmp=new Bitmap(w+2,(int)Math.Ceiling(hgt)+2,PixelFormat.Format32bppArgb);
     using(var g=Graphics.FromImage(bmp)){
      g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.Clear(Color.Transparent);
-     using(var p=Round(1,1,w-1,bmp.Height-3,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,bmp.Height),Color.FromArgb(250,18,30,58),Color.FromArgb(250,9,15,32),90f))g.FillPath(b,p);
+     using(var p=Round(1,1,w-1,bmp.Height-3,th*0.28f)){using(var b=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(0,0,w,bmp.Height),Color.FromArgb(250,20,34,75),Color.FromArgb(250,10,18,38),90f))g.FillPath(b,p);
       using(var pen=new Pen(Color.FromArgb(150,a),Math.Max(1f,th/30f)))g.DrawPath(pen,p);}
      float x0=1+pad,y=1+pad;var ellipsis=new StringFormat(gt){Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap};
-     using(var ab=new SolidBrush(a))using(var ink=new SolidBrush(Color.FromArgb(240,244,250)))using(var dim=new SolidBrush(Color.FromArgb(150,162,184)))using(var tileFill=new SolidBrush(Color.FromArgb(255,26,38,64)))using(var tileEdge=new Pen(Color.FromArgb(120,92,112,150),1f))
-     using(var pill=new SolidBrush(Color.FromArgb(225,6,10,20))){
+     using(var ab=new SolidBrush(a))using(var ink=new SolidBrush(Color.FromArgb(240,244,250)))using(var dim=new SolidBrush(Color.FromArgb(150,162,184)))using(var tileFill=new SolidBrush(Color.FromArgb(255,26,43,94)))using(var tileEdge=new Pen(Color.FromArgb(120,92,112,150),1f))
+     using(var pill=new SolidBrush(Color.FromArgb(225,7,12,25))){
       if(kind==0)Swap(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);else Wrench(g,new RectangleF(x0-f1*0.12f,y-f1*0.05f,f1*1.3f,f1*1.3f),a);g.DrawString(title,big,ab,x0+f1*1.45f,y,gt);y+=f1*1.32f+th*0.22f;
       Action<Image,int,float,float,float> tile=(img,count,tx,ty,z)=>{
        using(var tp=Round(tx,ty,z,z,z*0.14f)){g.FillPath(tileFill,tp);if(img!=null){var st=g.Save();g.SetClip(tp);float k=Math.Min(z/img.Width,z/img.Height);float iw=img.Width*k,ih=img.Height*k;g.DrawImage(img,tx+(z-iw)/2,ty+(z-ih)/2,iw,ih);g.Restore(st);}

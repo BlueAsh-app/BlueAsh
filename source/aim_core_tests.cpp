@@ -76,4 +76,6 @@ int main(){
     assert(std::fabs(aim::calibrate(22.86,800,aim::converted(50))-2.5)<1e-3&&std::fabs(aim::cm360c(aim::converted(50),800,aim::calibrate(30,800,aim::converted(50)))-30)<1e-9);
     assert(aim::calibrate(2,800,.02)==0&&aim::calibrate(30,0,.02)==0);assert(std::fabs(aim::dpiFrom(-3150,10)-800.1)<.1);
     assert(aim::consistent(aim::Better,1.05,aim::Better,.95)==aim::Mixed&&aim::consistent(aim::Better,1.05,aim::Better,1.05)==aim::Better&&aim::consistent(aim::Same,1,aim::Better,.95)==aim::Better);
+    assert(aim::hrtf("a=1\r\nbIsEnabledHrtfRemoteWeaponSound=True\r\n")==1&&aim::hrtf("bIsEnabledHrtfRemoteWeaponSound=False\r\n")==0&&aim::hrtf("bIsEnabledHrtfRemoteWeaponSound=")==0&&aim::hrtf("MasterSoundVolume=100")==-1);
+    assert(aim::hrtf("TslPersistantData=(Gamma=50,bIsEnabledHrtfRemoteWeaponSound=True,Culture)\r\nx=1\r\nbIsEnabledHrtfRemoteWeaponSound=False\r\n")==0&&aim::hrtf("TslPersistantData=(bIsEnabledHrtfRemoteWeaponSound=True)")==-1); // the defaults line is not the setting
     puts("aim_core ok");}

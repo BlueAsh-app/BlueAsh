@@ -39,5 +39,6 @@ try{
  if($Locale -in 'ko','de','ru'){$image=New-Object Drawing.Bitmap($mapForm.Width,$mapForm.Height);try{$mapForm.DrawToBitmap($image,(New-Object Drawing.Rectangle(0,0,$image.Width,$image.Height)));$image.Save((Join-Path $stage ('map-page-'+$Locale+'.png')))}finally{$image.Dispose()}}
  Assert ([ModePulse.Embed]::Attach($discordForm,$hostForm.Handle,260,118,852,622)) 'Notifications attach failed'
  Assert ([Math]::Abs($discordForm.Height-[int](622*$k)) -le 1) ('Notifications page height changed: '+$discordForm.Height)
+ $phone=New-Object Drawing.Bitmap($discordForm.Width,$discordForm.Height);try{$discordForm.DrawToBitmap($phone,(New-Object Drawing.Rectangle(0,0,$phone.Width,$phone.Height)));$phone.Save((Join-Path $stage ('phone-page-'+$Locale+'.png')))}finally{$phone.Dispose()}
  $hostForm.Dispose();'OK '+$Locale;exit 0
 }catch{$_.Exception.Message;exit 1}

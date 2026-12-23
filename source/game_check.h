@@ -179,21 +179,20 @@ int height(){return 116+int(fails.size())*56+76;}
 RECT closeBox(){int h=height();return {216,h-64,326,h-22};}RECT actionBox(){int h=height();return {338,h-64,512,h-22};}RECT xBox(){return {500,16,528,44};}
 std::wstring actionText(){int f=fix();return f==1?i18n::text(L"관리자 권한으로 전환"):f==2?i18n::text(L"전체창모드로 바꾸기"):i18n::text(L"자세히 보기");}
 void paint(HDC dc,RECT rc){
-    if(painting::token){Gdiplus::Graphics g(dc);Gdiplus::LinearGradientBrush b(Gdiplus::Point(0,0),Gdiplus::Point(0,rc.bottom),Gdiplus::Color(255,20,32,62),Gdiplus::Color(255,10,16,34));g.FillRectangle(&b,0,0,rc.right,rc.bottom);}
-    else{HBRUSH b=CreateSolidBrush(RGB(14,22,46));FillRect(dc,&rc,b);DeleteObject(b);}
-    painting::glow(dc,{-20,-30,150,120},RGB(52,92,255),70);
+    if(painting::token){Gdiplus::Graphics g(dc);Gdiplus::LinearGradientBrush b(Gdiplus::Point(0,0),Gdiplus::Point(0,rc.bottom),Gdiplus::Color(255,22,36,79),Gdiplus::Color(255,11,19,41));g.FillRectangle(&b,0,0,rc.right,rc.bottom);}
+    else{HBRUSH b=CreateSolidBrush(RGB(14,26,58));FillRect(dc,&rc,b);DeleteObject(b);}
     if(!painting::drawLogo(dc,{28,26,80,78}))glyph(dc,0xE7BA,{28,26,80,78},iconBig,RGB(130,160,255));
     textAt(dc,i18n::text(L"BlueAsh 기능 점검")+std::wstring(L" · ")+i18n::text(game==3?L"타르코프":L"배그"),{96,26,490,48},smallBold,RGB(130,160,255),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     textAt(dc,i18n::text(L"일부 기능이 작동하지 않습니다"),{96,50,512,96},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     int y=116;
-    for(auto& r:fails){RECT row={24,y,512,y+48};roundBox(dc,row,RGB(26,38,72),RGB(44,62,110),12);
+    for(auto& r:fails){RECT row={24,y,512,y+48};roundBox(dc,row,RGB(26,44,96),RGB(44,62,110),12);
         RECT c={40,y+14,60,y+34};painting::circle(dc,c,RGB(236,86,104),CLR_NONE);
         HPEN pen=CreatePen(PS_SOLID,2,RGB(255,255,255));HGDIOBJ op=SelectObject(dc,pen);MoveToEx(dc,46,y+20,nullptr);LineTo(dc,54,y+28);MoveToEx(dc,54,y+20,nullptr);LineTo(dc,46,y+28);SelectObject(dc,op);DeleteObject(pen);
         textAt(dc,r.name,{72,y+4,496,y+26},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         textAt(dc,r.detail,{72,y+24,496,y+44},captionFont,RGB(240,150,160),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         y+=56;}
     RECT cb=closeBox(),ab=actionBox();
-    roundBox(dc,cb,hover==1?RGB(40,56,100):RGB(28,40,74),RGB(60,82,140),12);textAt(dc,i18n::text(L"닫기"),cb,smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    roundBox(dc,cb,hover==1?RGB(37,66,147):RGB(28,47,101),RGB(60,82,140),12);textAt(dc,i18n::text(L"닫기"),cb,smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     roundBox(dc,ab,hover==2?RGB(84,124,255):RGB(52,92,255),hover==2?RGB(84,124,255):RGB(52,92,255),12);textAt(dc,actionText(),ab,smallBold,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     glyph(dc,0xE711,xBox(),iconFont,hover==3?ink:RGB(150,168,205));}
 int hit(POINT p){RECT a=closeBox(),b=actionBox(),x=xBox();return PtInRect(&a,p)?1:PtInRect(&b,p)?2:PtInRect(&x,p)?3:0;}

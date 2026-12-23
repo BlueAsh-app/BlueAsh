@@ -33,5 +33,15 @@ try{
  Assert (Restore-UpdatePlan $changed) 'restore reported a failure'
  Assert ([IO.File]::ReadAllText((Join-Path $old 'BlueAsh.exe')) -eq 'MZ old' -and [IO.File]::ReadAllText((Join-Path $old 'README.txt')) -eq 'old readme') 'old files not restored'
  Assert (!(Test-Path (Join-Path $old 'price/PriceWorker.ps1'))) 'added file not removed'
- 'Update tests passed: legacy and BlueAsh layouts, install as BlueAsh.exe, rollback, restore after a failed start, traversal, duplicate exe, missing exe, script parsing.'
+ # The exe is in use: a short lock is waited out; a running (or mapped) one is moved aside and replaced, then cleaned up.
+ $busy=Join-Path $work 'busy';[void][IO.Directory]::CreateDirectory($busy);$exe=Join-Path $busy 'BlueAsh.exe';$one=@($plan|Where-Object Relative -eq 'BlueAsh.exe')
+ [IO.File]::WriteAllText($exe,'MZ old');$hold=[powershell]::Create();[void]$hold.AddScript({param($f)$s=[IO.File]::Open($f,'Open','Read','Read');Start-Sleep -Milliseconds 1500;$s.Dispose()}).AddArgument($exe);$h=$hold.BeginInvoke();Start-Sleep -Milliseconds 400
+ $null=Apply-UpdatePlan $one $busy (Join-Path $work 'backup3');$hold.EndInvoke($h);$hold.Dispose()
+ Assert ([IO.File]::ReadAllText($exe) -eq 'MZ new' -and @(Get-ChildItem $busy).Count -eq 1) 'short lock not waited out'
+ [IO.File]::Copy((Join-Path $env:SystemRoot 'System32\PING.EXE'),$exe,$true);$run=Start-Process $exe -ArgumentList '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+ try{$c=Apply-UpdatePlan $one $busy (Join-Path $work 'backup4');Assert ([IO.File]::ReadAllText($exe) -eq 'MZ new') 'running exe not replaced'
+  Assert (Restore-UpdatePlan $c) 'restore after a running exe failed';Assert ((Get-Item $exe).Length -gt 1000) 'running exe not restored'
+ }finally{$run.Kill();[void]$run.WaitForExit(5000)}
+ Start-Sleep -Milliseconds 300;Clear-Aside $busy;Assert (@(Get-ChildItem $busy -Force).Count -eq 1) 'moved-aside exe not cleaned up'
+ 'Update tests passed: legacy and BlueAsh layouts, install as BlueAsh.exe, rollback, restore after a failed start, exe in use (short lock, still running), traversal, duplicate exe, missing exe, script parsing.'
 }finally{if(Test-Path $work){Remove-Item $work -Recurse -Force}}

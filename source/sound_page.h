@@ -4,7 +4,7 @@
 // preset's EQ curve drawn like Equalizer APO's graph; under it, a built-in preset's pros and cautions (자세히 보기 in the
 // graph's corner shows its values, read-only), or 사용자 지정's two sliders. 사용자 지정 starts from the preset picked
 // before it the first time and is edited on the graph (drag its six points), heard at once while PUBG runs. A banner says
-// when the sound changed. Below: Windows' 음향 강도 이퀄라이제이션 (the same box as in the speaker's properties). Everything is drawn off-screen and copied at once.
+// when the sound changed. Below: what else shapes the sound, with a recommendation each - PUBG's HRTF (read only) and Windows' 음향 강도 이퀄라이제이션 (the same box as in the speaker's properties). Everything is drawn off-screen and copied at once.
 // The box's second tab, 미리 듣기: a radar with the listener (a white headset) in the middle; 발소리 and 총소리 each play
 // the player's own recording once from a random direction and distance, through the picked preset (sound_preview.h),
 // and the radar shows where it came from.
@@ -15,7 +15,8 @@ const RECT graph={36,138,816,320},plot={92,188,800,290};
 const COLORREF good=RGB(70,208,146),warn=RGB(244,178,84);
 // 미리 듣기: the tab (0 graph, 1 radar), the radar disc, the two play cards, the last sound and when it started
 int view=0,hoverTab=-1,hoverPlay=-1,waiting=-1;RECT tabRects[2]={};sbprev::Result shot;ULONGLONG heardAt=0;
-const RECT enhCard={36,436,816,500},infoRect={36,510,672,552}; // Windows' 음향 강도 이퀄라이제이션 card; a failure note beside 닫기
+const RECT enhCard={36,436,420,544},hrtfCard={432,436,816,544},infoRect={188,558,684,598}; // Windows' 음향 강도 이퀄라이제이션, PUBG's HRTF; a failure note beside 닫기
+int eqState=-1,hrtfState=-1; // 1 on, 0 off, -1 not known
 // the little ! marks (0 압축 강도, 1 조용한 소리 키우기, 2 음향 강도 이퀄라이제이션, 3 프리셋) and the one the pointer is on
 int hoverInfo=-1;RECT infoIcons[4]={};
 const RECT radarBox={36,138,816,424};const int rcx=184,rcy=292,rr=106;const RECT disc={rcx-rr-4,rcy-rr-4,rcx+rr+4,rcy+rr+4};
@@ -55,9 +56,8 @@ int pointAt(int x,int y){if(sel!=3||view)return -1;sbdsp::Custom c=soundboost::c
 int cardAt(int x,int y){for(int k=0;k<4;k++){RECT r=cardRect(k);if(x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom)return cardPreset[k];}return -1;}
 bool inside(const RECT& r,int x,int y){return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;}
 int infoAt(int x,int y){for(int k=0;k<4;k++)if(inside(infoIcons[k],x,y))return k;return -1;}
-// the app's own ? (the circled question mark of the dashboard and the Aim Lab table), glowing while the pointer is on it
+// the app's own ? (the circled question mark of the dashboard and the Aim Lab table), lit while the pointer is on it
 void infoMark(HDC dc,int k,int x,int cy){RECT r={x,cy-12,x+24,cy+12};infoIcons[k]=r;bool on=hoverInfo==k;
-    if(on){painting::iconGlow(dc,r,RGB(120,160,255),3,1.6,[&](HDC d,RECT){glyph(d,0xE9CE,r,footFont,RGB(255,255,255));});}
     glyph(dc,0xE9CE,r,footFont,on?ink:muted);}
 // the tip for the ! under the pointer: a card above it (below when there is no room), drawn last so it covers the page
 void paintTip(HDC dc){
@@ -72,7 +72,7 @@ void paintTip(HDC dc){
     std::wstring t=i18n::text(tips[hoverInfo]);const int w=360;RECT a=infoIcons[hoverInfo];
     auto o=SelectObject(dc,smallFont);RECT c={0,0,w-36,0};std::wstring wr=wrapWords(dc,t,w-36);DrawTextW(dc,wr.c_str(),-1,&c,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,o);
     int hgt=c.bottom+28,left=std::clamp((int)a.left-24,8,816-w),top=a.top-8-hgt;if(top<8)top=a.bottom+8;
-    RECT box={left,top,left+w,top+hgt},sh=box;OffsetRect(&sh,0,4);roundBox(dc,sh,RGB(4,8,20),RGB(4,8,20),14);roundBox(dc,box,RGB(22,36,72),RGB(64,100,176),14);
+    RECT box={left,top,left+w,top+hgt},sh=box;OffsetRect(&sh,0,4);roundBox(dc,sh,RGB(6,9,21),RGB(6,9,21),14);roundBox(dc,box,RGB(25,41,90),RGB(64,100,176),14);
     textAt(dc,t,{box.left+18,box.top+14,box.right-18,box.bottom-12},smallFont,ink,DT_LEFT|DT_TOP|DT_WORDBREAK);}
 // a running figure facing right (like an exit sign), stroked so it stays crisp at any size; 24-unit design box
 void runner(HDC dc,RECT r,COLORREF c){if(!painting::token)return;Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
@@ -95,8 +95,8 @@ std::wstring signedDb(double v){wchar_t b[24];swprintf(b,24,L"%+.1f dB",v);retur
 // the box's two tabs (소리 변화 · 미리 듣기), a segmented pill in its top-left corner
 int paintTabs(HDC dc){const wchar_t* names[]={L"소리 변화",L"거리별 테스트"};int x=graph.left+14,top=graph.top+8;int w[2];
     for(int i=0;i<2;i++)w[i]=textWidth(dc,smallBold,i18n::text(names[i]))+30;
-    RECT all={x,top,x+w[0]+w[1]+6,top+30};roundBox(dc,all,RGB(10,18,40),line,15);
-    for(int i=0,at=x+3;i<2;at+=w[i],i++){tabRects[i]={at,top+3,at+w[i],top+27};bool on=i==view;if(on)roundBox(dc,tabRects[i],blue,blue,12);else if(i==hoverTab)roundBox(dc,tabRects[i],RGB(24,40,80),RGB(24,40,80),12);
+    RECT all={x,top,x+w[0]+w[1]+6,top+30};roundBox(dc,all,RGB(12,21,46),line,15);
+    for(int i=0,at=x+3;i<2;at+=w[i],i++){tabRects[i]={at,top+3,at+w[i],top+27};bool on=i==view;if(on)roundBox(dc,tabRects[i],blue,blue,12);else if(i==hoverTab)roundBox(dc,tabRects[i],RGB(27,46,100),RGB(27,46,100),12);
         textAt(dc,i18n::text(names[i]),tabRects[i],smallBold,on?RGB(255,255,255):i==hoverTab?ink:muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
     return all.right;}
 // the banner (what just changed, for 3 s), centred on cx
@@ -117,7 +117,7 @@ void paintGraph(HDC dc){
     if(sel<2){std::wstring t=details?i18n::text(L"접기"):i18n::text(L"자세히 보기");int w=textWidth(dc,smallBold,t.c_str())+28;linkRect={graph.right-14-w,graph.top+8,graph.right-14,graph.top+36};
         roundBox(dc,linkRect,hoverLink||details?RGB(28,52,110):rowFill,hoverLink||details?blue:line,14);textAt(dc,t,linkRect,smallBold,hoverLink||details?ink:RGB(140,176,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);noteRight=linkRect.left-14;}
     textAt(dc,i18n::text(L"조용한 소리 기준 · 큰 소리는 원래 크기를 넘지 않습니다"),{tabsRight+14,graph.top+10,noteRight,graph.top+34},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    static HBRUSH grid=CreateSolidBrush(RGB(30,46,84)),zero=CreateSolidBrush(RGB(58,82,136));
+    static HBRUSH grid=CreateSolidBrush(RGB(32,53,115)),zero=CreateSolidBrush(RGB(58,82,136));
     for(int db=-12;db<=12;db+=6){int y=(int)std::lround(fy(db));painting::hairline(dc,{plot.left,y,plot.right,y+1},db==0?zero:grid);
         textAt(dc,db>0?L"+"+std::to_wstring(db):std::to_wstring(db),{graph.left+8,y-9,plot.left-10,y+9},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
     for(double f:{50.0,100.0,200.0,500.0,1000.0,2000.0,5000.0,10000.0}){int x=(int)std::lround(fx(f));painting::hairline(dc,{x,plot.top,x+1,plot.bottom},grid);
@@ -137,11 +137,11 @@ void paintGraph(HDC dc){
     // GDI text only after the GDI+ Graphics above is gone (while it holds the DC, GDI drawing loses the page's scale)
     if(act>=0){int x=(int)std::lround(fx(sbdsp::CustomHz[act])),y=(int)std::lround(fy(c.g[act]));std::wstring t=hz(sbdsp::CustomHz[act])+L"Hz  "+signedDb(c.g[act]);
         int w=textWidth(dc,smallBold,t.c_str())+22;RECT b={x-w/2,y-42,x+w/2,y-16};if(b.left<plot.left)OffsetRect(&b,plot.left-b.left,0);if(b.right>plot.right)OffsetRect(&b,plot.right-b.right,0);if(b.top<graph.top+4)OffsetRect(&b,0,58);
-        roundBox(dc,b,RGB(24,44,96),blue,12);textAt(dc,t,b,smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+        roundBox(dc,b,RGB(30,50,110),blue,12);textAt(dc,t,b,smallBold,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
     // 자세히 보기: a built-in preset's values over the lower part of the curve (they cannot be changed)
     if(details&&sel<2){const sbdsp::Preset& q=sbdsp::preset(sel);std::wstring bands;const wchar_t* kind[]={L"",L"",L"↓",L"↑"};
         for(auto& b:q.bands){if(b.type==0)continue;if(!bands.empty())bands+=L" · ";bands+=hz(b.f)+L"Hz"+kind[b.type]+L" "+signedDb(b.db);}
-        RECT box={plot.left+10,plot.bottom-82,plot.right-10,plot.bottom-6};roundBox(dc,box,RGB(10,18,40),RGB(46,72,128),12);
+        RECT box={plot.left+10,plot.bottom-82,plot.right-10,plot.bottom-6};roundBox(dc,box,RGB(12,21,46),RGB(46,72,128),12);
         textAt(dc,bands,{box.left+16,box.top+8,box.right-16,box.top+30},smallFont,ink,one|DT_END_ELLIPSIS);
         textAt(dc,fmt(L"압축 %.1f:1 · 기준 %d dB · 조용한 소리 +%.1f dB",q.ratio,(int)q.threshold,q.makeup),{box.left+16,box.top+30,box.right-16,box.top+52},smallFont,ink,one|DT_END_ELLIPSIS);
         textAt(dc,i18n::text(L"기본 프리셋은 바꿀 수 없습니다 · 바꾸려면 사용자 지정을 고르세요"),{box.left+16,box.top+52,box.right-16,box.bottom-4},captionFont,muted,one|DT_END_ELLIPSIS);}
@@ -171,7 +171,7 @@ void paintRadar(HDC dc){const UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE;
     double fade=!showDot?0:age<shot.ms?1:1-(age-shot.ms)/1600;COLORREF tone=shot.kind?warn:good;
     if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
         float cx=(float)rcx,cy=(float)rcy,R=(float)rr;
-        {Gdiplus::GraphicsPath p;p.AddEllipse(cx-R,cy-R,R*2,R*2);Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(Gdiplus::Color(255,24,42,86));Gdiplus::Color edge(255,11,19,42);int n=1;b.SetSurroundColors(&edge,&n);g.FillPath(&b,&p);}
+        {Gdiplus::GraphicsPath p;p.AddEllipse(cx-R,cy-R,R*2,R*2);Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(Gdiplus::Color(255,29,48,104));Gdiplus::Color edge(255,11,19,42);int n=1;b.SetSurroundColors(&edge,&n);g.FillPath(&b,&p);}
         // the sweep, only while a sound plays: a fading wedge trailing the beam
         if(showDot){float beam=(float)std::fmod(age*.24,360.0)-90;for(int k=0;k<24;k++){Gdiplus::SolidBrush w(Gdiplus::Color((BYTE)(2+k*2*fade),96,150,255));g.FillPie(&w,cx-R,cy-R,R*2,R*2,beam-60+k*2.5f,2.6f);}}
         Gdiplus::Pen ring(Gdiplus::Color(255,36,58,104),1.2f),outer(Gdiplus::Color(255,58,88,150),1.6f),cross(Gdiplus::Color(110,58,88,150),1.f);
@@ -184,7 +184,7 @@ void paintRadar(HDC dc){const UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE;
             if(age<shot.ms)for(int k=0;k<3;k++){double q=std::fmod(age/900+k/3.0,1.0);float rad=7+(float)q*26;Gdiplus::Pen w(Gdiplus::Color((BYTE)(170*(1-q)),r,gg,b),2.f);g.DrawEllipse(&w,x-rad,y-rad,rad*2,rad*2);}
             Gdiplus::SolidBrush halo(Gdiplus::Color((BYTE)(70*fade),r,gg,b)),core(Gdiplus::Color((BYTE)(255*fade),r,gg,b)),hot(Gdiplus::Color((BYTE)(255*fade),255,255,255));
             g.FillEllipse(&halo,x-15,y-15,30.f,30.f);g.FillEllipse(&core,x-7,y-7,14.f,14.f);g.FillEllipse(&hot,x-2.5f,y-2.5f,5.f,5.f);}
-        Gdiplus::SolidBrush hub(Gdiplus::Color(255,16,28,60));Gdiplus::Pen hubEdge(Gdiplus::Color(255,70,104,176),1.4f);g.FillEllipse(&hub,cx-26,cy-26,52.f,52.f);g.DrawEllipse(&hubEdge,cx-26,cy-26,52.f,52.f);}
+        Gdiplus::SolidBrush hub(Gdiplus::Color(255,20,32,71));Gdiplus::Pen hubEdge(Gdiplus::Color(255,70,104,176),1.4f);g.FillEllipse(&hub,cx-26,cy-26,52.f,52.f);g.DrawEllipse(&hubEdge,cx-26,cy-26,52.f,52.f);}
     painting::headphones(dc,{rcx-15,rcy-15,rcx+15,rcy+15},RGB(255,255,255),2.4f);
     textAt(dc,i18n::text(L"앞"),{rcx-40,rcy-rr+10,rcx+40,rcy-rr+28},captionFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     textAt(dc,i18n::text(L"뒤"),{rcx-40,rcy+rr-28,rcx+40,rcy+rr-10},captionFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
@@ -195,12 +195,12 @@ void paintRadar(HDC dc){const UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE;
     textAt(dc,sel==Off?std::wstring(i18n::text(L"헤드셋을 쓰고 들어 보세요 · 처리하지 않은 원래 소리입니다")):fmt(L"헤드셋을 쓰고 들어 보세요 · %ls 프리셋으로 처리한 소리입니다",soundboost::presetName(sel)),{L,218,Rt,240},captionFont,muted,one|DT_END_ELLIPSIS);
     const wchar_t* names[]={L"발소리",L"총소리"};
     static const wchar_t* dirs[]={L"앞",L"앞 오른쪽",L"오른쪽",L"뒤 오른쪽",L"뒤",L"뒤 왼쪽",L"왼쪽",L"앞 왼쪽"};
-    for(int k=0;k<2;k++){RECT r=testRow(k);COLORREF c=k?warn:good;roundBox(dc,r,RGB(14,24,52),line,16);
+    for(int k=0;k<2;k++){RECT r=testRow(k);COLORREF c=k?warn:good;roundBox(dc,r,RGB(17,28,60),line,16);
         RECT tile={r.left+12,r.top+12,r.left+52,r.top+52};
         if(k)painting::feature(dc,tile,4,c,rowFill);else{roundBox(dc,tile,painting::mixColor(rowFill,c,.2),painting::mixColor(rowFill,c,.45),14);RECT in=tile;InflateRect(&in,-6,-6);runner(dc,in,c);}
         textAt(dc,i18n::text(names[k]),{tile.right+12,r.top,r.left+164,r.bottom},boldFont,ink,one|DT_END_ELLIPSIS);
         for(int i=0;i<3;i++){int code=k*3+i;RECT q=testBtn(k,i);bool busy=playingCode(code),hov=hoverPlay==code;
-            roundBox(dc,q,busy?painting::mixColor(rowFill,c,.2):hov?RGB(28,52,110):RGB(20,34,68),busy?c:hov?blue:RGB(40,62,110),12);
+            roundBox(dc,q,busy?painting::mixColor(rowFill,c,.2):hov?RGB(28,52,110):RGB(23,39,85),busy?c:hov?blue:RGB(40,62,110),12);
             if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float px=q.left+18.f,py=(q.top+q.bottom)/2.f;Gdiplus::PointF tri[]={{px-4,py-5.5f},{px+5.5f,py},{px-4,py+5.5f}};
                 Gdiplus::SolidBrush b(busy||hov?Gdiplus::Color(255,GetRValue(c),GetGValue(c),GetBValue(c)):Gdiplus::Color(255,150,180,240));g.FillPolygon(&b,tri,3);}
             wchar_t t[16];swprintf(t,16,L"%dm",(int)sbprev::testDist(k,i));textAt(dc,t,{q.left+28,q.top,q.right-8,q.bottom},smallBold,busy||hov?ink:RGB(190,206,240),DT_LEFT|DT_VCENTER|DT_SINGLELINE);}}
@@ -217,27 +217,40 @@ void paint(HDC dc){const UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE;for(auto& r:i
      int w=std::min(textWidth(dc,smallFont,s.c_str()),440);RECT t={816-w,22,816,46};textAt(dc,s,t,smallFont,sc,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
      RECT d={t.left-16,30,t.left-8,38};painting::circle(dc,d,sc,sc);}
     const wchar_t icons[]={0xE767,0xE805,0xE74F,0xE9E9};const wchar_t* says[]={L"원래 소리에 가깝게",L"발소리를 또렷하게",L"게임 원래 소리",L"그래프로 직접 조절"};
-    for(int k=0;k<4;k++){int i=cardPreset[k];RECT r=cardRect(k);bool on=i==sel,hov=i==hoverCard&&!on;roundBox(dc,r,on?tint:hov?RGB(20,34,68):rowFill,on?blue:hov?RGB(58,84,140):line,16);
-        RECT tile={r.left+12,r.top+18,r.left+44,r.top+50};roundBox(dc,tile,on?blue:RGB(24,40,78),on?blue:RGB(36,58,104),10);if(i==1){RECT in=tile;InflateRect(&in,-4,-4);runner(dc,in,on?RGB(255,255,255):RGB(140,176,255));}else glyph(dc,icons[i],tile,iconFont,on?RGB(255,255,255):RGB(140,176,255));
+    for(int k=0;k<4;k++){int i=cardPreset[k];RECT r=cardRect(k);bool on=i==sel,hov=i==hoverCard&&!on;roundBox(dc,r,on?tint:hov?RGB(23,39,85):rowFill,on?blue:hov?RGB(58,84,140):line,16);
+        RECT tile={r.left+12,r.top+18,r.left+44,r.top+50};roundBox(dc,tile,on?blue:RGB(27,46,100),on?blue:RGB(36,58,104),10);if(i==1){RECT in=tile;InflateRect(&in,-4,-4);runner(dc,in,on?RGB(255,255,255):RGB(140,176,255));}else glyph(dc,icons[i],tile,iconFont,on?RGB(255,255,255):RGB(140,176,255));
         textAt(dc,cardName(i),{tile.right+10,r.top+12,r.right-12,r.top+36},boldFont,on||hov?ink:mint,one|DT_END_ELLIPSIS);
         textAt(dc,i18n::text(says[i]),{tile.right+10,r.top+37,r.right-12,r.top+57},captionFont,on?RGB(170,196,255):muted,one|DT_END_ELLIPSIS);
         if(i==1){int w=textWidth(dc,captionFont,i18n::text(L"추천"))+20;RECT pill={r.right-16-w,r.top-10,r.right-16,r.top+10};roundBox(dc,pill,good,good,10);textAt(dc,i18n::text(L"추천"),pill,captionFont,RGB(6,30,20),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}}
     if(view)paintRadar(dc);else{paintGraph(dc);paintBelow(dc);}
     std::wstring dev,why=soundboost::info(dev);bool failed=soundboost::state==soundboost::Failed;
-    // Windows' own 음향 강도 이퀄라이제이션 as one clean row: the Windows mark, the name with a "Windows 기본 기능" pill and a !,
-    // one line saying it is switched right here; the switch control sits on the card's right
-    {RECT card=enhCard;roundBox(dc,card,rowFill,line,16);RECT tile={card.left+16,card.top+12,card.left+56,card.top+52};
-     roundBox(dc,tile,RGB(16,30,64),RGB(36,58,104),12);
-     int cx=(tile.left+tile.right)/2,cy=(tile.top+tile.bottom)/2;COLORREF w=RGB(110,170,255); /* the Windows mark: four tiles */
-     for(int k=0;k<4;k++){int x=k%2?cx+1:cx-8,y=k/2?cy+1:cy-8;roundBox(dc,{x,y,x+7,y+7},w,w,2);}
-     int tx=tile.right+16;const wchar_t* name=i18n::text(L"음향 강도 이퀄라이제이션");int nw=std::min(textWidth(dc,boldFont,name),280);
-     textAt(dc,name,{tx,card.top+10,tx+nw,card.top+34},boldFont,ink,one|DT_END_ELLIPSIS);
-     const wchar_t* tag=i18n::text(L"Windows 기본 기능");int pw=textWidth(dc,captionFont,tag)+20;RECT pill={tx+nw+10,card.top+12,tx+nw+10+pw,card.top+32};
-     roundBox(dc,pill,RGB(22,40,84),RGB(52,84,150),10);textAt(dc,tag,pill,captionFont,RGB(150,190,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);infoMark(dc,2,pill.right+8,(pill.top+pill.bottom)/2);
-     textAt(dc,i18n::text(L"여기서 바로 켜고 끌 수 있습니다 · 큰 소리와 작은 소리를 고르게 맞춥니다"),{tx,card.top+36,card.right-100,card.top+56},smallFont,muted,one|DT_END_ELLIPSIS);}
+    // Two cards on what else shapes the sound: Windows' 음향 강도 이퀄라이제이션 (switched right here) and PUBG's HRTF. While sound
+    // boost is on each says whether it suits it: HRTF gives a shot its front and back; the equalizer lifts quiet sounds a second time.
+    auto head=[&](const RECT& card,const wchar_t* name,int nameRight){roundBox(dc,card,rowFill,rowFill,24);RECT tile={card.left+16,card.top+16,card.left+56,card.top+56};roundBox(dc,tile,tint,tint,12);
+     int tx=tile.right+14,nw=std::min(textWidth(dc,boldFont,name),nameRight-tx);textAt(dc,name,{tx,card.top+14,tx+nw+2,card.top+40},boldFont,ink,one|DT_END_ELLIPSIS);return tx+nw;};
+    auto say=[&](const RECT& card,const wchar_t* text,COLORREF c){textAt(dc,i18n::text(text),{card.left+70,card.top+44,card.right-16,card.bottom-10},smallFont,c,DT_LEFT|DT_WORDBREAK);};
+    {int x=head(enhCard,i18n::text(L"음향 강도 이퀄라이제이션"),enhCard.right-114);infoMark(dc,2,x+6,enhCard.top+27);
+     int cx=enhCard.left+36,cy=enhCard.top+36;COLORREF w=RGB(110,170,255);for(int k=0;k<4;k++){int l=k%2?cx+1:cx-8,y=k/2?cy+1:cy-8;roundBox(dc,{l,y,l+7,y+7},w,w,2);} /* the Windows mark: four tiles */
+     if(sel==Off||eqState<0)say(enhCard,L"여기서 바로 켜고 끌 수 있습니다 · 큰 소리와 작은 소리를 고르게 맞춥니다",muted);
+     else if(eqState)say(enhCard,L"끄는 것을 추천합니다. 사운드 부스트와 같은 일을 두 번 해서 거리감이 흐려질 수 있습니다.",warn);
+     else say(enhCard,L"추천 설정입니다. 작은 소리는 사운드 부스트가 키웁니다.",good);}
+    {const wchar_t* st=hrtfState<0?L"":i18n::text(hrtfState?L"켜짐":L"꺼짐");int pw=*st?textWidth(dc,captionFont,st)+22:0;head(hrtfCard,i18n::text(L"배그 HRTF (3D 입체 음향)"),hrtfCard.right-24-pw);
+     glyph(dc,0xE7F6,{hrtfCard.left+16,hrtfCard.top+16,hrtfCard.left+56,hrtfCard.top+56},iconFont,RGB(140,176,255));
+     if(pw){RECT pill={hrtfCard.right-16-pw,hrtfCard.top+16,hrtfCard.right-16,hrtfCard.top+38};COLORREF c=hrtfState?good:warn;roundBox(dc,pill,painting::mixColor(rowFill,c,.18),painting::mixColor(rowFill,c,.18),11);textAt(dc,st,pill,captionFont,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+     if(hrtfState<0)say(hrtfCard,L"총소리의 앞뒤를 구분하게 돕는 배그 설정입니다. 배그를 한 번 실행하면 지금 상태가 보입니다.",muted);
+     else if(hrtfState)say(hrtfCard,L"추천 설정입니다. 총소리가 앞인지 뒤인지 구분하는 데 도움이 됩니다.",good);
+     else say(hrtfCard,L"켜는 것을 추천합니다. 배그 설정 > 사운드에서 HRTF를 켜면 총소리의 앞뒤를 구분하는 데 도움이 됩니다.",warn);}
     if(failed)textAt(dc,why+L" · "+i18n::text(L"프리셋을 다시 고르거나 배그를 다시 켜면 다시 시도합니다."),infoRect,captionFont,danger,DT_LEFT|DT_TOP|DT_WORDBREAK);
     paintTip(dc);}
 // 음향 강도 이퀄라이제이션 is read and written on a worker thread (the Settings call can take a moment); the answer comes back here.
+// PUBG's saved setting, read only, again whenever the game has rewritten the file.
+void readHrtf(HWND h){static FILETIME seen={};wchar_t d[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d)))return;
+    std::wstring ini=std::wstring(d)+L"\\TslGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini";
+#ifdef BLUEASH_TT
+    if(const wchar_t* p=_wgetenv(L"BLUEASH_PUBG_INI"))ini=p;
+#endif
+    WIN32_FILE_ATTRIBUTE_DATA a={};if(!GetFileAttributesExW(ini.c_str(),GetFileExInfoStandard,&a)||(hrtfState>=0&&!CompareFileTime(&a.ftLastWriteTime,&seen)))return;
+    int v=aim::hrtf(pubgmap::readAll(ini));if(v<0)return;seen=a.ftLastWriteTime;if(v!=hrtfState){hrtfState=v;InvalidateRect(h,&hrtfCard,FALSE);}}
 void enh(HWND h,int want){std::thread([h,want]{HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);bool v=want==1;int r=soundboost::loudness(want<0?nullptr:&v);if(SUCCEEDED(co))CoUninitialize();PostMessageW(h,WM_APP+211,(WPARAM)(r+1),want);}).detach();}
 }
 LRESULT CALLBACK soundPageProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){using namespace soundpage;
@@ -246,10 +259,10 @@ LRESULT CALLBACK soundPageProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){using namesp
 #ifdef BLUEASH_TT
         if(_wgetenv(L"BLUEASH_SOUND_VIEW"))view=1; /* test build: open on the distance test (its tab moves with the label's length) */
 #endif
-        {HWND sw=pageSwitch(h,i18n::text(L"음향 강도 이퀄라이제이션"),enhCard.right-76,enhCard.top+14,56,36,75);SetPropW(sw,L"BlueAsh.OnRow",(HANDLE)1);} /* the switch only (56 wide); the card draws the name */enhKnown=false;enh(h,-1);
+        {HWND sw=pageSwitch(h,i18n::text(L"음향 강도 이퀄라이제이션"),enhCard.right-72,enhCard.top+10,56,36,75);SetPropW(sw,L"BlueAsh.OnRow",(HANDLE)1);} /* the switch only (56 wide); the card draws the name */enhKnown=false;eqState=-1;readHrtf(h);enh(h,-1);
         pageButton(h,i18n::text(L"기본값으로"),36,556,140,78);pageButton(h,i18n::text(L"닫기"),696,556,120,180);buttons();
         SetTimer(h,1,500,nullptr);soundboost::changed=[]{if(pageWindow&&mainPage==19)InvalidateRect(pageWindow,nullptr,FALSE);};return 0;
-    case WM_APP+211:{int r=(int)wp-1;if(r>=0)checkBox(h,75,r==1);
+    case WM_APP+211:{int r=(int)wp-1;if(r>=0)checkBox(h,75,r==1);eqState=r;InvalidateRect(h,&enhCard,FALSE);
         if(lp>=0){bool ok=r>=0&&r==(int)lp;tell(!ok?std::wstring(i18n::text(L"음향 강도 이퀄라이제이션을 바꾸지 못했습니다")):std::wstring(i18n::text(r?L"음향 강도 이퀄라이제이션을 켰습니다":L"음향 강도 이퀄라이제이션을 껐습니다")),ok?good:danger);}
         enhKnown=r>=0;return 0;}
     case WM_APP+212:{auto* r=(sbprev::Result*)lp;if(r->error==3){delete r;return 0;}shot=*r;delete r;waiting=-1;heardAt=GetTickCount64();if(!shot.error)SetTimer(h,3,16,nullptr);
@@ -257,7 +270,7 @@ LRESULT CALLBACK soundPageProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){using namesp
         InvalidateRect(h,view?&radarBox:&graph,FALSE);return 0;}
     case WM_TIMER:if(wp==2){KillTimer(h,2);note.clear();InvalidateRect(h,view?&radarBox:&graph,FALSE);return 0;}
         if(wp==3){if(!radarLive())KillTimer(h,3);if(view){InvalidateRect(h,&disc,FALSE);RECT rows={344,252,800,424};InvalidateRect(h,&rows,FALSE);}else{RECT top={graph.left,graph.top,graph.right,graph.top+44};InvalidateRect(h,&top,FALSE);}return 0;}
-        {RECT st={300,18,816,50},info=infoRect;InvalidateRect(h,&st,FALSE);InvalidateRect(h,&info,FALSE);}return 0;
+        {RECT st={300,18,816,50},info=infoRect;InvalidateRect(h,&st,FALSE);InvalidateRect(h,&info,FALSE);readHrtf(h);}return 0;
     case WM_MOUSEMOVE:{int x=(short)LOWORD(lp),y=(short)HIWORD(lp);if(drag>=0){dragTo(x,y);return 0;}
         int c=cardAt(x,y),p=pointAt(x,y),tb=tabAt(x,y),k=playAt(x,y),in=infoAt(x,y);bool l=onLink(x,y);if(c!=hoverCard||p!=hoverPoint||l!=hoverLink||tb!=hoverTab||k!=hoverPlay||in!=hoverInfo){hoverCard=c;hoverPoint=p;hoverLink=l;hoverTab=tb;hoverPlay=k;hoverInfo=in;InvalidateRect(h,nullptr,FALSE);}
         TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);return 0;}

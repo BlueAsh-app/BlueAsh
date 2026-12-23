@@ -144,7 +144,7 @@ void reactCards(Gdiplus::Graphics& g,HDC dc,int W,int H,double t,HFONT big,HFONT
     auto put=[&](const std::wstring& s,RECT r,HFONT ft,COLORREF c,UINT fl){HGDIOBJ o=SelectObject(dc,ft);SetTextColor(dc,c);DrawTextW(dc,s.c_str(),-1,&r,fl|DT_NOPREFIX);SelectObject(dc,o);};
     UINT mid1=DT_CENTER|DT_VCENTER|DT_SINGLELINE;wchar_t s[256];std::wstring key=keyName(opt.key);int n=rounds(),done=(int)rx.ms.size();
     // the progress dots under a card
-    auto dots=[&](int y){int r=std::max(4,H/220),gap=r*4,x=W/2-(n-1)*gap/2;for(int i=0;i<n;i++){bool on=i<done;Gdiplus::SolidBrush b(on?Gdiplus::Color(255,96,142,255):Gdiplus::Color(255,36,54,96));g.FillEllipse(&b,(float)(x+i*gap-r),(float)(y-r),(float)r*2,(float)r*2);}};
+    auto dots=[&](int y){int r=std::max(4,H/220),gap=r*4,x=W/2-(n-1)*gap/2;for(int i=0;i<n;i++){bool on=i<done;Gdiplus::SolidBrush b(on?Gdiplus::Color(255,96,142,255):Gdiplus::Color(255,37,62,135));g.FillEllipse(&b,(float)(x+i*gap-r),(float)(y-r),(float)r*2,(float)r*2);}};
     auto pill=[&](RECT pr,const std::wstring& label){double br=(std::sin(t*2.4)+1)/2;int ph=pr.bottom-pr.top;{Gdiplus::GraphicsPath gp;RECT gl=pr;InflateRect(&gl,(int)(H/90*br)+2,(int)(H/90*br)+2);painting::path(gp,gl,ph+H/45);Gdiplus::SolidBrush gb(argb((int)(40+50*br),RGB(52,92,255)));g.FillPath(&gb,&gp);}
         Gdiplus::GraphicsPath pp;painting::path(pp,pr,ph);Gdiplus::LinearGradientBrush pb(Gdiplus::Point(pr.left,pr.top-1),Gdiplus::Point(pr.left,pr.bottom+1),Gdiplus::Color(255,84,128,255),Gdiplus::Color(255,46,84,236));g.FillPath(&pb,&pp);put(label,pr,mid,RGB(255,255,255),mid1);};
     int cw=std::min(W*46/100,H*95/100);
@@ -191,7 +191,7 @@ void glass(Gdiplus::Graphics& g,RECT r,int round){Gdiplus::GraphicsPath p;painti
 void paint(HDC dc,int W,int H){double t=now(),dt=paintAt?std::min(.1,t-paintAt):0;paintAt=t;sky(dc,W,H);
     double fh=fovHalf(),f=(W/2.0)/std::tan(fh*3.14159265358979/180);auto sx=[&](double a){return (int)std::lround(W/2.0+std::tan(a*3.14159265358979/180)*f);};auto sy=[&](double b){return (int)std::lround(H/2.0-std::tan(b*3.14159265358979/180)*f);};
     // the world: a grid every 10 degrees (brighter every 30, the horizon brightest), so turning is felt
-    HPEN fine=CreatePen(PS_SOLID,1,RGB(18,30,58)),major=CreatePen(PS_SOLID,1,RGB(28,46,90)),horizon=CreatePen(PS_SOLID,2,RGB(44,74,150));HGDIOBJ old=SelectObject(dc,fine);
+    HPEN fine=CreatePen(PS_SOLID,1,RGB(20,34,75)),major=CreatePen(PS_SOLID,1,RGB(32,53,115)),horizon=CreatePen(PS_SOLID,2,RGB(44,74,150));HGDIOBJ old=SelectObject(dc,fine);
     for(double g=std::floor((yaw-60)/10)*10;g<=yaw+60;g+=10){double a=g-yaw;if(std::fabs(a)>=fh+10)continue;int x=sx(a);SelectObject(dc,std::fmod(std::fabs(g),30)<.5?major:fine);MoveToEx(dc,x,0,nullptr);LineTo(dc,x,H);}
     for(double g=std::floor((pitch-40)/10)*10;g<=pitch+40;g+=10){double b=g-pitch;if(std::fabs(b)>=40)continue;int y=sy(b);SelectObject(dc,std::fabs(g)<.5?horizon:std::fmod(std::fabs(g),30)<.5?major:fine);MoveToEx(dc,0,y,nullptr);LineTo(dc,W,y);}
     SelectObject(dc,old);DeleteObject(fine);DeleteObject(major);DeleteObject(horizon);
@@ -248,7 +248,7 @@ void paint(HDC dc,int W,int H){double t=now(),dt=paintAt?std::min(.1,t-paintAt):
         shownProgress+=(done()/(double)std::max(1,total())-shownProgress)*std::min(1.0,dt*8);int cw=std::max(W/4,H/2),ch=H/11;RECT card={W/2-cw/2,H/40,W/2+cw/2,H/40+ch};glass(g,card,ch/2);
         int pad=ch/2;swprintf(s,256,L"%d / %d",done(),total());put(i18n::text(phase==1?L"표적 전환":phase==2?L"수직 반동":L"조준(ADS) 표적 전환"),{card.left+pad,card.top+ch/8,card.right-pad,card.top+ch/2+ch/8},mid,RGB(247,249,255),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
         put(s,{card.left+pad,card.top+ch/8,card.right-pad,card.top+ch/2+ch/8},mid,RGB(140,176,255),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-        float bx=(float)(card.left+pad),bw=(float)(cw-pad*2),by=(float)(card.top+ch*68/100),bh=(float)std::max(4,ch/12);Gdiplus::GraphicsPath track;painting::path(track,{(int)bx,(int)by,(int)(bx+bw),(int)(by+bh)},(int)bh);Gdiplus::SolidBrush tb(Gdiplus::Color(255,24,38,72));g.FillPath(&tb,&track);
+        float bx=(float)(card.left+pad),bw=(float)(cw-pad*2),by=(float)(card.top+ch*68/100),bh=(float)std::max(4,ch/12);Gdiplus::GraphicsPath track;painting::path(track,{(int)bx,(int)by,(int)(bx+bw),(int)(by+bh)},(int)bh);Gdiplus::SolidBrush tb(Gdiplus::Color(255,26,43,94));g.FillPath(&tb,&track);
         float fw=std::max(bh,(float)(bw*shownProgress));Gdiplus::GraphicsPath fill;painting::path(fill,{(int)bx,(int)by,(int)(bx+fw),(int)(by+bh)},(int)bh);Gdiplus::LinearGradientBrush fb(Gdiplus::PointF(bx,by),Gdiplus::PointF(bx+bw+1,by),Gdiplus::Color(255,52,92,255),Gdiplus::Color(255,120,170,255));g.FillPath(&fb,&fill);
         if(phase==2&&targetUp&&!holding)put(i18n::text(L"왼쪽 버튼을 누르고 있으세요"),{0,H/2+H/9,W,H/2+H/9+H/20},mid,RGB(140,176,255),DT_CENTER|DT_TOP|DT_SINGLELINE);
         swprintf(s,256,i18n::text(L"%ls 또는 Esc: 분석 종료"),key.c_str());int hw=std::max(W/5,H*4/10),hh=H/22;RECT hint={W/2-hw/2,H-H/18-hh/2,W/2+hw/2,H-H/18+hh/2};glass(g,hint,hh);put(s,hint,small,RGB(150,164,196),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}

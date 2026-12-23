@@ -36,8 +36,9 @@ inline void running(unsigned long long& tarkov,unsigned long long& pubg){tarkov=
         if(!*slot||t<*slot)*slot=t;}
     CloseHandle(snap);}
 inline std::atomic<bool> gameSendFailed{false}; // a /phone/game post that did not reach the relay (offline): resent within a minute, not after 12 h
+inline std::atomic<int> paired{-1}; // the relay knows a phone for this PC: 1 yes, 0 no, -1 not asked yet (dashboard tile)
 inline void post(const std::wstring& path,const std::string& body){auto* job=new std::pair<std::wstring,std::string>(path,body);
-    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(std::pair<std::wstring,std::string>*)p;DWORD st=relayRequest(L"POST",j->first,j->second);if(st==200&&j->first==L"/phone/game")phoneLinked();if(j->first==L"/phone/game"&&st!=200&&st!=400)gameSendFailed=true; /* the relay takes it only from a paired code: owner stats count phone users by install id */delete j;return 0;},job,0,nullptr);if(t)CloseHandle(t);else delete job;}
+    HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(std::pair<std::wstring,std::string>*)p;DWORD st=relayRequest(L"POST",j->first,j->second);if(j->first==L"/phone/game"&&(st==200||st==400)){paired=st==200;if(win)PostMessageW(win,WM_APP+252,0,0);}if(st==200&&j->first==L"/phone/game")phoneLinked();if(j->first==L"/phone/game"&&st!=200&&st!=400)gameSendFailed=true; /* the relay takes it only from a paired code: owner stats count phone users by install id */delete j;return 0;},job,0,nullptr);if(t)CloseHandle(t);else delete job;}
 struct Watch {
     std::string code;int idle=20;ULONGLONG readAt=0,checkAt=0,sentAt=0,retryAt=0;FILETIME stamp={};std::string sent="?";
     // The helper's settings: re-read when the file changes (pairing made, "자리 비움 기준" changed), looked at every 10 s.
@@ -49,7 +50,8 @@ struct Watch {
         unsigned long long tk,pg;running(tk,pg);afk(tk);if(code.empty()){return;}
         if(!gameswitch::scanned&&!gameswitch::scanning)gameswitch::scan(nullptr);
         std::string game="none",name,steam;unsigned long long since=0;
-        OtherGame other;if(gameswitch::scanned)other=otherGame();
+        OtherGame other;bool front=(pg&&pubggame::foreground(pubggame::gamePid()))||(tk&&pubggame::foreground(tarkovPid)); // another game counts only when it is in front
+        if(gameswitch::scanned&&!front)other=otherGame();
         if(!other.name.empty()&&(other.foreground||(!tk&&!pg))){game="other";name=jsonText(other.name);steam=other.steam;since=other.since;}
         else if(tk&&(!pg||tk<=pg)){game="tarkov";since=tk;}else if(pg){game="pubg";since=pg;}
         if(gameSendFailed&&now>=retryAt){gameSendFailed=false;retryAt=now+60000;sent="?";}

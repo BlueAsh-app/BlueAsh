@@ -95,5 +95,12 @@ int main(){
     assert(scrub(L"C:\\Users\\Kim\\a.dmp by DESKTOP-1\\Kim",L"C:\\Users\\Kim",L"Kim",L"DESKTOP-1")==L"%USERPROFILE%\\a.dmp by <computer>\\<user>");
     // Event ID with provider: the same number from another provider is not mistaken (Display 4101 vs WER 4101 never mix).
     assert(kindOf(parse(sys(L"SomethingElse",41,L"2026-11-09T06:53:22Z",1,1,L"")))==Kind::None);
+    // The suspect shown large: a hardware record shows its part, a program or driver error shows none.
+    {auto one=[](const wchar_t* p,int id,const std::wstring& d){return suspect(build({parse(sys(p,id,L"2026-11-09T06:53:22Z",2,1,d))},540)[0]);};
+     Power weak;weak.gpu=L"NVIDIA GeForce RTX 5080";weak.gpuW=360;weak.cpuW=142;weak.psu=550;assert(suspect(build({kp41(L"2026-11-09T06:53:22Z")},540,weak)[0]).part==Part::Power);assert(suspect(build({kp41(L"2026-11-09T06:53:22Z",true)},540)[0]).part==Part::None);
+     assert(one(L"Display",4101,L"").part==Part::Gpu&&one(L"disk",7,L"").part==Part::Disk&&one(L"Microsoft-Windows-WHEA-Logger",18,L"").part==Part::Board);
+     auto game=[](const wchar_t* m,const wchar_t* mp){return suspect(build({crash(L"2026-11-09T06:53:22Z",L"G.exe",L"C:\\steamapps\\common\\G\\G.exe",m,mp)},540)[0]);};
+     assert(game(L"G.exe",L"C:\\steamapps\\common\\G\\G.exe").part==Part::None&&game(L"nvwgf2umx.dll",L"C:\\Windows\\nvwgf2umx.dll").part==Part::None);}
+    {auto v=build({crash(L"2026-11-09T06:53:22Z",L"BlueAsh.exe",L"C:\\BlueAsh\\BlueAsh.exe",L"nvml.dll",L"C:\\Windows\\nvml.dll")},540);assert(v.size()==1&&std::wstring(suspect(v[0]).name)==L"BlueAsh"&&std::wstring(happened(v[0]))==L"BlueAsh 오류");}
     std::puts("stability tests passed");
 }

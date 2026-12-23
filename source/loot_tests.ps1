@@ -33,15 +33,21 @@ $w.Category=[ModeSwitchPrice.Catalog]::CategoryKey('special-equipment');Check ($
 Check ($L::Verdict($w,$false,$true) -eq 'used') 'verdict: flea-banned with a use'
 Check ($L::Verdict($w,$false,$false) -eq 'grade') 'verdict: flea-banned, no use: graded by trader price'
 $w.Banned=$false;$w.Category=[ModeSwitchPrice.Catalog]::CategoryKey('assault-rifles');Check ($L::Verdict($w,$false,$false) -eq 'grade') 'verdict: listed weapon graded by price'
-# Ammo packs: trader first (none / quest or loyalty 3+ / open at 1-2), then class = pen/10, hard hitters count as A.
+# Ammo: class = pen/10 (5+ past it = half a tier up), best two of a calibre up, open at trader loyalty 1-2 down a tier (3 = half).
 $b=New-Object ModeSwitchPrice.Item;$b.Box=$true;$b.Pen=62;$b.Damage=75
 function Off($open,$lv){$o=New-Object ModeSwitchPrice.Loot+Offer;$o.Open=$open;$o.Level=$lv;$o}
-Check ($L::AmmoTier($b,$null) -eq [char]'S') 'pack: class 6, no trader = S'
-Check ($L::AmmoTier($b,(Off $false 2)) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 4)) -eq [char]'A') 'pack: class 6 behind a quest or loyalty 4 = A'
-Check ($L::AmmoTier($b,(Off $true 2)) -eq [char]'B') 'pack: class 6 open at loyalty 2 = B'
+Check ($L::AmmoTier($b,$null) -eq [char]'S' -and $L::AmmoTier($b,(Off $false 2)) -eq [char]'S' -and $L::AmmoTier($b,(Off $true 4)) -eq [char]'S') 'pack: class 6, no open low-loyalty trader = S'
+Check ($L::AmmoTier($b,(Off $true 2)) -eq [char]'A') 'pack: class 6 open at loyalty 2 = A'
 $b.Pen=54;Check ($L::AmmoTier($b,$null) -eq [char]'A') 'pack: class 5 = A';$b.Pen=44;Check ($L::AmmoTier($b,$null) -eq [char]'B') 'pack: class 4 = B'
-$b.Pen=2;$b.Damage=265;Check ($L::HeavyHitter($b) -and $L::AmmoTier($b,$null) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 1)) -eq [char]'C') 'pack: hard hitter (RIP) = A, open at loyalty 1 = C'
+$b.Pen=2;$b.Damage=265;Check ($L::HeavyHitter($b) -and $L::AmmoTier($b,$null) -eq [char]'A' -and $L::AmmoTier($b,(Off $true 1)) -eq [char]'B') 'pack: hard hitter (RIP) = A, open at loyalty 1 = B'
 $b.Pen=31;$b.Damage=54;Check ($L::AmmoTier($b,(Off $true 1)) -eq [char]'D') 'pack: common round from a trader = D'
+# 9x39 as tarkov.dev has it: BP 54, SP-6 48 (Peacekeeper loyalty 4 after a quest), SPP 43, PAB-9 35, SP-5 28 (loyalty 2).
+$rows=New-Object 'System.Collections.Generic.List[ModeSwitchPrice.Item]';foreach($p in 54,48,43,35,28){$r=New-Object ModeSwitchPrice.Item;$r.Ammo=$true;$r.Caliber='Caliber9x39';$r.Pen=$p;$rows.Add($r)}
+$pk=New-Object ModeSwitchPrice.Item;$pk.Box=$true;$pk.Caliber='Caliber9x39';$pk.Pen=48;$rows.Add($pk);[ModeSwitchPrice.Catalog]::RankCalibers($rows)
+Check ($rows[1].CalRank -eq 2 -and $rows[1].CalCount -eq 5 -and $pk.CalRank -eq 2 -and $rows[4].CalRank -eq 5) 'calibre rank: SP-6 is 2nd of five 9x39 rounds (pack too)'
+Check ($L::AmmoTier($rows[0],$null) -eq [char]'S') '9x39 BP (best of its calibre) = S'
+Check ($L::AmmoTier($rows[1],(Off $false 4)) -eq [char]'A') '9x39 SP-6 (class 4 sure, near 5, 2nd of calibre, quest-locked) = A'
+Check ($L::AmmoTier($rows[4],(Off $true 2)) -eq [char]'D') '9x39 SP-5 (low pen, loyalty 2) = D'
 # Armour materials: aramid best, glass worst, ceramic in the bottom two; class 6 no trader = S, sold = A; a 48-slot bag no trader sells = S.
 $A=[ModeSwitchPrice.Armor]
 Check ($A::Rank('Aramid') -eq 0 -and $A::Rank('Glass') -eq 7 -and $A::Rank('Ceramic') -eq 6 -and $A::Rank('x') -eq -1) 'material ranks'

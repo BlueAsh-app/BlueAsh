@@ -18,12 +18,25 @@
 465 RCDATA "assets/attachment-user-20261116/muzzle-comp.png"
 466 RCDATA "assets/attachment-user-20261116/muzzle-brake.png"
 467 RCDATA "assets/attachment-user-20261116/muzzle-flash.png"
+481 RCDATA "assets/attachment-3d/grip-vertical.png"
+482 RCDATA "assets/attachment-3d/grip-half.png"
+483 RCDATA "assets/attachment-3d/grip-tilted.png"
+484 RCDATA "assets/attachment-3d/grip-thumb.png"
+485 RCDATA "assets/attachment-3d/muzzle-comp.png"
+486 RCDATA "assets/attachment-3d/muzzle-brake.png"
+487 RCDATA "assets/attachment-3d/muzzle-flash.png"
+488 RCDATA "assets/pc-parts/power.png"
+489 RCDATA "assets/pc-parts/gpu.png"
+490 RCDATA "assets/pc-parts/ram.png"
+491 RCDATA "assets/pc-parts/disk.png"
+492 RCDATA "assets/pc-parts/board.png"
 470 RCDATA "pubg_weapons.tsv"
 471 RCDATA "pubg_scopes.tsv"
+480 RCDATA "assets/pc3d-model.bin"
 1 RT_MANIFEST "app.manifest"
 1 VERSIONINFO
-FILEVERSION 2,38,1,0
-PRODUCTVERSION 2,38,1,0
+FILEVERSION 2,38,2,0
+PRODUCTVERSION 2,38,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -35,11 +48,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "BlueAsh\0"
-      VALUE "FileVersion", "2.38.1\0"
+      VALUE "FileVersion", "2.38.2\0"
       VALUE "InternalName", "ModeSwitch\0"
       VALUE "OriginalFilename", "BlueAsh.exe\0"
       VALUE "ProductName", "BlueAsh\0"
-      VALUE "ProductVersion", "2.38.1\0"
+      VALUE "ProductVersion", "2.38.2\0"
       VALUE "LegalCopyright", "GPL-3.0-or-later. See NOTICE.txt\0"
     END
   END

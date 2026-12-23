@@ -58,8 +58,8 @@ namespace ModePulse {
    DStatus(T("Discord 승인 창을 열었습니다. 승인하면 자동으로 연결됩니다. (5분 대기)"));UpdateLink();
   }
   void UpdatePhone(){
-   phoneLabel.Text=relay.Length==0?T("이 빌드에는 휴대폰 알림 서버가 없습니다."):phonePaired?T("연결됨 · 이 휴대폰으로 바로 알림이 옵니다."):DateTime.UtcNow<phoneWatchUntil?T("휴대폰에서 알림 허용을 기다리는 중…"):T("아직 연결 안 됨 · 오른쪽 버튼을 눌러 주세요.");
-   phoneLabel.Dot=relay.Length>0&&phonePaired?Color.FromArgb(95,211,141):relay.Length>0&&DateTime.UtcNow<phoneWatchUntil?Color.FromArgb(255,196,84):Color.FromArgb(158,174,204);phoneLabel.Invalidate();
+   phoneLabel.Text=relay.Length==0?T("이 빌드에는 휴대폰 알림 서버가 없습니다."):phonePaired?T("연결됨 · 이 휴대폰으로 바로 알림이 옵니다."):DateTime.UtcNow<phoneWatchUntil?T("휴대폰에서 알림 허용을 기다리는 중…"):T("아직 연결 안 됨 · 휴대폰 연결을 눌러 주세요.");
+   phoneLabel.Dot=relay.Length>0&&phonePaired?Color.FromArgb(95,211,141):relay.Length>0&&DateTime.UtcNow<phoneWatchUntil?Color.FromArgb(255,196,84):Color.FromArgb(158,174,204);phoneLabel.Invalidate();if(phoneArt!=null&&phoneArt.On!=phonePaired){phoneArt.On=phonePaired;phoneArt.Invalidate();}
   }
   void StartPhone(){
    if(relay.Length==0)return;
@@ -174,7 +174,7 @@ namespace ModePulse {
      // soft shadow
      for(int i=sh;i>0;i-=2)using(var p=round(new RectangleF(sh-i,sh-i+2*k,w+2*i,h+2*i),12*k+i))using(var br=new SolidBrush(Color.FromArgb(10,0,0,0)))g.FillPath(br,p);
      var box=new RectangleF(sh,sh,w,h);
-     using(var p=round(box,12*k)){using(var br=new System.Drawing.Drawing2D.LinearGradientBrush(box,Color.FromArgb(246,20,32,62),Color.FromArgb(246,12,20,42),90f))g.FillPath(br,p);
+     using(var p=round(box,12*k)){using(var br=new System.Drawing.Drawing2D.LinearGradientBrush(box,Color.FromArgb(246,22,36,79),Color.FromArgb(246,14,23,50),90f))g.FillPath(br,p);
       using(var pen=new Pen(Color.FromArgb(150,72,104,190),1f*k))g.DrawPath(pen,p);
       g.SetClip(p);using(var br=new SolidBrush(Color.FromArgb(255,52,92,255)))g.FillRectangle(br,box.Right-4*k,box.Y,4*k,box.Height);g.ResetClip();}
      float ax=box.Right-pad-art,ay=box.Y+(h-icon)/2f; /* right-anchored: faces against the right edge, text reads toward them */
@@ -182,9 +182,9 @@ namespace ModePulse {
       // Faces drawn left to right so the first trader (rightmost, next to the edge) sits on top; each: a dark gap ring (separates the overlap), the photo cropped to a
       // circle from its top (faces sit high in the portraits), then a thin cobalt ring.
       for(int i=shown-1;i>=0;i--){var c=new RectangleF(ax+art-icon-i*step,ay,icon,icon);float gap=2.5f*k;
-       using(var br=new SolidBrush(Color.FromArgb(255,14,22,46)))g.FillEllipse(br,c.X-gap,c.Y-gap,c.Width+gap*2,c.Height+gap*2);
+       using(var br=new SolidBrush(Color.FromArgb(255,14,26,58)))g.FillEllipse(br,c.X-gap,c.Y-gap,c.Width+gap*2,c.Height+gap*2);
        using(var clip=new System.Drawing.Drawing2D.GraphicsPath()){clip.AddEllipse(c);g.SetClip(clip);var img=faces[i];int side=Math.Min(img.Width,img.Height);
-        using(var br=new SolidBrush(Color.FromArgb(255,28,40,72)))g.FillEllipse(br,c);g.DrawImage(img,c,new RectangleF((img.Width-side)/2f,0,side,side),GraphicsUnit.Pixel);g.ResetClip();}
+        using(var br=new SolidBrush(Color.FromArgb(255,28,46,100)))g.FillEllipse(br,c);g.DrawImage(img,c,new RectangleF((img.Width-side)/2f,0,side,side),GraphicsUnit.Pixel);g.ResetClip();}
        using(var pen=new Pen(Color.FromArgb(230,84,128,255),1.6f*k))g.DrawEllipse(pen,c.X+0.8f*k,c.Y+0.8f*k,c.Width-1.6f*k,c.Height-1.6f*k);}
      }else{
       // shop bag: cobalt tile, white bag outline with handle

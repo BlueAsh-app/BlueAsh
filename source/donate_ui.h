@@ -47,7 +47,7 @@ bool donateSingle(){auto v=regString(configPath,L"DonateSingle");if(v.empty()){r
 RECT donatePlate={36,134,316,414};bool donateLoading=false; // the plate shimmers (timer 9) while the QR loads
 void donateStatus(HWND h,const wchar_t* text){SetWindowTextW(GetDlgItem(h,254),text);InvalidateRect(GetDlgItem(h,254),nullptr,TRUE);}
 void donateLoad(HWND h){
-    for(int i=0;i<4;i++){HWND b=GetDlgItem(h,250+i);SetWindowLongPtrW(b,GWLP_USERDATA,i==donatePick?1:0);InvalidateRect(b,nullptr,TRUE);}
+    for(int i=0;i<4;i++){HWND b=GetDlgItem(h,250+i);SetWindowLongPtrW(b,GWLP_USERDATA,i==donatePick?4:0);InvalidateRect(b,nullptr,TRUE);}
     std::wstring path=std::wstring(L"/donate/qr.gif?kind=")+donateKind()+L"&amount="+std::to_wstring(donateAmounts[donateKind()[0]==L'k'?0:1][donatePick]);
     delete donateQr;donateQr=nullptr;++donateSeq;
     if(path==donateCachedPath&&(donateQr=donateDecode(donateCachedGif))){InvalidateRect(h,&donatePlate,TRUE);donateStatus(h,L"");return;}
@@ -62,15 +62,10 @@ LRESULT CALLBACK donateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_CREATE:{
         bool one=donateSingle();int y=one?-58:0;donatePlate={36,134+y,316,414+y};
         if(one){ // One page for any amount (Ko-fi): QR card on the left, a short pitch with three reasons on the right.
-            donatePlate={36,40,316,320};
-            HWND head=pageLabel(h,i18n::text(L"BlueAsh를 응원해 주세요"),436,55,380,34,0); /* centred on the cup disc (y 72) */SendMessageW(head,WM_SETFONT,(WPARAM)cardFont,TRUE);
-            pageLabel(h,i18n::text(L"찍으면 Ko-fi 후원 페이지가 열립니다. 금액은 원하는 만큼 정하고 응원 메시지도 남길 수 있습니다. 카드나 페이팔로 결제합니다."),364,116,452,72,0);
-            const wchar_t* reasons[]={L"서버 비용에 씁니다 · 지도 데이터와 휴대폰 알림 서버",L"새 기능과 지원 게임을 늘리는 데 씁니다",L"남겨 주신 응원 메시지는 모두 읽습니다"};
-            for(int i=0;i<3;i++)pageLabel(h,i18n::text(reasons[i]),404,208+i*44,412,28,0);
-            for(HWND c:{pageLabel(h,i18n::text(L"휴대폰 카메라로 QR을 찍으세요."),36,334,280,24,1),pageLabel(h,L"",36,362,280,44,1,254)})SetWindowLongPtrW(c,GWL_STYLE,GetWindowLongPtrW(c,GWL_STYLE)|SS_CENTER);
-            pageLabel(h,i18n::text(L"후원은 선택입니다. 후원하지 않아도 모든 기능을 그대로 쓸 수 있습니다. 보내 주신 마음은 서버 비용과 새 기능에 씁니다."),364,356,452,60,1);
-            pageButton(h,i18n::text(L"닫기"),464,556,120,256);
-            pageButton(h,i18n::text(L"이 PC 브라우저로 열기"),596,556,220,255,true);
+            donatePlate={82,72,354,344};
+            pageLabel(h,L"",28,556,420,40,1,254);
+            pageButton(h,i18n::text(L"닫기"),472,556,120,256);
+            pageButton(h,i18n::text(L"이 PC 브라우저로 열기"),604,556,220,255,true);
             donateLoad(h);return 0;}
         if(one){pageLabel(h,i18n::text(L"휴대폰 카메라로 QR을 찍으세요."),36,34,780,26,2);}
         else{pageLabel(h,i18n::text(L"금액을 고르고 휴대폰 카메라로 QR을 찍으세요."),36,34,780,26,2);for(int i=0;i<4;i++)pageButton(h,donateLabel(i).c_str(),36+i*164,76,150,250+i);}
@@ -89,11 +84,17 @@ LRESULT CALLBACK donateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         BitBlt(mem,0,0,pw,ph,dc,pr.left,pr.top,SRCCOPY);
         if(painting::token){Gdiplus::Graphics g(mem);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::GraphicsPath p;painting::path(p,{0,0,pw,ph},22);Gdiplus::SolidBrush white(Gdiplus::Color(255,255,255,255));g.FillPath(&white,&p);
             if(!donateQr&&donateLoading){g.Flush(Gdiplus::FlushIntentionSync);painting::skeleton(mem,{14,14,pw-14,ph-14},14,0,pw,RGB(226,231,240),RGB(255,255,255));}
-            if(donateQr){g.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);int side=pw-28;g.DrawImage(donateQr,14,14,side,side);}}
+            if(donateQr){g.SetInterpolationMode(pw<200?Gdiplus::InterpolationModeHighQualityBicubic:Gdiplus::InterpolationModeNearestNeighbor);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);int m=pw<200?8:14,side=pw-2*m;g.DrawImage(donateQr,m,m,side,side);}}
         BitBlt(dc,pr.left,pr.top,pw,ph,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bmp);DeleteDC(mem);
-        // One-page layout: the coffee cup in a soft cobalt disc beside the heading, a cobalt check before each reason.
-        if(donateSingle()){painting::glow(dc,{352,32,432,112},blue,70);painting::circle(dc,{364,44,420,100},tint,line);painting::coffee(dc,{378,58,406,86},ink);
-            for(int i=0;i<3;i++){int cy=222+i*44;painting::circle(dc,{364,cy-13,390,cy+13},tint,CLR_NONE);glyph(dc,0xE73E,{364,cy-13,390,cy+13},iconFont,RGB(120,160,255));}}
+        if(donateSingle()){textAt(dc,i18n::text(L"휴대폰 카메라로 QR을 찍으세요."),{48,374,388,402},boldFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            textAt(dc,i18n::text(L"찍으면 Ko-fi 후원 페이지가 열립니다. 금액은 원하는 만큼 정하고 응원 메시지도 남길 수 있습니다. 카드나 페이팔로 결제합니다."),{56,414,380,526},smallFont,muted,DT_CENTER|DT_WORDBREAK);
+            textAt(dc,i18n::text(L"BlueAsh를 응원해 주세요"),{440,56,824,96},cardFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+            textAt(dc,i18n::text(L"후원은 선택입니다. 후원하지 않아도 모든 기능을 그대로 쓸 수 있습니다. 보내 주신 마음은 서버 비용과 새 기능에 씁니다."),{440,108,824,200},smallFont,RGB(196,204,222),DT_LEFT|DT_WORDBREAK);
+            const wchar_t* reasons[]={L"서버 비용에 씁니다 · 지도 데이터와 휴대폰 알림 서버",L"새 기능과 지원 게임을 늘리는 데 씁니다",L"남겨 주신 응원 메시지는 모두 읽습니다"};const wchar_t icons[]={0xE753,0xE710,0xEB51};HBRUSH sep=CreateSolidBrush(line);
+            for(int i=0;i<3;i++){int y=216+i*108;RECT t={460,y+32,504,y+76};roundBox(dc,t,tint,tint,14);glyph(dc,icons[i],t,iconFont,RGB(157,178,255));if(i)painting::hairline(dc,{460,y,804,y+1},sep);
+                std::wstring head=i18n::text(reasons[i]),sub;if(size_t c=head.find(L" · ");c!=std::wstring::npos){sub=head.substr(c+3);head.resize(c);}
+                textAt(dc,head,{522,sub.empty()?y+8:y+26,808,sub.empty()?y+100:y+54},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);if(!sub.empty())textAt(dc,sub,{522,y+54,808,y+82},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+            DeleteObject(sep);}
         EndPaint(h,&ps);return 0;}
     case WM_TIMER:if(wp==9){if(!donateLoading){KillTimer(h,9);}else{InvalidateRect(h,&donatePlate,FALSE);}return 0;}break;
     case WM_APP+181:{struct Job{HWND page;unsigned seq;std::wstring path;std::string body;DWORD status=0;};std::unique_ptr<Job> j((Job*)lp);if(j->seq!=donateSeq){return 0;}
@@ -104,7 +105,7 @@ LRESULT CALLBACK donateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(id>=250&&id<=253){donatePick=id-250;donateLoad(h);}
         else if(id==255){std::wstring u=std::wstring(L"https://")+updateHost+L"/donate/go?kind="+donateKind()+L"&amount="+std::to_wstring(donateAmounts[donateKind()[0]==L'k'?0:1][donatePick]);ShellExecuteW(nullptr,L"open",u.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
         else if(id==256)DestroyWindow(h);}return 0;
-    case WM_ERASEBKGND:return eraseCarbon(h,(HDC)wp);
+    case WM_ERASEBKGND:if(donateSingle()){pagePanels(h,(HDC)wp,[](HDC dc){roundBox(dc,{28,28,408,540},rowFill,rowFill,24);roundBox(dc,{440,216,824,540},rowFill,rowFill,24);});return 1;}return eraseCarbon(h,(HDC)wp);
     case WM_CTLCOLORSTATIC:return pageStatic(wp,lp);
     case WM_DRAWITEM:drawButton((DRAWITEMSTRUCT*)lp);return TRUE;
     case WM_CLOSE:DestroyWindow(h);return 0;

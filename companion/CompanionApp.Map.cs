@@ -43,6 +43,8 @@ namespace ModePulse {
   Dictionary<string,object> CatalogRow(Func<Dictionary<string,object>,bool> pick){foreach(var r in catalog)if(pick(r))return r;return null;}
   string MapRole(){return Convert.ToString(map.Role.SelectedItem)??"";}
   string MapName(){return Convert.ToString(map.Maps.SelectedItem)??"";}
+  /* the wiki page title is the quest's English name: .../wiki/Shooting_Cans -> Shooting Cans */
+  static string EnglishName(string wiki){int i=wiki.LastIndexOf("/wiki/",StringComparison.Ordinal);if(i<0)return "";var t=wiki.Substring(i+6);int h=t.IndexOf('#');if(h>=0)t=t.Substring(0,h);try{t=Uri.UnescapeDataString(t);}catch{}return t.Replace('_',' ').Trim();}
   string CurrentMode(){try{mode=Quests.CurrentMode(questLogs);}catch{}return mode;}
 
   // A quest mark without the quests the player hid (Story.HiddenQuests); gone when all of its quests are hidden.
@@ -56,7 +58,7 @@ namespace ModePulse {
     var here=new HashSet<string>();if(data.Contains("places"))foreach(IDictionary pl in (IEnumerable)data["places"])if(FandomMarkers.CanonicalMapId(Convert.ToString(pl["map"]))==mapId)here.Add(Convert.ToString(pl["text"]));
     int done=here.Count(t=>Story.DoneSteps.Contains(Story.StepKey(q,t)));int left;marks.TryGetValue(q,out left);bool added=Story.AddedQuests.Contains(q);
     if(why==null)why=here.Count>0&&done==here.Count?T("이 맵 목표 모두 완료"):left>0?T("이 맵 목표 {0}곳",left)+(done>0?" · "+T("완료 {0}/{1}",done,here.Count):""):added?T("이 맵 목표 없음"):"";
-    var r=new KeyPanel.QuestRow{Id=q,Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added};seen[q]=r;rows.Add(r);};
+    var r=new KeyPanel.QuestRow{Id=q,Trader=data.Contains("trader")?Convert.ToString(data["trader"]):"",Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added};seen[q]=r;rows.Add(r);};
    foreach(var m in marks)add(m.Key,null);foreach(var p in side)add(p.Ref,p.Condition);
    // Quests whose every objective here is ticked have no mark left: still listed, so the tick can be undone on the card.
    try{var mode=CurrentMode();foreach(var q in Quests.Tracked(questLogs,mode)){if(seen.ContainsKey(q))continue;string tr;var d=Quests.Quest(questLogs,store,q,out tr);if(d==null)continue;
@@ -96,7 +98,8 @@ namespace ModePulse {
    map.KeyList.QuestCandidates=()=>{var list=new List<KeyPanel.QuestRow>();var m=CurrentMode();var qr=FandomMarkers.Parsed(Quests.CachePath(store,m));var data=qr==null?null:qr["quests"] as IDictionary;if(data==null)return list;
     var tracked=Quests.Tracked(questLogs,m);var done=Quests.Completed(questLogs,m);var tr=qr.Contains("traders")?qr["traders"] as IDictionary:null;
     foreach(DictionaryEntry e in data){var q=(string)e.Key;if(tracked.Contains(q)||done.Contains(q))continue; /* a completed one would drop off again at once (Tracked) */var d=(IDictionary)e.Value;var t=d.Contains("trader")?Convert.ToString(d["trader"]):"";
-     list.Add(new KeyPanel.QuestRow{Id=q,Name=Convert.ToString(d["name"]),Sub=tr!=null&&tr.Contains(t)?Convert.ToString(tr[t]):""});}
+     var name=Convert.ToString(d["name"]);var en=EnglishName(d.Contains("wiki")?Convert.ToString(d["wiki"]):"");var sub=tr!=null&&tr.Contains(t)?Convert.ToString(tr[t]):"";if(en.Length>0&&!en.Equals(name,StringComparison.OrdinalIgnoreCase))sub=en; /* the English name tells parts apart better than the trader */
+     list.Add(new KeyPanel.QuestRow{Id=q,Trader=t,Name=name,Sub=sub,En=en});}
     list.Sort((a,b)=>string.Compare(a.Name,b.Name,StringComparison.CurrentCulture));return list;};
    map.KeyList.Visible=config.showKeys||questsOn;map.KeyList.SetQuests(questRows,config.showKeys,questsOn);
    if(config.showKeys){try{map.KeyList.Load(Quests.CachePath(store,mode),Path.Combine(store,"my-keys.json"),mode,id);}catch{}}
@@ -141,7 +144,7 @@ namespace ModePulse {
    FandomMarkers.RefreshIfStale(markerCache,TimeSpan.FromHours(24));
    // Accepted quests (from the game's push-notification logs) and their objective places (tarkov.dev, refreshed daily).
    questLogs=Reg("RaidLogs");if(questLogs.Length==0)questLogs=@"C:\Battlestate Games\Escape from Tarkov\Logs";
-   Quests.CacheFile=Path.Combine(store,"quest-log-index.json");
+   Quests.CacheFile=Path.Combine(store,"quest-log-index.json");Quests.AmmoGrade=AmmoGrade;
    // First log scan now (seconds once ever, then cached on disk), so opening the map only re-reads the newest logs.
    try{mode=Quests.CurrentMode(questLogs);Quests.RefreshIfStale(store,mode,TimeSpan.FromHours(24));}catch{}
    // Exit names read from the in-game exit list (F4), per map, offered as names in the pin editor.
@@ -171,7 +174,7 @@ namespace ModePulse {
    if(url.Length>0&&!ExitMatch.ValidWebhook(url)){var m=T("웹후크 주소가 올바르지 않습니다. 비워 두거나 discord.com 웹후크 주소를 넣어 주세요.");Status(m);DStatus(m);return false;}
    if(discordCheck.Checked&&!phonePaired&&url.Length==0){var m=relay.Length>0?T("자리 비움 알림을 켜려면 먼저 휴대폰 연결(또는 Discord 연결)을 해 주세요."):T("디스코드 알림을 켜려면 먼저 웹후크 주소를 넣어 주세요. (웹후크 만드는 법 참고)");Status(m);DStatus(m);return false;}
    if(mapKeyBox.SelectedIndex<0){Status(T("지도 키를 골라 주세요."));return false;}
-   config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);config.mapDetached=detachCheck.Checked;map.SetDetached(config.mapDetached);if(mapId.Length>0)LoadMap();
+   config.showQuests=questCheck.Checked;config.showKeys=keyCheck.Checked;config.prep=prepCheck.Checked;config.shotPos=shotCheck.Checked;config.shotDelete=shotDelete.Checked;ScreenshotPosition.Watch(config.shotPos);config.mapDetached=detachCheck.Checked;map.SetDetached(config.mapDetached);if(mapId.Length>0)LoadMap();
    config.discord=discordCheck.Checked;config.restock=restockCheck.Checked;config.maintenance=maintenanceCheck.Checked;config.idle=(int)idle.Value;config.mapKey=EftControl.MapKeys[mapKeyBox.SelectedIndex];
    config.webhook=Protect(url);config.relayKey=Protect(relayKey);
    activeUrl=url;map.MapKey=config.mapKey;
@@ -301,12 +304,22 @@ namespace ModePulse {
    if(page=="hideout"){ShowHideoutLevels();return;}
    // The pairing window and the map window by request (same as the page buttons; used to check them).
    if(page=="phone"){StartPhone();return;}
-   if(page=="mapview"){map.Canvas.FullscreenWarn=false;LoadMap();map.ShowOver(Desktop.Game());return;}
+   if(page=="mapview"){mapByHand=true;map.Canvas.FullscreenWarn=false;LoadMap();map.ShowOver(Desktop.Game());if(map.Detached){map.BringToFront();map.Activate();}return;}
    // discord@<main window> / map@<main window>: a page inside BlueAsh's main window, in the page box under its header.
    if(page.StartsWith("discord@")){if(!Embed.Attach(discordForm,Handle(page.Substring(8)),260,118,852,622))discordForm.Show();return;}
    if(page.StartsWith("map@")){if(!Embed.Attach(mapForm,Handle(page.Substring(4)),260,118,852,600))mapForm.Show();CheckMapKeyConflicts(false);return;}
    mapForm.Show();mapForm.WindowState=FormWindowState.Normal;mapForm.Activate();CheckMapKeyConflicts(false);
   }
   static IntPtr Handle(string text){long v;return long.TryParse(text,out v)?new IntPtr(v):IntPtr.Zero;}
+  // Quest-card reward rounds get the price window's ammo tier (ModeSwitchPrice.Loot.AmmoTier) from the price cache the
+ // price helper keeps (newest price-<mode>*.tsv), reloaded when that file changes; "" for anything that is not ammo.
+ static readonly Dictionary<string,KeyValuePair<DateTime,ModeSwitchPrice.Catalog>> tierCatalogs=new Dictionary<string,KeyValuePair<DateTime,ModeSwitchPrice.Catalog>>();
+ string AmmoGrade(string mode,string id){
+  try{var f=new DirectoryInfo(store).GetFiles("price-"+mode+"*.tsv").Where(x=>!x.Name.Contains(".tmp")).OrderByDescending(x=>x.LastWriteTimeUtc).FirstOrDefault();if(f==null)return "";
+   KeyValuePair<DateTime,ModeSwitchPrice.Catalog> c;lock(tierCatalogs){if(!tierCatalogs.TryGetValue(mode,out c)||c.Key!=f.LastWriteTimeUtc){var rest=f.Name.Substring(("price-"+mode).Length);var loc=rest.StartsWith(".")?rest.Substring(1,rest.Length-5):"ko";
+    var cat=new ModeSwitchPrice.Catalog(mode,store,loc);cat.LoadCache();c=new KeyValuePair<DateTime,ModeSwitchPrice.Catalog>(f.LastWriteTimeUtc,cat);tierCatalogs[mode]=c;}}
+   var it=c.Value.ById(id);if(it==null||!(it.Box||it.Ammo)||it.Pen<=0&&it.Damage<=0)return "";return ModeSwitchPrice.Loot.AmmoTier(it,ModeSwitchPrice.Loot.BestOffer(it.Buy,null)).ToString();}
+  catch{return "";}
  }
+}
 }

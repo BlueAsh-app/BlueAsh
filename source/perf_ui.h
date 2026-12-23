@@ -8,7 +8,7 @@
 // program, 404 start comparison, 405 keep.
 const int chipFps[4]={60,120,144,240};
 extern int tuneTab;void tuneLoadTab();void tuneShimmer();void tuneHideTabs();void tuneLayoutTabs();void tunePaint(HDC dc);void tuneClearHits();wintune::History tuneHistory();void tuneRecover();void tuneDestroy();
-void dropChart();extern bool animOn;void optLayout();RECT cmpBox();std::wstring optPath();void optToggle();void optStart();extern bool optMode;bool optApplied();bool optRestore();void setOptPref(bool on);void pcCheckDone();void optDone(int failed,bool on);void optAbandon();void optTick();void pcTick();void pcTimer();extern bool pcShown,pcChecking;
+void dropChart();void pcDrop();extern int pcTries;extern bool animOn;void optLayout();RECT cmpBox();std::wstring optPath();void optToggle();void optStart();extern bool optMode;bool optApplied();bool optRestore();void pcCheck();void pcClose();void pcReset();void setOptPref(bool on);void pcCheckDone();void optDone(int failed,bool on);void optAbandon();void optTick();void pcTick();void pcTimer();extern bool pcShown,pcChecking;
 int perfTab=0;perfhw::Info hw;bool hwReady=false,hwLoading=false,measuring=false,needAdmin=false,bgLoading=false;int measurePct=0;std::atomic<bool> perfCancel{false};
 struct Measured {bool ok=false;perf::Stats s;perf::Sample x;std::vector<perf::Finding> f;std::wstring error;int seconds=0;bool frameGen=false;};
 Measured lastRun;std::vector<perftrace::Busy> bgList;std::wstring perfStatus;bool perfBad=false;
@@ -86,14 +86,14 @@ void perfOpen(){if(perfTab!=1)perfTab=0;if(!hwReady)loadHw();if(!liveOn){liveOn=
 RECT perfContent(){RECT pr;GetClientRect(page,&pr);return {36,136,pr.right-36,pr.bottom-36};}
 void perfLayoutNow(){bool on=view==5;dropChart();if(!on&&liveOn){liveOn=false;liveGen++;}RECT C=perfContent();int W=C.right-C.left;auto* g=current();
     const int tabIds[2]={0,1};for(int i=0;i<5;i++){ShowWindow(GetDlgItem(page,380+i),SW_HIDE);}
-    for(int k=0;k<2;k++){int i=tabIds[k];HWND b=GetDlgItem(page,380+i);int w=(W-8)/2;putRaw(b,36+k*(w+8),80,w,40);ShowWindow(b,on?SW_SHOW:SW_HIDE);LONG_PTR sel=perfTab==i?1:0;if(GetWindowLongPtrW(b,GWLP_USERDATA)!=sel){SetWindowLongPtrW(b,GWLP_USERDATA,sel);InvalidateRect(b,nullptr,FALSE);}}
+    for(int k=0;k<2;k++){int i=tabIds[k];HWND b=GetDlgItem(page,380+i);int w=(W-8)/2;putRaw(b,36+k*(w+8),80,w,40);ShowWindow(b,on?SW_SHOW:SW_HIDE);LONG_PTR sel=perfTab==i?4:0;if(GetWindowLongPtrW(b,GWLP_USERDATA)!=sel){SetWindowLongPtrW(b,GWLP_USERDATA,sel);InvalidateRect(b,nullptr,FALSE);}}
     auto show=[&](int id,bool v,int x,int y,int w,int h=40){HWND b=GetDlgItem(page,id);if(v)putRaw(b,x,y,w,h);ShowWindow(b,on&&v?SW_SHOW:SW_HIDE);};
     bool t1=perfTab==1,t2=perfTab==2,t3=perfTab==3;
     show(385,t1,C.left+20,C.top+20,220);EnableWindow(GetDlgItem(page,385),!measuring);show(386,t1&&needAdmin,C.left+248,C.top+20,240);
     int tf=0,td=1;if(g)loadTarget(*g,tf,td);int cy=C.top+186;
-    for(int i=0;i<5;i++){int v=i<4?chipFps[i]:hw.refresh;HWND b=GetDlgItem(page,387+i);show(387+i,t1&&(i<4||(v>0&&v!=60&&v!=120&&v!=144&&v!=240)),C.left+120+i*92,cy,84,36);SetWindowLongPtrW(b,GWLP_USERDATA,tf==v&&v>0?1:0);
+    for(int i=0;i<5;i++){int v=i<4?chipFps[i]:hw.refresh;HWND b=GetDlgItem(page,387+i);show(387+i,t1&&(i<4||(v>0&&v!=60&&v!=120&&v!=144&&v!=240)),C.left+120+i*92,cy,84,36);SetWindowLongPtrW(b,GWLP_USERDATA,tf==v&&v>0?4:0);
         if(i==4&&v>0){wchar_t t[32];swprintf(t,32,L"%d Hz",v);SetWindowTextW(b,t);}}
-    for(int i=0;i<3;i++){HWND b=GetDlgItem(page,392+i);show(392+i,t1,C.left+120+i*110,cy+44,102,36);SetWindowLongPtrW(b,GWLP_USERDATA,td==i?1:0);}
+    for(int i=0;i<3;i++){HWND b=GetDlgItem(page,392+i);show(392+i,t1,C.left+120+i*110,cy+44,102,36);SetWindowLongPtrW(b,GWLP_USERDATA,td==i?4:0);}
     int half=(W-16)/2;perfboost::Journal jr;jr.path=boostPath();bool journal=jr.load()&&jr.hasPower;
     show(395,t2,C.left+20,C.top+158,180);show(396,(t2||t3)&&journal,t2?C.left+208:C.left+20+214,t2?C.top+158:C.bottom-60,140);
     show(397,t2,C.left+half+16+20,C.top+158,170);show(398,t2,C.left+half+16+198,C.top+158,170);show(399,t2,C.right-20-170,C.top+242,170);
@@ -107,7 +107,7 @@ void row(HDC dc,int x,int y,int w,const std::wstring& label,const std::wstring& 
 std::wstring fmt(const wchar_t* f,double a=0,double b=0,double c=0){wchar_t t[300];swprintf(t,300,i18n::text(f),a,b,c);return t;}
 void pill(HDC dc,int x,int y,const std::wstring& t,COLORREF c){int w=pillWidth(dc,t);::roundBox(dc,{x,y,x+w,y+24},panel,c,12);::textAt(dc,t,{x,y,x+w,y+24},smallFont,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 void paintHardware(HDC dc,RECT C){int half=(C.right-C.left-16)/2;RECT L={C.left,C.top,C.left+half,C.bottom},R={C.left+half+16,C.top,C.right,C.bottom};section(dc,L,L"CPU · GPU");section(dc,R,L"메모리 · Windows");
-    if(!hwReady){for(RECT s:{L,R})for(int i=0;i<6;i++)painting::skeleton(dc,{s.left+20,s.top+56+i*40,s.right-20,s.top+80+i*40},10,s.left,s.right,RGB(17,29,58),RGB(96,128,200));return;}
+    if(!hwReady){for(RECT s:{L,R})for(int i=0;i<6;i++)painting::skeleton(dc,{s.left+20,s.top+56+i*40,s.right-20,s.top+80+i*40},10,s.left,s.right,RGB(20,33,72),RGB(96,128,200));return;}
     int x=L.left+20,w=L.right-L.left-40,y=L.top+52;wchar_t b[200];auto next=[&](const std::wstring& l,const std::wstring& v,COLORREF c=0){if(y+28<=L.bottom-8)row(dc,x,y,w,l,v,c);y+=32;};
     next(L"CPU",hw.cpu);swprintf(b,200,i18n::text(L"%d코어 · %d스레드"),hw.cores,hw.threads);next(i18n::text(L"코어 / 스레드"),hw.cores?b:L"");
     next(i18n::text(L"기본 클럭"),hw.baseMhz?fmt(L"%.0f MHz",hw.baseMhz):L"");next(i18n::text(L"CPU 사용률"),liveCpu>=0?fmt(L"%.0f%%",liveCpu):L"");
@@ -156,7 +156,7 @@ void paintBoost(HDC dc,RECT C){int half=(C.right-C.left-16)/2;RECT A={C.left,C.t
     row(dc,B.left+20,B.top+80,B.right-B.left-40,i18n::text(L"창 게임 최적화"),hw.windowedOpt==1?i18n::text(L"켜짐"):hw.windowedOpt==0?i18n::text(L"꺼짐"):i18n::text(L"Windows 기본값"));
     ::textAt(dc,i18n::text(L"BlueAsh는 이 설정을 바꾸지 않습니다. Windows 설정에서 직접 바꿀 수 있습니다."),{B.left+20,B.top+108,B.right-20,B.top+152},captionFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
     section(dc,D,L"백그라운드 프로그램");::textAt(dc,i18n::text(L"창이 있는 프로그램만 보여 줍니다. 닫기는 확인 후 그 프로그램에 창 닫기를 요청합니다(강제 종료 안 함)."),{D.left+20,D.top+40,D.right-210,D.top+62},captionFont,muted,one);
-    if(bgLoading){for(int i=0;i<3;i++)painting::skeleton(dc,{D.left+20,D.top+76+i*48,D.right-140,D.top+108+i*48},10,D.left,D.right,RGB(17,29,58),RGB(96,128,200));return;}
+    if(bgLoading){for(int i=0;i<3;i++)painting::skeleton(dc,{D.left+20,D.top+76+i*48,D.right-140,D.top+108+i*48},10,D.left,D.right,RGB(20,33,72),RGB(96,128,200));return;}
     if(bgList.empty()){::textAt(dc,i18n::text(L"'다시 확인'을 누르면 2초 동안 CPU 사용량을 잽니다."),{D.left+20,D.top+80,D.right-210,D.top+106},smallFont,muted,one);return;}
     for(size_t i=0;i<bgList.size();i++){int y=D.top+76+(int)i*48;auto& b=bgList[i];::textAt(dc,b.name,{D.left+20,y,D.left+300,y+38},smallBold,ink,one);
         ::textAt(dc,fmt(L"CPU %.1f%% · 메모리 %.0f MB",b.cpu,b.mb),{D.left+310,y,D.right-130,y+38},smallFont,b.cpu>=10?RGB(220,170,80):muted,one);}}
@@ -197,7 +197,7 @@ void paintCompare(HDC dc,RECT C,bool header=true){auto* g=current();UINT one=DT_
     auto labels=[&](){for(int k=0;k<2;k++){int cx=P.left+gw*k+gw/2;for(int j=0;j<2;j++){int x=j?cx+10:cx-bw-10;::textAt(dc,i18n::text(j?L"최적화 후":L"최적화 전"),{x-20,P.bottom+8,x+bw+20,P.bottom+30},smallFont,muted,DT_CENTER|DT_TOP|DT_SINGLELINE);}
         ::textAt(dc,k?std::wstring(L"1% Low"):std::wstring(i18n::text(L"평균 FPS")),{cx-gw/2,P.bottom+34,cx+gw/2,P.bottom+60},boldFont,ink,DT_CENTER|DT_TOP|DT_SINGLELINE);}};
     if(measuring&&cmpStep>0){if(ph<60){return;}if(S){labels();}
-        if(D){const double hs[4]={.55,.68,.47,.6};for(int k=0;k<2;k++){int cx=P.left+gw*k+gw/2;for(int j=0;j<2;j++){int x=j?cx+10:cx-bw-10,h=(int)(ph*hs[k*2+j]);painting::skeleton(dc,{x,P.bottom-h,x+bw,P.bottom},12,P.left,P.right,RGB(24,38,74),RGB(96,128,200));}}}
+        if(D){const double hs[4]={.55,.68,.47,.6};for(int k=0;k<2;k++){int cx=P.left+gw*k+gw/2;for(int j=0;j<2;j++){int x=j?cx+10:cx-bw-10,h=(int)(ph*hs[k*2+j]);painting::skeleton(dc,{x,P.bottom-h,x+bw,P.bottom},12,P.left,P.right,RGB(26,43,96),RGB(96,128,200));}}}
         return;}
     if(!r.ok){if(S){::textAt(dc,i18n::text(L"최종 판단은 두 번의 측정이 끝난 뒤에 나옵니다."),{K.left+20,K.top+50,K.right-20,K.top+78},smallFont,muted,one);}return;}
     if(S&&!r.when.empty()){wchar_t b[120];swprintf(b,120,i18n::text(L"마지막 비교: %ls"),r.when.c_str());::textAt(dc,b,{K.left+20,K.top+14,K.right-20,K.top+40},smallFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
@@ -238,7 +238,7 @@ void perfPaint(HDC dc){auto* g=current();if(!g)return;RECT pr;GetClientRect(page
     ::textAt(dc,g->e.name,{36,24,pr.right-36-170,58},sectionFont,ink,one);RECT C=perfContent();
     if(perfTab==0)paintHardware(dc,C);else if(perfTab==1)paintMeasure(dc,C);else if(perfTab==2)paintBoost(dc,C);else if(perfTab==3)paintCompare(dc,C);}
 // ---- Commands and results.
-void perfCommand(int id){if(id==414){optToggle();return;}if(id==404&&view==6){pcShown=false;pcChecking=true;hwReady=false;loadHw();optLayout();pcTimer();return;}auto* g=current();if(!g)return;
+void perfCommand(int id){if(id==414){optToggle();return;}if(id==404&&view==6){pcCheck();return;}if(id==401&&view==6){pcClose();return;}auto* g=current();if(!g)return;
     if(id>=380&&id<=384){perfTab=id-380;if(perfTab==3&&shownCmp.ok)growBars();perfStatus.clear();perfBad=false;if(perfTab==2&&bgList.empty()&&!bgLoading)loadBackground();layout();return;}
     if(id==385){startMeasure(0);return;}
     if(id==386){restartAsAdmin();return;}
@@ -284,14 +284,15 @@ void perfCreate(HWND h){const wchar_t* tabs[]={L"PC 진단",L"FPS 측정·진단
     for(int i=0;i<4;i++){wchar_t t[16];swprintf(t,16,L"%d",chipFps[i]);pageButton(h,t,0,0,84,387+i);}pageButton(h,L"",0,0,84,391);
     const wchar_t* dir[]={L"화질 우선",L"균형",L"FPS 우선"};for(int i=0;i<3;i++)pageButton(h,i18n::text(dir[i]),0,0,102,392+i);
     pageButton(h,i18n::text(L"게임 중 적용"),0,0,200,395,true);pageButton(h,i18n::text(L"복원"),0,0,140,396);pageButton(h,i18n::text(L"게임 모드 설정"),0,0,170,397);pageButton(h,i18n::text(L"DLSS 5 적용"),0,0,170,398);
-    pageButton(h,i18n::text(L"다시 확인"),0,0,170,399);for(int i=0;i<4;i++)pageButton(h,i18n::text(L"닫기"),0,0,100,400+i);pageButton(h,i18n::text(L"성능 체크"),0,0,220,404,true);pageButton(h,i18n::text(L"유지"),0,0,200,405);pageSwitch(h,L"",0,0,64,32,414);pageButton(h,L"‹",0,0,40,410);pageButton(h,L"›",0,0,40,411);pageButton(h,i18n::text(L"자세히 보기 ›"),0,0,170,412);
-    for(int id=380;id<=414;id++){HWND c=GetDlgItem(h,id);if(c)ShowWindow(c,SW_HIDE);}}
-void perfDestroy(){tuneDestroy();if(page)KillTimer(page,12);optAbandon();stopAnim();perfCancel=true;liveGen++;liveOn=false;perftrace::stopLeftover();measuring=false;bgLoading=false;hwLoading=false;}
+    pageButton(h,i18n::text(L"다시 확인"),0,0,170,399);for(int i=0;i<4;i++)pageButton(h,i18n::text(L"닫기"),0,0,100,400+i);pageButton(h,i18n::text(L"성능 체크"),0,0,220,404,true);pageButton(h,i18n::text(L"유지"),0,0,200,405);pageSwitch(h,L"",0,0,64,32,414);pageButton(h,L"3D",0,0,52,415);pageButton(h,i18n::text(L"선 그림"),0,0,88,416);pageButton(h,L"‹",0,0,40,410);pageButton(h,L"›",0,0,40,411);pageButton(h,i18n::text(L"자세히 보기 ›"),0,0,170,412);
+    for(int id=380;id<=416;id++){HWND c=GetDlgItem(h,id);if(c)ShowWindow(c,SW_HIDE);}}
+void perfDestroy(){tuneDestroy();if(page)KillTimer(page,12);pcReset();pcDrop();pcTries=0;optAbandon();stopAnim();perfCancel=true;liveGen++;liveOn=false;perftrace::stopLeftover();measuring=false;bgLoading=false;hwLoading=false;}
 
 // ---- 윈도우 최적화 (sidebar, page 15): the same page window in a simple view (view 6), not tied to a game.
 // Left: 최적화 모드 on/off (switch 414) and the four Windows settings it changes (perf_boost.h optmode), then two PC
 // checks (background programs, pending restart). Right: 내 PC 성능 체크 — button 404 reads the hardware again (WMI on its own
-// thread), then grades the parts one by one and shows the bottleneck and what to upgrade first (pc_check.h).
+// thread), then grades the parts one by one and shows the bottleneck and what to upgrade first (pc_check.h). Meanwhile the card grows over
+// the whole page and the 3D PC (pc_art.h) comes apart next to the list; 401 closes it again.
 // The mode stays on until switched off; quitting BlueAsh puts every setting back, and the next start applies it again.
 bool optMode=false;
 std::wstring optPath(){return root()+L"\\opt-mode.txt";}
@@ -315,7 +316,7 @@ void optQuit(){
 RECT optLeft(){RECT pr;GetClientRect(page,&pr);return {36,80,(pr.right-36-16+36)/2,pr.bottom-28};}
 RECT optRight(){RECT pr;GetClientRect(page,&pr);RECT L=optLeft();return {L.right+16,80,pr.right-36,pr.bottom-28};}
 RECT cmpBox(){return perfContent();}
-// 내 PC 성능 체크 state: pcChecking from the button until the hardware arrives, then the four parts appear pcStep ms apart.
+// 내 PC 성능 체크 state: pcChecking from the button until the hardware arrives, then the PC opens and the parts appear pcStep ms apart.
 // 최적화 모드 switching: apply / restore runs on its own thread (SystemParametersInfo broadcasts a settings change to every
 // window, which held the page for a moment), result in WM_APP+168. Meanwhile the six rows charge up one after another from
 // the top (on) or wind down from the bottom (off), and a thin bar fills or drains: about 1.3 s, held near the end until
@@ -324,18 +325,77 @@ struct OptAnim {double start=0;bool on=false,busy=false,done=false;} oa;std::ato
 void optAbandon(){if(page)KillTimer(page,13);oa=OptAnim{};}
 const double oaRow=170,oaFill=320;double oaTotal(){return 4*oaRow+oaFill+120;}
 double oaPhase(int row){double t=nowMs()-oa.start;int k=oa.on?row:4-row;return std::clamp((t-k*oaRow)/oaFill,0.0,1.0);}
-bool pcShown=false,pcChecking=false;double pcRevealAt=0;const double pcStep=140;
-void pcTimer(){SetTimer(page,12,15,nullptr);}
-void pcTick(){RECT R=optRight();if(view!=6||(!pcChecking&&nowMs()-pcRevealAt>5*pcStep+50)){KillTimer(page,12);}InvalidateRect(page,&R,FALSE);}
-void pcCheckDone(){if(!pcChecking)return;pcChecking=false;pcShown=true;pcRevealAt=nowMs();SetDlgItemTextW(page,404,i18n::text(L"다시 체크"));optLayout();pcTimer();}
+const double pcRest=.34;bool pcShown=false,pcChecking=false;double pcRevealAt=0,pcScanAt=0;const double pcStep=230;std::wstring pcDrive;
+// The picture: open moves from `from` to `to` between start and start+ms; the PC follows a drag and keeps its swing (spin, degrees a second) for a moment when let go; hot = how lit each part is.
+struct PcPic {double open=0,from=0,to=0,start=0,ms=1,yaw=0,pitch=pcRest,spin=0,fans=0,fanSpeed=0,grip=0,lights=0,hot[pcview::Parts]={},last=0,moved=0;int part=-1;bool drag=false,row=false,over=false;POINT at{};int W=0,H=0;} pf;
+// The live view: made on its own thread when the page shows it, let go while nobody can see it (an unfinished one stays until its thread is done).
+pcview::View* pcLive=nullptr;int pcTries=0;
+bool pcSlow=false;
+void pcDrop(){if(pcLive&&pcLive->stage!=1){delete pcLive;pcLive=nullptr;}}
+bool pcSeen(){HWND top=GetAncestor(page,GA_ROOT);if(!IsWindowVisible(page)||IsIconic(top))return false;
+#ifdef BLUEASH_TT
+    return true;
+#else
+    return !pubggame::foreground(pubggame::gamePid())&&!(tarkovPid&&pubggame::foreground(tarkovPid));
+#endif
+}
+pcview::State pcState(){pcview::State s;s.open=pf.open;s.yaw=pf.yaw;s.pitch=pf.pitch;s.lights=pf.lights;s.fans=pf.fans;s.grip=pf.grip;s.ram=hw.modules.empty()?2:(int)hw.modules.size();std::copy(pf.hot,pf.hot+pcview::Parts,s.hot);return s;}
+bool pcWide(){return pcShown||pcChecking;}
+RECT pcPanel(){RECT L=optLeft(),R=optRight();return pcWide()?RECT{L.left,L.top,R.right,R.bottom}:R;}
+int pcListLeft(){RECT P=pcPanel();return P.left+(P.right-P.left)*56/100;}
+RECT pcFigure(){RECT P=pcPanel();return pcWide()?RECT{P.left+8,P.top+88,pcListLeft()-14,P.bottom-120}:RECT{P.left+12,P.top+104,P.right-12,P.bottom-74};}
+RECT pcRow(int i){RECT P=pcPanel();int y=P.top+54+i*44;return {pcListLeft(),y,P.right-20,y+42};}
+void pcTimer(){pcSlow=false;pf.last=nowMs();SetTimer(page,12,10,nullptr);}
+void pcOpen(double to,double at,double ms){pf.from=pf.open;pf.to=to;pf.start=at;pf.ms=ms;}
+bool pcScanning(){return pcChecking||(pcShown&&nowMs()<pf.start&&pf.from<.01);}
+void pcBlit(HDC dc,RECT F);
+void pcTick(){if(view==6&&tuneTab==0&&!pcSeen()){pcDrop();pf.last=nowMs();if(!pcSlow){pcSlow=true;SetTimer(page,12,400,nullptr);}return;}if(pcSlow)pcTimer();
+    if(!pcLive&&pcTries<3){pcTries++;pcLive=new pcview::View;pcLive->start(page,WM_NULL);}double now=nowMs(),dt=std::min(60.0,now-pf.last);pf.last=now;RECT P=pcPanel();
+    if(view!=6||tuneTab!=0){KillTimer(page,12);pcDrop();pcTries=0;return;}
+#ifdef BLUEASH_TT
+    {wchar_t q[8]={};if(pcShown&&pf.open>.98&&GetEnvironmentVariableW(L"BLUEASH_TT_PART",q,8)){pf.part=_wtoi(q);pf.row=true;}} /* pictures: the real pointer is elsewhere */
+#endif
+    double was=pf.open,t=std::clamp((now-pf.start)/pf.ms,0.0,1.0);if(now>=pf.start)pf.open=pf.from+(pf.to-pf.from)*t;
+    // Face the front while the PC opens and while a line of the list is pointed at; otherwise it turns slowly on the first card and, once the check is open, only by a drag.
+    double reveal=now-pcRevealAt,end=pcview::Parts*pcStep;bool home=pcChecking||(pcShown&&reveal<end+900)||(pf.row&&pf.part>=0);
+    if(!pf.drag){if(home){double way=std::remainder(pf.yaw,360.0),k=1-std::exp(-dt/260);pf.yaw-=way*k;pf.pitch+=(pcRest-pf.pitch)*k;pf.spin=0;}
+        else{double want=pcWide()?0:14;pf.spin+=(want-pf.spin)*(1-std::exp(-dt/(pf.part>=0?120.0:want>0?800.0:450.0)));if(want==0&&std::fabs(pf.spin)<.3)pf.spin=0;pf.yaw+=pf.spin*dt/1000;}}
+    pf.yaw=std::remainder(pf.yaw,360.0);pf.fanSpeed+=((pcWide()?7.5:3)-pf.fanSpeed)*(1-std::exp(-dt/700));pf.fans=std::fmod(pf.fans+pf.fanSpeed*dt/1000,2*3.14159265358979);
+    double light=pcScanning()?.55-.45*std::cos((now-pcScanAt)/1100*2*3.14159265):pcWide()||pf.to>0?1:0;bool lights=std::fabs(light-pf.lights)>.004;pf.lights=lights?pf.lights+(light-pf.lights)*(1-std::exp(-dt/110)):light;
+    pf.grip+=((pf.drag||pf.over?1:0)-pf.grip)*(1-std::exp(-dt/120));bool lit=false;int tour=pcShown&&reveal>=0&&reveal<end+260?std::min((int)(reveal/pcStep),pcview::Parts-1):-1; /* each part lights up as its line appears */
+    for(int i=0;i<pcview::Parts;i++){double to=i==(pf.part>=0?pf.part:tour)?1:0;if(std::fabs(to-pf.hot[i])>.004){pf.hot[i]+=(to-pf.hot[i])*(1-std::exp(-dt/90));lit=true;}else pf.hot[i]=to;}
+    bool rows=pcChecking||(pcShown&&reveal<end+320);if(lit||rows||pf.open!=was){InvalidateRect(page,&P,FALSE);return;}
+    HDC dc=dpi::getDC(page);RECT F=pcFigure();pcBlit(dc,F);ReleaseDC(page,dc);} /* only turning: the picture alone, not the whole page */
+void pcCheck(){if(oa.busy||pcChecking)return;double now=nowMs();bool was=pf.open>.01;pcShown=false;pcChecking=true;pf.part=-1;pcScanAt=now+(was?520:0);pcOpen(0,now,was?500:1);
+    hwReady=false;loadHw();SetDlgItemTextW(page,404,i18n::text(L"다시 체크"));layout();pcTimer();InvalidateRect(page,nullptr,FALSE);}
+void pcReset(){pcShown=pcChecking=false;double yaw=pf.yaw;pf=PcPic{};pf.yaw=yaw;}
+void pcClose(){pcReset();SetDlgItemTextW(page,404,i18n::text(L"성능 체크"));layout();InvalidateRect(page,nullptr,FALSE);}
+// The light ring makes at least one pass before the PC opens, however fast Windows answers.
+void pcCheckDone(){if(!pcChecking)return;pcChecking=false;pcShown=true;double at=std::max(nowMs(),pcScanAt+1100);pcOpen(1,at,1700);pcRevealAt=at+520;
+    {wchar_t sys[MAX_PATH]=L"C:";GetSystemDirectoryW(sys,MAX_PATH);sys[3]=0;ULARGE_INTEGER total{},freeB{};wchar_t b[96];pcDrive=GetDiskFreeSpaceExW(sys,nullptr,&total,&freeB)?(swprintf(b,96,L"%.2ls  %.0f / %.0f GB",sys,(total.QuadPart-freeB.QuadPart)/1e9,total.QuadPart/1e9),std::wstring(b)):L"";}
+    optLayout();pcTimer();}
+// Pointer over the card: a part (in the picture or its line in the list) lights up. Before the check the LEDs come on and the window slides a little open.
+double pcScale(){RECT F=pcFigure();return pf.W?pf.W/(double)(F.right-F.left):1;}
+bool pcMouse(POINT p,bool in){if(view!=6||tuneTab!=0)return false;RECT P=pcPanel(),F=pcFigure();
+    if(pf.drag){double now=nowMs(),dt=std::max(4.0,now-pf.moved),step=(p.x-pf.at.x)*.55;pf.yaw+=step;pf.pitch=std::clamp(pf.pitch+(p.y-pf.at.y)*.0045,-.15,.8);pf.spin+=(std::clamp(step/dt*1000,-420.0,420.0)-pf.spin)*.45;pf.at=p;pf.moved=now;return true;}
+    in=in&&PtInRect(&P,p);pf.over=in&&PtInRect(&F,p);int part=-1;bool row=false;if(in&&pcShown&&pf.open>.99){for(int i=0;i<pcview::Parts;i++){RECT r=pcRow(i);if(PtInRect(&r,p)){part=i;row=true;}}
+        if(part<0&&pcLive&&PtInRect(&F,p)){double k=pcScale();part=pcLive->at(pcState(),(int)((p.x-F.left)*k),(int)((p.y-F.top)*k));}}pf.row=row;
+    if(!pcWide()){double to=in?.16:0;if(pf.to!=to)pcOpen(to,nowMs(),420);}
+    if(in){TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,page,0};TrackMouseEvent(&t);}if(part!=pf.part){pf.part=part;InvalidateRect(page,&P,FALSE);}return true;}
+// Dragging turns the PC to any side and tips it; let go, it carries on with that swing and comes to rest.
+bool pcButton(POINT p,bool down){if(view!=6||tuneTab!=0)return false;RECT F=pcFigure();if(down){if(pcChecking||(pcShown&&pf.open<.99)||!PtInRect(&F,p))return true;pf.drag=true;pf.at=p;pf.moved=nowMs();pf.spin=0;pf.part=-1;SetCapture(page);}
+    else if(pf.drag){pf.drag=false;if(nowMs()-pf.moved>90)pf.spin=0;ReleaseCapture();}
+    return true;}
+bool pcCursor(){if(view!=6||tuneTab!=0||pcChecking||(pcShown&&pf.open<.99))return false;POINT c;GetCursorPos(&c);ScreenToClient(page,&c);RECT F=pcFigure();if(!PtInRect(&F,c))return false;SetCursor(LoadCursor(nullptr,pf.drag?IDC_SIZEALL:IDC_HAND));return true;}
 pccheck::Report pcReport(){pccheck::Input in;in.gpu=hw.gpu;in.vramGB=hw.vramGB;in.cpu=hw.cpu;in.ramGB=hw.ramGB;in.modules=(int)hw.modules.size();for(auto& m:hw.modules){if(!in.ddr)in.ddr=m.type;}
     in.rated=perfhw::ratedMts(hw);in.configured=perfhw::configuredMts(hw);in.storage=hw.storage;in.width=hw.width;return pccheck::check(in);}
-void optPick(){view=6;loadHw();tuneLoadTab();tuneShimmer();SetDlgItemTextW(page,404,i18n::text(pcShown?L"다시 체크":L"성능 체크"));
+void optPick(){view=6;loadHw();tuneLoadTab();tuneShimmer();SetDlgItemTextW(page,404,i18n::text(pcWide()?L"다시 체크":L"성능 체크"));
     if(!oa.busy){HWND s=GetDlgItem(page,414);checkBox(page,414,optApplied());switchAnims.erase(s);InvalidateRect(s,nullptr,FALSE);}} /* opening the page shows the switch as it is: sliding there read as switching it again */
-void optLayout(){if(view!=6){tuneHideTabs();return;}tuneLayoutTabs();RECT L=optLeft(),R=optRight();bool t0=tuneTab==0;auto show=[&](int id,bool v,int x,int y,int w,int h=40){HWND b=GetDlgItem(page,id);v=v&&t0;if(v)putRaw(b,x,y,w,h);ShowWindow(b,v?SW_SHOW:SW_HIDE);};
-    for(int id:{385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,401,402,403,405,410,411,412})ShowWindow(GetDlgItem(page,id),SW_HIDE);
-    show(414,true,L.right-65,L.top+12,64,32); /* the drawn track ends 29 px in from the card edge, like the title on the left */ShowWindow(GetDlgItem(page,400),SW_HIDE);
-    if(pcShown||pcChecking){show(404,true,R.right-20-120,R.top+10,120,34);}else{show(404,true,R.left+20,R.top+130,R.right-R.left-40,46);}EnableWindow(GetDlgItem(page,404),!pcChecking);}
+void optLayout(){if(view!=6){tuneHideTabs();return;}tuneLayoutTabs();RECT L=optLeft();bool t0=tuneTab==0;auto show=[&](int id,bool v,int x,int y,int w,int h=40){HWND b=GetDlgItem(page,id);v=v&&t0;if(v)putRaw(b,x,y,w,h);ShowWindow(b,v?SW_SHOW:SW_HIDE);};
+    for(int id:{385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,402,403,405,410,411,412})ShowWindow(GetDlgItem(page,id),SW_HIDE);
+    show(414,!pcWide(),L.right-65,L.top+12,64,32); /* the drawn track ends 29 px in from the card edge, like the title on the left */ShowWindow(GetDlgItem(page,400),SW_HIDE);
+    {RECT P=pcPanel();bool w=pcWide();show(401,w,P.right-20-96,P.top+10,96,34);if(w){show(404,true,P.right-20-96-10-140,P.top+10,140,34);}else{show(404,true,P.left+20,P.bottom-66,P.right-P.left-40,46);}}EnableWindow(GetDlgItem(page,404),!pcChecking);
+    if(t0)pcTimer();}
 // charge 0..1 (switching 최적화 모드): a band of light passes over the row and a ring winds round the mark - clockwise in
 // cobalt while charging up, back in grey while winding down - then the new mark appears with a short glow.
 void checkRow(HDC dc,RECT r,int state,const wchar_t* title,const std::wstring& text,double charge=-1,bool up=true){ // state 1 = fine, 0 = attention, -1 = not in place / unknown
@@ -348,35 +408,54 @@ void checkRow(HDC dc,RECT r,int state,const wchar_t* title,const std::wstring& t
     else if(state>0){glyphW(dc,0xE73E,o,iconFont,c);}else if(state==0){painting::exclaim(dc,{o.left+8,o.top+7,o.right-8,o.bottom-7},c);}
     ::textAt(dc,i18n::text(title),{r.left+40,r.top,r.right,r.top+28},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     ::textAt(dc,text,{r.left+40,r.top+27,r.right,r.top+47},smallFont,state==0?c:muted,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS);}
-// One part: name and model on the left, grade pill on the right; a skeleton until its turn in the reveal.
+// One part: name and model on the left, grade pill on the right (grade -2 = no pill); a skeleton until its turn in the reveal.
 void partRow(HDC dc,RECT r,const wchar_t* title,const std::wstring& detail,int grade,bool shown){
-    if(!shown){painting::skeleton(dc,{r.left,r.top+6,r.right,r.bottom-6},10,r.left,r.right,RGB(17,29,58),RGB(96,128,200));return;}
+    if(!shown){painting::skeleton(dc,{r.left,r.top+6,r.right,r.bottom-6},10,r.left,r.right,RGB(20,33,72),RGB(96,128,200));return;}
     static const wchar_t* names[]={L"보급",L"중급",L"상급",L"하이엔드"};static const COLORREF cs[]={RGB(235,110,110),RGB(230,170,80),RGB(90,200,140),RGB(120,170,255)};
-    std::wstring t=grade>=0?i18n::text(names[grade]):i18n::text(L"확인 불가");COLORREF c=grade>=0?cs[grade]:RGB(110,122,150);int pw=pillWidth(dc,t);
+    std::wstring t=grade>=0?i18n::text(names[grade]):i18n::text(L"확인 불가");COLORREF c=grade>=0?cs[grade]:RGB(110,122,150);int pw=grade==-2?0:pillWidth(dc,t);
     ::textAt(dc,i18n::text(title),{r.left,r.top,r.right-pw-12,r.top+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    ::textAt(dc,detail.empty()?std::wstring(L"-"):detail,{r.left,r.top+22,r.right-pw-12,r.bottom},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);pill(dc,r.right-pw,r.top+(r.bottom-r.top-24)/2,t,c);}
+    ::textAt(dc,detail.empty()?std::wstring(L"-"):detail,{r.left,r.top+22,r.right-pw-12,r.bottom},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);if(pw)pill(dc,r.right-pw,r.top+(r.bottom-r.top-24)/2,t,c);}
 // "AMD Ryzen 7 5800X 8-Core Processor" -> "AMD Ryzen 7 5800X"; trademarks dropped.
 std::wstring cpuShort(std::wstring n){for(const wchar_t* x:{L"(R)",L"(TM)",L"(tm)"}){for(size_t p;(p=n.find(x))!=std::wstring::npos;)n.erase(p,wcslen(x));}size_t c=n.find(L"-Core");if(c!=std::wstring::npos){size_t s=n.rfind(L' ',c);if(s!=std::wstring::npos)n.resize(s);}
     size_t p=n.find(L" CPU @");if(p!=std::wstring::npos)n.resize(p);p=n.find(L" Processor");if(p!=std::wstring::npos)n.resize(p);return n;}
-void pcPaint(HDC dc,RECT R){int x=R.left+20,w=R.right-R.left-40;
-    if(!pcShown&&!pcChecking){::textAt(dc,i18n::text(L"그래픽카드·CPU·램·저장 장치를 확인해 병목이 있는지, 무엇을 업그레이드하면 좋은지 알려 줍니다."),{x,R.top+56,x+w,R.top+120},smallFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);return;}
-    double t=pcChecking?-1:nowMs()-pcRevealAt;auto shown=[&](int i){return t>=i*pcStep;};auto rep=pcReport();
-    wchar_t b[200];int y=R.top+56;const int step=46;
-    swprintf(b,200,L"%ls · %.0f GB",hw.gpu.c_str(),hw.vramGB);partRow(dc,{x,y,x+w,y+42},L"그래픽카드",hw.gpu.empty()?L"":b,rep.gpu.grade,shown(0));y+=step;
-    partRow(dc,{x,y,x+w,y+42},L"CPU",cpuShort(hw.cpu)+(hw.cores?L" · "+std::to_wstring(hw.cores)+L"C/"+std::to_wstring(hw.threads)+L"T":L""),rep.cpu.grade,shown(1));y+=step;
-    {int mts=perfhw::configuredMts(hw);int ddr=hw.modules.empty()?0:hw.modules[0].type;swprintf(b,200,L"%.0f GB",hw.ramGB);std::wstring d=b;if(*perfhw::ddrName(ddr)){d+=L" · ";d+=perfhw::ddrName(ddr);}if(mts){d+=L" "+std::to_wstring(mts)+L" MT/s";}if(!hw.modules.empty()){d+=L" · "+std::to_wstring(hw.modules.size())+L"x";}
-     partRow(dc,{x,y,x+w,y+42},L"램",d,rep.ram.grade,shown(2));y+=step;}
-    partRow(dc,{x,y,x+w,y+42},L"저장 장치",hw.storage,rep.storage==0?0:rep.storage==1?2:rep.storage==2?3:-1,shown(3));y+=step;
+// "32.0.15.9186" of an NVIDIA card is driver 591.86, the number people know.
+std::wstring driverShort(){std::wstring d;for(wchar_t c:hw.driver)if(iswdigit(c))d+=c;if(hw.vendor!=0x10DE||d.size()<6)return hw.driver;d=d.substr(d.size()-5);return d.substr(0,3)+L"."+d.substr(3);}
+std::wstring pcRamText(){wchar_t b[96];int mts=perfhw::configuredMts(hw),ddr=hw.modules.empty()?0:hw.modules[0].type;swprintf(b,96,L"%.0f GB",hw.ramGB);std::wstring d=b;if(*perfhw::ddrName(ddr)){d+=L" · ";d+=perfhw::ddrName(ddr);}if(mts){d+=L" "+std::to_wstring(mts)+L" MT/s";}if(!hw.modules.empty()){d+=L" · "+std::to_wstring(hw.modules.size())+L"x";}return d;}
+std::wstring pcGpuText(){wchar_t b[200];swprintf(b,200,L"%ls · %.0f GB",hw.gpu.c_str(),hw.vramGB);return hw.gpu.empty()?L"":b;}
+std::wstring pcPartName(int i){const wchar_t* n[]={L"그래픽카드",L"CPU",L"램",L"저장 장치",L"메인보드"};return i18n::text(n[i]);}
+// Over the picture: more about the lit part, or the display and Windows.
+void pcCaption(int i,std::wstring& head,std::wstring& text){wchar_t b[256];
+    if(i==pcview::Gpu){head=hw.gpu;swprintf(b,256,L"VRAM %.0f GB · %ls %ls",hw.vramGB,i18n::text(L"드라이버"),driverShort().c_str());text=b;}
+    else if(i==pcview::Cpu){head=cpuShort(hw.cpu);swprintf(b,256,hw.baseMhz?L"%dC / %dT · %.1f GHz":L"%dC / %dT",hw.cores,hw.threads,hw.baseMhz/1000.0);text=b;}
+    else if(i==pcview::Ram){head=pcRamText();for(auto& m:hw.modules){swprintf(b,256,L"%ls%ls %.0f GB",text.empty()?L"":L" · ",m.slot.c_str(),m.gb);text+=b;}}
+    else if(i==pcview::Disk){head=hw.storage;text=pcDrive;}
+    else if(i==pcview::Board){head=hw.board;text=pcPartName(i);}
+    else{head=hw.os;swprintf(b,256,L"%d × %d · %d Hz",hw.width,hw.height,hw.refresh);text=hw.width?b:L"";}}
+void pcBlit(HDC dc,RECT F){POINT c[2]={{F.left,F.top},{F.right,F.bottom}};LPtoDP(dc,c,2);int W=c[1].x-c[0].x,H=c[1].y-c[0].y;if(W<8||H<8)return;
+    pf.W=W;pf.H=H;if(!pcLive)return;if(!pcLive->draw(pcState(),rowFill,W,H)){if(pcLive->stage==-1)pcDrop();return;} /* lost with a driver change: the timer makes a new one */pcTries=0;
+    BITMAPINFO bi={};bi.bmiHeader={sizeof(BITMAPINFOHEADER),W,-H,1,32,BI_RGB,0,0,0,0,0};int keep=SaveDC(dc);if(GetGraphicsMode(dc)==GM_ADVANCED)ModifyWorldTransform(dc,nullptr,MWT_IDENTITY);DPtoLP(dc,c,1);
+    SetDIBitsToDevice(dc,c[0].x,c[0].y,W,H,0,0,0,H,pcLive->pixels.data(),&bi,DIB_RGB_COLORS);RestoreDC(dc,keep); /* pixel for pixel; RestoreDC brings the page's scale back */}
+void pcDrawFigure(HDC dc,bool wide){RECT F=pcFigure();pcBlit(dc,F);
+    if(!wide||!pcShown)return;
+    if(pf.open>.6){std::wstring head,text;pcCaption(pf.part,head,text);RECT P=pcPanel();int rr=pcListLeft()-20;::textAt(dc,head,{P.left+20,P.top+46,rr,P.top+68},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);::textAt(dc,text,{P.left+20,P.top+68,rr,P.top+88},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}}
+void pcPaint(HDC dc,RECT R){
+    if(!pcWide()){::textAt(dc,i18n::text(L"그래픽카드·CPU·램·저장 장치를 확인해 병목이 있는지, 무엇을 업그레이드하면 좋은지 알려 줍니다."),{R.left+20,R.top+48,R.right-20,R.top+104},smallFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);pcDrawFigure(dc,false);return;}
+    double t=pcChecking?-1:nowMs()-pcRevealAt;auto shown=[&](int i){return t>=i*pcStep;};auto rep=pcReport();int x=pcListLeft(),w=R.right-20-x;
+    const std::wstring text[]={pcGpuText(),cpuShort(hw.cpu)+(hw.cores?L" · "+std::to_wstring(hw.cores)+L"C/"+std::to_wstring(hw.threads)+L"T":L""),pcRamText(),hw.storage,hw.board};
+    const int grade[]={rep.gpu.grade,rep.cpu.grade,rep.ram.grade,rep.storage==0?0:rep.storage==1?2:rep.storage==2?3:-1,-2};
+    const wchar_t* key[]={L"그래픽카드",L"CPU",L"램",L"저장 장치",L"메인보드"};
+    for(int i=0;i<pcview::Parts;i++){RECT r=pcRow(i);if(pf.hot[i]>.02&&shown(i)){COLORREF f=painting::mixColor(rowFill,blue,pf.hot[i]*.16);::roundBox(dc,{r.left-10,r.top,r.right+8,r.bottom},f,f,10);}partRow(dc,r,key[i],text[i],grade[i],shown(i));}
+    pcDrawFigure(dc,true);int y=pcRow(pcview::Parts).top+4;
     int foot=R.bottom-36;::textAt(dc,i18n::text(L"부품 이름으로 본 대략적인 등급이며, 게임·해상도에 따라 다릅니다."),{x,foot,x+w,R.bottom-12},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    if(!shown(4))return;
-    {HPEN pen=CreatePen(PS_SOLID,1,line);auto op=SelectObject(dc,pen);MoveToEx(dc,x,y+2,nullptr);LineTo(dc,x+w,y+2);SelectObject(dc,op);DeleteObject(pen);}y+=14;
+    if(!shown(pcview::Parts))return;
+    {HPEN pen=CreatePen(PS_SOLID,1,line);auto op=SelectObject(dc,pen);MoveToEx(dc,x,y+2,nullptr);LineTo(dc,x+w,y+2);SelectObject(dc,op);DeleteObject(pen);}y+=12;
     auto block=[&](const wchar_t* head,const std::vector<pccheck::Line>& lines,bool numbered){if(y+24>foot)return;::textAt(dc,i18n::text(head),{x,y,x+w,y+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);y+=26;int n=1;
         for(auto& l:lines){wchar_t m[600];swprintf(m,600,i18n::text(l.key),l.arg.c_str());RECT tr={x+22,0,x+w,0};auto of=SelectObject(dc,smallFont);DrawTextW(dc,m,-1,&tr,DT_LEFT|DT_WORDBREAK|DT_CALCRECT);SelectObject(dc,of);int h=tr.bottom-tr.top;
             if(y+h>foot-6){break;}COLORREF c=l.level>=2?RGB(230,170,80):l.level==1?RGB(120,170,255):RGB(90,200,140);
             if(numbered){::textAt(dc,std::to_wstring(n++)+L".",{x,y,x+20,y+20},smallBold,c,DT_LEFT|DT_TOP|DT_SINGLELINE);}else{painting::circle(dc,{x+4,y+6,x+12,y+14},c,c);}
             ::textAt(dc,m,{x+22,y,x+w,y+h},smallFont,l.level==0?muted:ink,DT_LEFT|DT_WORDBREAK);y+=h+5;}y+=4;};
-    block(L"진단",rep.findings,false);block(L"업그레이드 추천",rep.upgrades,true);}
-void optPaint(HDC dc){if(tuneTab!=0){tunePaint(dc);return;}tuneClearHits();RECT L=optLeft(),R=optRight();UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
+    block(L"진단",rep.findings,false);x=R.left+20;w=pcListLeft()-34-x;y=R.bottom-116;foot=R.bottom-8;block(L"업그레이드 추천",rep.upgrades,true);}
+void optPaint(HDC dc){if(tuneTab!=0){tunePaint(dc);return;}tuneClearHits();if(pcWide()){RECT P=pcPanel();section(dc,P,L"내 PC 성능 체크");pcPaint(dc,P);return;}RECT L=optLeft(),R=optRight();UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
     section(dc,L,L"최적화 모드");bool on=optApplied();auto n=optmode::now();
     if(oa.busy){double t=nowMs()-oa.start,k=std::min(t/oaTotal(),oa.done?1.0:.96),e=1-(1-k)*(1-k)*(1-k),fill=oa.on?e:1-e;int bx=L.left+20,bw=L.right-L.left-40,by=L.top+64;
         wchar_t b[96];swprintf(b,96,L"%ls  %d%%",oa.on?i18n::text(L"부스트 적용 중…"):i18n::text(L"원래 설정으로 되돌리는 중…"),(int)std::lround(e*100));
@@ -413,5 +492,5 @@ void optDone(int failed,bool on){if(!oa.busy)return; /* page reopened meanwhile:
     oa.done=true;
     if(!failed){tuneHistory().add({L"",L"",L"mode",L"",L"",on?L"1":L"0",on?i18n::text(L"최적화 모드 켬"):i18n::text(L"최적화 모드 끔"),L"done"});}
     if(on){perfStatus=failed?i18n::text(L"최적화 모드의 일부 설정을 바꾸지 못했습니다."):i18n::text(L"최적화 모드를 켰습니다.");}else{perfStatus=failed?i18n::text(L"최적화 모드가 바꾼 설정을 되돌리지 못했습니다."):i18n::text(L"원래 설정으로 되돌렸습니다.");}perfBad=failed>0;}
-void optTick(){
+void optTick(){if(!oa.busy){KillTimer(page,13);return;}
     RECT L=optLeft();if(oa.done&&nowMs()-oa.start>=oaTotal()){oa.busy=false;KillTimer(page,13);checkBox(page,414,optApplied());loadHw();layout();InvalidateRect(page,nullptr,FALSE);return;}InvalidateRect(page,&L,FALSE);}

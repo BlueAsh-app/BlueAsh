@@ -33,7 +33,7 @@ inline void write(HWND s,int v){auto r=range(GetDlgCtrlID(s));v=std::clamp(v,r.l
 constexpr int pad=9;
 inline int at(HWND s,int x){RECT c;GetClientRect(s,&c);auto r=range(GetDlgCtrlID(s));int span=std::max(1,(int)c.right-2*pad);return r.low+(int)std::lround((double)(x-pad)*(r.high-r.low)/span);}
 inline LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
- if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT c;GetClientRect(h,&c);HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,std::max(1L,c.right),std::max(1L,c.bottom));auto o=SelectObject(mem,bmp);FillRect(mem,&c,panelBrush);
+ if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT c;GetClientRect(h,&c);HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,std::max(1L,c.right),std::max(1L,c.bottom));auto o=SelectObject(mem,bmp);static HBRUSH card=CreateSolidBrush(rowFill);FillRect(mem,&c,card);
   int cy=c.bottom/2,v=0;bool has=read(h,v);auto r=range(GetDlgCtrlID(h));int x=pad+(int)((long long)(v-r.low)*(c.right-2*pad)/std::max(1,r.high-r.low));
   roundBox(mem,{pad,cy-2,c.right-pad,cy+3},well,well,5);
   if(has){if(x>pad){roundBox(mem,{pad,cy-2,x,cy+3},blue,blue,5);}painting::circle(mem,{x-8,cy-8,x+8,cy+8},ink,GetFocus()==h?blue:CLR_NONE,2.f);}
@@ -114,38 +114,49 @@ void storeColorEditor(HWND h){
     SetDlgItemTextW(h,59,ok?i18n::text(L"저장했습니다. 지금 모드에도 바로 적용했습니다."):i18n::text(L"저장은 했지만 적용하지 못했습니다. 컨트롤 센터의 오류 문구를 확인하세요."));
 }
 // 모드 설정 has two tabs, each its own page: switching asks the main window to open the other one (90 -> 32, 91 -> 34).
-// The tabs sit above the page's panels, on the window backdrop (2.21).
-void modeTabs(HWND h){addSetting(h,L"BUTTON",i18n::text(L"컬러 & 사운드"),BS_OWNERDRAW|WS_TABSTOP,12,2,180,38,90);addSetting(h,L"BUTTON",i18n::text(L"모드 변경 단축키"),BS_OWNERDRAW|WS_TABSTOP,202,2,250,38,91);}
-// Both tab pages paint the backdrop and their own panels (no picture behind them), off-screen and copied once.
+// The tabs sit at the top of the page.
+void modeTabs(HWND h){addSetting(h,L"BUTTON",i18n::text(L"컬러 & 사운드"),BS_OWNERDRAW|WS_TABSTOP,32,16,180,34,90);addSetting(h,L"BUTTON",i18n::text(L"모드 변경 단축키"),BS_OWNERDRAW|WS_TABSTOP,216,16,250,34,91);}
+// Both tab pages paint off-screen and copy once.
 void pagePanels(HWND h,HDC target,const std::function<void(HDC)>& draw){
     RECT r={};GetClientRect(h,&r);HDC dc=CreateCompatibleDC(target);HBITMAP bmp=CreateCompatibleBitmap(target,std::max(1L,r.right),std::max(1L,r.bottom));auto old=SelectObject(dc,bmp);
     {POINT o={};MapWindowPoints(h,win,&o,1);if(!copyBackdrop(dc,r,o)){FillRect(dc,&r,backgroundBrush);}}draw(dc);
     BitBlt(target,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
 }
-// The status line (59) of the tab pages sits on the backdrop below the panels. The label stays hidden and only keeps
+// The status line (59) of the tab pages sits at the foot of the page. The label stays hidden and only keeps
 // the text (SetDlgItemTextW as before); setting it repaints that spot of the page, which draws the text (drawStatus).
 WNDPROC statusBase=nullptr;
 LRESULT CALLBACK statusProc(HWND h,UINT m,WPARAM w,LPARAM l){LRESULT r=CallWindowProcW(statusBase,h,m,w,l);if(m==WM_SETTEXT){RECT q;GetWindowRect(h,&q);MapWindowPoints(nullptr,GetParent(h),(POINT*)&q,2);InvalidateRect(GetParent(h),&q,TRUE);}return r;}
-void canvasStatus(HWND page){HWND c=pageLabel(page,L"",204,556,356,40,1,59);ShowWindow(c,SW_HIDE);WNDPROC old=(WNDPROC)SetWindowLongPtrW(c,GWLP_WNDPROC,(LONG_PTR)statusProc);if(!statusBase)statusBase=old;}
-void drawStatus(HWND page,HDC dc){wchar_t t[512]={};GetDlgItemTextW(page,59,t,512);if(*t)textAt(dc,t,{204,558,560,598},smallFont,muted,DT_LEFT|DT_WORDBREAK);}
-// Layout (2.21.2): one quiet row for profile and channel, then the two colour panels and the options; nothing else.
+void canvasStatus(HWND page){HWND c=pageLabel(page,L"",212,556,332,40,1,59);ShowWindow(c,SW_HIDE);WNDPROC old=(WNDPROC)SetWindowLongPtrW(c,GWLP_WNDPROC,(LONG_PTR)statusProc);if(!statusBase)statusBase=old;}
+void drawStatus(HWND page,HDC dc){wchar_t t[512]={};GetDlgItemTextW(page,59,t,512);if(*t)textAt(dc,t,{212,558,544,598},smallFont,muted,DT_LEFT|DT_WORDBREAK);}
+// The page: the tabs, a band with the picked profile's game (as on the dashboard), a card for the picture and one for colour and
+// sound, and the automatic options.
+RECT profileHero={28,64,824,192};
+RECT profileRow(int i){int x=i<3?28:432;return {x+20,258+(i%3)*54,x+372,258+(i%3)*54+50};}
+void tabTrack(HDC dc){roundBox(dc,{28,12,470,54},bg,line,20);}
 void paintProfilePage(HDC dc){
-    COLORREF ac=RGB(84,140,255),ri=RGB(196,208,232);HBRUSH sep=CreateSolidBrush(line);
-    for(RECT p:std::initializer_list<RECT>{{12,48,840,120},{12,134,422,378},{430,134,840,378},{12,388,840,544}})roundBox(dc,p,panel,line,18);
-    roundBox(dc,{28,428,824,474},rowFill,rowFill,14);roundBox(dc,{28,482,824,528},rowFill,rowFill,14); // the automatic-switch row (switch + gear), like 게임 도우미's feature rows
-    for(RECT d:std::initializer_list<RECT>{{426,64,427,104},{28,210,406,211},{446,210,824,211},{28,264,406,265},{28,316,406,317},{446,264,824,265},{446,316,824,317}}){painting::hairline(dc,d,sep);}DeleteObject(sep);
-    glyph(dc,0xE81E,{26,66,62,102},tileFont,ac);textAt(dc,i18n::text(L"프로필"),{72,66,190,102},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    glyph(dc,0xE701,{442,66,478,102},tileFont,ac);textAt(dc,i18n::text(L"채널"),{488,66,600,102},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    glyph(dc,0xE7F4,{24,150,62,190},tileFont,ac);textAt(dc,i18n::text(L"디스플레이 컬러"),{74,148,410,172},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,i18n::text(L"게임 화면의 색감과 밝기를 조정합니다."),{74,175,410,197},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    glyph(dc,0xE790,{442,150,480,190},tileFont,ac);textAt(dc,i18n::text(L"고급 컬러"),{492,148,828,172},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,i18n::text(L"더 세밀한 화면 표현을 조정합니다."),{492,175,828,197},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    if(painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen pen(painting::color(ri),1.6f);painting::roundCaps(pen);Gdiplus::SolidBrush fill(painting::color(ri));
-        // contrast: a circle half filled; sharpness: a half-filled triangle; hue: a circle split in three
-        g.DrawEllipse(&pen,33.f,281.f,18.f,18.f);g.FillPie(&fill,33.f,281.f,18.f,18.f,90.f,180.f);
-        Gdiplus::PointF tri[]={{460.f,229.f},{470.f,247.f},{450.f,247.f}},half[]={{460.f,229.f},{470.f,247.f},{460.f,247.f}};g.DrawPolygon(&pen,tri,3);g.FillPolygon(&fill,half,3);
-        g.DrawEllipse(&pen,451.f,281.f,18.f,18.f);g.FillPie(&fill,451.f,281.f,18.f,18.f,-90.f,120.f);g.DrawLine(&pen,460.f,290.f,460.f,281.f);g.DrawLine(&pen,460.f,290.f,468.f,295.f);g.DrawLine(&pen,460.f,290.f,452.f,295.f);}
-    glyph(dc,0xE706,{26,224,58,252},iconFont,ri);textAt(dc,L"γ",{26,328,58,356},sectionFont,ri,DT_CENTER|DT_VCENTER|DT_SINGLELINE);glyph(dc,0xE995,{444,328,476,356},iconFont,ri);
-    glyph(dc,0xE713,{22,394,58,430},tileFont,ac);std::wstring more=i18n::text(L"추가 옵션");SIZE ts={};auto of=SelectObject(dc,boldFont);GetTextExtentPoint32W(dc,more.c_str(),(int)more.size(),&ts);SelectObject(dc,of);
-    textAt(dc,more,{72,398,72+ts.cx+4,422},boldFont,ink);textAt(dc,i18n::text(L"환경에 맞게 자동 적용 기능을 설정합니다."),{86+ts.cx,398,828,422},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    tabTrack(dc);RECT r=profileHero;Gdiplus::Bitmap *a=editProfile<2||editProfile==3?gameart::get(0):editProfile==2?gameart::get(1):nullptr,*b=editProfile<2?gameart::get(1):nullptr;
+    if(!painting::hero(dc,r,a,b,editProfile!=0,rowFill,line))roundBox(dc,r,rowFill,line,24);
+    if(editProfile>=4)painting::gamepad(dc,{r.right-176,r.top+18,r.right-56,r.bottom-18},painting::mixColor(rowFill,muted,.32),2.4f);
+    textAt(dc,i18n::text(L"프로필"),{54,92,400,114},smallBold,RGB(157,178,255),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    for(RECT c:{RECT{28,204,420,422},RECT{432,204,824,422},RECT{28,434,824,542}})roundBox(dc,c,rowFill,rowFill,20);
+    textAt(dc,i18n::text(L"디스플레이 컬러"),{48,214,250,244},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,i18n::text(L"고급 컬러"),{452,214,806,244},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    const wchar_t* names[]={L"밝기",L"대비",L"감마",L"디지털 선명도 (%)",L"색조 (°)",L"브라우저 볼륨 (%)"};
+    for(int i=0;i<6;i++){RECT q=profileRow(i);textAt(dc,i18n::text(names[i]),{q.left,q.top,q.right-74,q.top+24},smallFont,RGB(206,214,232),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    HBRUSH sep=CreateSolidBrush(line);painting::hairline(dc,{48,488,804,489},sep);DeleteObject(sep);
+}
+// The shortcut tab: the keys as they are on the keyboard, large, then the two choices.
+RECT shortcutCard={28,64,824,280};
+void paintShortcutPage(HWND h,HDC dc){
+    tabTrack(dc);roundBox(dc,shortcutCard,rowFill,rowFill,24);painting::glow(dc,{226,44,626,300},blue,38);roundBox(dc,{28,292,824,418},rowFill,rowFill,20);
+    std::vector<std::wstring> caps;const wchar_t* names[]={L"Ctrl",L"Alt",L"Shift",L"Win"};for(int i=0;i<4;i++)if(checked(h,70+i))caps.push_back(names[i]);
+    wchar_t key[128]=L"";int pick=(int)SendDlgItemMessageW(h,60,CB_GETCURSEL,0,0);if(pick>=0&&SendDlgItemMessageW(h,60,CB_GETLBTEXTLEN,pick,0)<128)SendDlgItemMessageW(h,60,CB_GETLBTEXT,pick,(LPARAM)key);caps.push_back(key);
+    int total=((int)caps.size()-1)*44;std::vector<int> w;for(auto& c:caps){w.push_back(std::max(78,textWidth(dc,cardFont,c.c_str())+48));total+=w.back();}
+    int x=426-total/2,y=112;for(size_t i=0;i<caps.size();i++){if(i){textAt(dc,L"+",{x,y,x+44,y+72},cardFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);x+=44;}
+        roundBox(dc,{x,y+6,x+w[i],y+80},RGB(7,13,29),RGB(7,13,29),22);roundBox(dc,{x,y,x+w[i],y+72},RGB(40,63,126),RGB(74,90,136),22);roundBox(dc,{x+6,y+4,x+w[i]-6,y+62},RGB(48,76,150),RGB(48,76,150),16);
+        textAt(dc,caps[i],{x+8,y+2,x+w[i]-8,y+64},cardFont,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);x+=w[i];}
+    std::wstring what=std::wstring(i18n::text(L"일반 모드"))+L"  ↔  "+i18n::text(L"게임 모드");textAt(dc,what,{48,222,804,248},boldFont,RGB(206,214,232),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    textAt(dc,i18n::text(L"키"),{48,306,500,344},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);textAt(dc,i18n::text(L"조합 키"),{48,366,300,406},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    HBRUSH sep=CreateSolidBrush(line);painting::hairline(dc,{48,355,804,356},sep);DeleteObject(sep);
 }
 inline bool modeTabClick(int id){if(id!=90&&id!=91)return false;if(id-90!=modeTab)PostMessageW(win,WM_COMMAND,MAKEWPARAM(id==90?32:34,BN_CLICKED),0);return true;}
 // 프로필 > 추가 옵션 > 톱니바퀴: a small popup (the bell list's look) with how the automatic switch works.
@@ -175,34 +186,32 @@ LRESULT CALLBACK editorProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         draft=profiles;editProfile=0;editChannel=0;gameDraft=gameProfiles;editRows.clear();
         auto add=[&](const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int height,int id=0){return addSetting(h,cls,text,style,x,y,w,height,id);};
         modeTabs(h);valueSlider::registerClass();
-        HWND box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,196,68,210,420,60);
+        HWND box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,52,122,280,420,60);
         for(int i=0;i<4;i++){SendMessageW(box,CB_ADDSTRING,0,(LPARAM)i18n::text(settings::profileName(i)));}SendMessageW(box,CB_SETITEMDATA,1,1);
         // Hovering the profile list explains the per-game profiles (the games under the line switch the mode by themselves).
         if(tips){TOOLINFOW tool={};tool.cbSize=TTTOOLINFOW_V2_SIZE;tool.uFlags=TTF_IDISHWND|TTF_SUBCLASS;tool.hwnd=h;tool.uId=(UINT_PTR)box;
             tool.lpszText=(LPWSTR)i18n::text(L"목록에서 게임을 고르고 원하는 설정값을 지정해 저장하면, 그 게임이 시작될 때 자동으로 게임 모드로 바뀝니다.");SendMessageW(tips,TTM_ADDTOOLW,0,(LPARAM)&tool);}
         if(gameswitch::scanned)addGameRows(h);else gameswitch::scan(h);
         SendMessageW(box,CB_SETCURSEL,0,0);SendMessageW(box,CB_SETITEMHEIGHT,(WPARAM)-1,26);
-        box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,610,68,214,180,61);
+        box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,256,215,148,180,61);
         for(auto label:{i18n::text(L"모든 채널"),i18n::text(L"적색 (R)"),i18n::text(L"녹색 (G)"),i18n::text(L"청색 (B)")}){SendMessageW(box,CB_ADDSTRING,0,(LPARAM)label);}
         SendMessageW(box,CB_SETCURSEL,0,0);SendMessageW(box,CB_SETITEMHEIGHT,(WPARAM)-1,26);
-        // Rows: label, slider, value box (two panels of three; the row icons are painted by paintProfilePage).
-        const wchar_t* labels[]={i18n::text(L"밝기"),i18n::text(L"대비"),i18n::text(L"감마"),i18n::text(L"디지털 선명도 (%)"),i18n::text(L"색조 (°)"),i18n::text(L"브라우저 볼륨 (%)")};
+        // Rows: name and value box, the slider under them (two cards of three; the names are painted by paintProfilePage).
         for(int i=0;i<6;i++){
-            int col=i/3,cy=238+(i%3)*52,x=col?418:0;
-            HWND label=add(L"STATIC",labels[i],SS_LEFTNOWORDWRAP|SS_ENDELLIPSIS|SS_CENTERIMAGE,x+64,cy-14,col?150:90,28);SendMessageW(label,WM_SETFONT,(WPARAM)smallFont,TRUE);
-            add(L"BlueAshValueSlider",L"",WS_TABSTOP,x+(col?218:158),cy-14,col?110:170,28,150+i);
-            HWND input=add(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_CENTER,x+336,cy-16,70,32,50+i);SendMessageW(input,EM_SETLIMITTEXT,12,0);
+            RECT q=profileRow(i);
+            add(L"BlueAshValueSlider",L"",WS_TABSTOP,q.left-9,q.top+28,q.right-q.left+18,22,150+i);
+            HWND input=add(L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_CENTER,q.right-66,q.top-2,66,28,50+i);SendMessageW(input,EM_SETLIMITTEXT,12,0);
         }
         pageSwitch(h,i18n::text(L"이 프로필에서 밝기·대비·디지털 선명도·색조까지 바꾸기 (끄면 감마만)"),70,428,758,30,57);ShowWindow(GetDlgItem(h,57),SW_HIDE); /* hidden (the user, 2026-12-19: only the auto switch); still read and saved per profile */
         pageSwitch(h,i18n::text(L"게임 모드에서 배그·타르코프 전용 프로필 쓰기 (끄면 공통 게임 모드 프로필)"),70,460,758,30,58);checkBox(h,58,autoGame);ShowWindow(GetDlgItem(h,58),SW_HIDE);
-        pageSwitch(h,i18n::text(L"게임을 켜면 게임 모드로 자동 전환"),44,436,700,30,64);SetPropW(GetDlgItem(h,64),L"BlueAsh.OnRow",(HANDLE)1);checkBox(h,64,regString(configPath,L"AutoGameMode")!=L"0");
+        pageSwitch(h,i18n::text(L"게임을 켜면 게임 모드로 자동 전환"),48,443,722,34,64);SetPropW(GetDlgItem(h,64),L"BlueAsh.Right",(HANDLE)1);SetPropW(GetDlgItem(h,64),L"BlueAsh.OnRow",(HANDLE)1);checkBox(h,64,regString(configPath,L"AutoGameMode")!=L"0");
         // the gear (66 draws as one) opens a small popup with how the automatic switch works (autoGearMenu)
-        {HWND g=addSetting(h,L"BUTTON",i18n::text(L"자동 전환 설정"),BS_OWNERDRAW|WS_TABSTOP,776,433,38,36,66);SetPropW(g,L"BlueAsh.OnRow",(HANDLE)1);SetPropW(g,L"BlueAsh.Quiet",(HANDLE)1);}
-        pageSwitch(h,i18n::text(L"모드를 바꿀 때 화면 조정도 하기 (끄면 브라우저 볼륨만 바꿉니다)"),44,490,770,30,63);SetPropW(GetDlgItem(h,63),L"BlueAsh.OnRow",(HANDLE)1);checkBox(h,63,screenAdjust());
+        {HWND g=addSetting(h,L"BUTTON",i18n::text(L"자동 전환 설정"),BS_OWNERDRAW|WS_TABSTOP,776,442,38,36,66);SetPropW(g,L"BlueAsh.OnRow",(HANDLE)1);SetPropW(g,L"BlueAsh.Quiet",(HANDLE)1);}
+        pageSwitch(h,i18n::text(L"모드를 바꿀 때 화면 조정도 하기 (끄면 브라우저 볼륨만 바꿉니다)"),48,497,722,34,63);SetPropW(GetDlgItem(h,63),L"BlueAsh.Right",(HANDLE)1);SetPropW(GetDlgItem(h,63),L"BlueAsh.OnRow",(HANDLE)1);checkBox(h,63,screenAdjust());
         canvasStatus(h);
-        pageButton(h,i18n::text(L"기본값으로"),12,556,178,41);
-        pageButton(h,i18n::text(L"닫기"),572,556,120,42);
-        pageButton(h,i18n::text(L"저장"),704,556,136,40,true);
+        pageButton(h,i18n::text(L"기본값으로"),28,556,170,41);
+        pageButton(h,i18n::text(L"닫기"),556,556,120,42);
+        pageButton(h,i18n::text(L"저장"),688,556,136,40,true);
         fillColorEditor(h);return 0;
     }
     case WM_COMMAND:{int id=LOWORD(wp),event=HIWORD(wp);
@@ -215,14 +224,14 @@ LRESULT CALLBACK editorProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             int previous=id==60?editProfile:editChannel;
             int next=(int)SendDlgItemMessageW(h,id,CB_GETCURSEL,0,0);
             if(!collectColorEditor(h)){SendDlgItemMessageW(h,id,CB_SETCURSEL,previous,0);return 0;}
-            if(id==60)editProfile=next;else editChannel=next;fillColorEditor(h);if(previewOn)SetTimer(h,3,60,nullptr); /* while previewing, another profile shows at once */
+            if(id==60){editProfile=next;RECT top=profileHero;InvalidateRect(h,&top,TRUE);}else editChannel=next;fillColorEditor(h);if(previewOn)SetTimer(h,3,60,nullptr); /* while previewing, another profile shows at once */
         }
         if(event==BN_CLICKED){
             if(modeTabClick(id))return 0;
             if(id==66){autoGearMenu(GetDlgItem(h,66));return 0;}
             // off in game mode: put the player's own screen back now; the volume still follows the modes
             if(id==63){bool on=!checked(h,63);checkBox(h,63,on);saveString(configPath,L"DisplayAdjust",on?L"1":L"0");
-                if(!on){endPreview();if(screenChanged&&normalSnapshotValid){try{nv.apply(activeDisplay,normalSnapshot.profile,&normalSnapshot);screenChanged=false;}catch(const std::wstring& e){problem(e);}}}return 0;}
+                if(!on){endPreview();if(screenChanged&&normalSnapshotValid){try{nv.apply(activeDisplay,normalSnapshot.profile,&normalSnapshot);screenChanged=false;markScreen(activeDisplay);}catch(const std::wstring& e){problem(e);}}}return 0;}
             if(id==64){bool on=!checked(h,64);checkBox(h,64,on);saveString(configPath,L"AutoGameMode",on?L"1":L"0");return 0;}
             if(id==57||id==58){checkBox(h,id,!checked(h,id));if(id==57)SetTimer(h,3,60,nullptr);return 0;}
             if(id==40||id==IDOK)storeColorEditor(h);
@@ -245,8 +254,7 @@ LRESULT CALLBACK shortcutProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_CREATE:{
         auto add=[&](const wchar_t* cls,const wchar_t* text,DWORD style,int x,int y,int w,int height,int id=0){return addSetting(h,cls,text,style,x,y,w,height,id);};
         modeTabs(h);
-        pageLabel(h,i18n::text(L"키"),36,86,80,26);
-        HWND box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,122,80,300,240,60);
+        HWND box=add(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,524,310,280,240,60);
         shortcutKeys={VK_SUBTRACT,VK_ADD,VK_MULTIPLY,VK_DIVIDE,VK_DECIMAL};
         for(unsigned k=VK_NUMPAD0;k<=VK_NUMPAD9;k++)shortcutKeys.push_back(k);
         // F1~F11 only (F13~F24 are not on ordinary keyboards); a key already chosen outside the list stays in it.
@@ -258,21 +266,21 @@ LRESULT CALLBACK shortcutProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         unsigned oldVk=hotkeyVk,oldMods=hotkeyMods;int selected=0;hotkeyMods=0;
         for(size_t i=0;i<shortcutKeys.size();i++){hotkeyVk=shortcutKeys[i];auto name=hotkeyName();SendMessageW(box,CB_ADDSTRING,0,(LPARAM)name.c_str());if(hotkeyVk==oldVk)selected=(int)i;}
         hotkeyVk=oldVk;hotkeyMods=oldMods;SendMessageW(box,CB_SETCURSEL,selected,0);
-        pageLabel(h,i18n::text(L"조합 키"),36,144,80,26);
         const wchar_t* names[]={L"Ctrl",L"Alt",L"Shift",L"Win"};unsigned mods[]={MOD_CONTROL,MOD_ALT,MOD_SHIFT,MOD_WIN};
-        for(int i=0;i<4;i++){pageSwitch(h,names[i],122+i*130,140,124,32,70+i);checkBox(h,70+i,(hotkeyMods&mods[i])!=0);}
-        pageLabel(h,i18n::text(L"기본값: 숫자패드 − (조합 키 없음)  ·  F12는 Windows가 쓰는 키라 목록에 없습니다."),36,198,780,24,1);
-        pageLabel(h,i18n::text(L"다른 프로그램이 쓰는 키를 고르면 저장되지 않고 지금 키가 그대로 남습니다."),36,224,780,24,1);
+        for(int i=0;i<4;i++){pageSwitch(h,names[i],308+i*126,370,122,32,70+i);SetPropW(GetDlgItem(h,70+i),L"BlueAsh.OnRow",(HANDLE)1);checkBox(h,70+i,(hotkeyMods&mods[i])!=0);}
+        pageLabel(h,i18n::text(L"기본값: 숫자패드 − (조합 키 없음)  ·  F12는 Windows가 쓰는 키라 목록에 없습니다."),32,436,788,24,1);
+        pageLabel(h,i18n::text(L"다른 프로그램이 쓰는 키를 고르면 저장되지 않고 지금 키가 그대로 남습니다."),32,462,788,24,1);
         canvasStatus(h);
-        pageButton(h,i18n::text(L"기본값으로"),12,556,178,41);
-        pageButton(h,i18n::text(L"닫기"),572,556,120,42);
-        pageButton(h,i18n::text(L"저장"),704,556,136,40,true);
+        pageButton(h,i18n::text(L"기본값으로"),28,556,170,41);
+        pageButton(h,i18n::text(L"닫기"),556,556,120,42);
+        pageButton(h,i18n::text(L"저장"),688,556,136,40,true);
         return 0;
     }
-    case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);
+    case WM_COMMAND:if(HIWORD(wp)==CBN_SELCHANGE)InvalidateRect(h,&shortcutCard,TRUE);
+        if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);
         if(modeTabClick(id))return 0;
-        if(id>=70&&id<=73){checkBox(h,id,!checked(h,id));return 0;}
-        if(id==41){SendDlgItemMessageW(h,60,CB_SETCURSEL,0,0);for(int i=70;i<74;i++)checkBox(h,i,false);}
+        if(id>=70&&id<=73){checkBox(h,id,!checked(h,id));InvalidateRect(h,&shortcutCard,TRUE);return 0;}
+        if(id==41){SendDlgItemMessageW(h,60,CB_SETCURSEL,0,0);for(int i=70;i<74;i++){checkBox(h,i,false);}InvalidateRect(h,&shortcutCard,TRUE);}
         else if(id==42||id==IDCANCEL)DestroyWindow(h);
         else if(id==40||id==IDOK){
             int selection=(int)SendDlgItemMessageW(h,60,CB_GETCURSEL,0,0);if(selection<0||selection>=(int)shortcutKeys.size())return 0;
@@ -291,7 +299,7 @@ LRESULT CALLBACK shortcutProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             SetDlgItemTextW(h,59,(i18n::text(L"저장했습니다: ")+hotkeyName()).c_str());
         }
         }return 0;
-    case WM_ERASEBKGND:pagePanels(h,(HDC)wp,[&](HDC dc){roundBox(dc,{12,48,840,384},panel,line,18);drawStatus(h,dc);});return 1;
+    case WM_ERASEBKGND:pagePanels(h,(HDC)wp,[&](HDC dc){paintShortcutPage(h,dc);drawStatus(h,dc);});return 1;
     case WM_CTLCOLORSTATIC:return pageStatic(wp,lp);
     case WM_CTLCOLORLISTBOX:case WM_CTLCOLOREDIT:{HDC dc=(HDC)wp;SetTextColor(dc,ink);SetBkColor(dc,panel);return (LRESULT)panelBrush;}
     case WM_DRAWITEM:drawButton((DRAWITEMSTRUCT*)lp);return TRUE;
