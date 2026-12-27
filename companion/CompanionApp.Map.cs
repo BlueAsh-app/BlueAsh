@@ -50,6 +50,8 @@ namespace ModePulse {
   // A quest mark without the quests the player hid (Story.HiddenQuests); gone when all of its quests are hidden.
   static bool Shown(Pin p){if(p.Kind!="quest"||Story.HiddenQuests.Count==0||string.IsNullOrEmpty(p.Ref))return true;
    var keep=p.Ref.Split(',').Where(q=>!Story.HiddenQuests.Contains(q)).ToArray();if(keep.Length==0)return false;p.Ref=string.Join(",",keep);return true;}
+  // "3개 중 1개" for quests that shut each other out, "이벤트 퀘스트" for event quests; first in the row, so they are never cut off.
+  string Tags(IDictionary data,string q){try{var root=FandomMarkers.Parsed(Quests.CachePath(store,CurrentMode()));int n=root==null?0:Quests.Group(root["quests"] as IDictionary,q).Count;return string.Join(" · ",new[]{Quests.IsEvent(data)?T("이벤트 퀘스트"):"",n>1?T("{0}개 중 1개",n):""}.Where(x=>x.Length>0));}catch{return "";}}
   // One row per active quest with work on this map: its trader and how many marks it has here (or why it has none).
   // Ticked objectives leave the map but the quest stays listed ("완료 1/3", "이 맵 목표 모두 완료"); hand-added quests always list.
   List<KeyPanel.QuestRow> QuestRows(string mapId,List<Pin> pins,List<Pin> side){var rows=new List<KeyPanel.QuestRow>();var seen=new Dictionary<string,KeyPanel.QuestRow>();var marks=new Dictionary<string,int>();
@@ -58,7 +60,7 @@ namespace ModePulse {
     var here=new HashSet<string>();if(data.Contains("places"))foreach(IDictionary pl in (IEnumerable)data["places"])if(FandomMarkers.CanonicalMapId(Convert.ToString(pl["map"]))==mapId)here.Add(Convert.ToString(pl["text"]));
     int done=here.Count(t=>Story.DoneSteps.Contains(Story.StepKey(q,t)));int left;marks.TryGetValue(q,out left);bool added=Story.AddedQuests.Contains(q);
     if(why==null)why=here.Count>0&&done==here.Count?T("이 맵 목표 모두 완료"):left>0?T("이 맵 목표 {0}곳",left)+(done>0?" · "+T("완료 {0}/{1}",done,here.Count):""):added?T("이 맵 목표 없음"):"";
-    var r=new KeyPanel.QuestRow{Id=q,Trader=data.Contains("trader")?Convert.ToString(data["trader"]):"",Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added};seen[q]=r;rows.Add(r);};
+    var r=new KeyPanel.QuestRow{Id=q,Trader=data.Contains("trader")?Convert.ToString(data["trader"]):"",Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{Tags(data,q),trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added};seen[q]=r;rows.Add(r);};
    foreach(var m in marks)add(m.Key,null);foreach(var p in side)add(p.Ref,p.Condition);
    // Quests whose every objective here is ticked have no mark left: still listed, so the tick can be undone on the card.
    try{var mode=CurrentMode();foreach(var q in Quests.Tracked(questLogs,mode)){if(seen.ContainsKey(q))continue;string tr;var d=Quests.Quest(questLogs,store,q,out tr);if(d==null)continue;
@@ -74,18 +76,20 @@ namespace ModePulse {
    // Wiki style (map filter): the old Fandom picture kept in maps/fandom/ for the maps drawn in its frame.
    Story.Use(Path.Combine(store,"story-progress.json"));var wikiPicture=Path.Combine(root,"..","maps","fandom",S(row,"file"));bool wiki=Story.WikiMap&&FandomMarkers.HasWiki(id,markerShipped)&&File.Exists(wikiPicture);FandomMarkers.WikiOn=wiki;if(wiki){picture=wikiPicture;key+="_wiki";}
    if(key!=mapId){bool samePicture=mapId.Length>0&&map.MapId==id&&mapId.EndsWith("_wiki")==wiki;
-    mapId=key;exitGeneration++;if(!samePicture)map.Canvas.MeShown=false;ClearExitEvidence();map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();if(!samePicture)map.Canvas.LoadMap(picture);}
-   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.OffPins=new List<Pin>();map.Canvas.Selected=null;map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
+    mapId=key;exitGeneration++;if(!samePicture)map.Canvas.MeShown=false;ClearExitEvidence();map.Canvas.Available.Clear();map.Canvas.Unsure.Clear();map.Canvas.ExitsPartial=false;map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();if(!samePicture)map.Canvas.LoadMap(picture);}
+   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.OffPins=new List<Pin>();map.Canvas.Selected=null;map.Canvas.GameName=p=>ExitMatch.GameName(p.Name,role);map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
    map.Canvas.PositionNote=PositionNote(id);if(map.Canvas.PositionNote.Length==0)map.Canvas.PositionNote=DetachedNote();
    // The player's own exit edits replace the Fandom exits/transits only; spawns, bosses and quests stay live.
    var own=PinsFor(key);
    foreach(var p in own){if(p==null)continue;var pin=new Pin{Name=Json.Str(Json.Get(p,"Name")),X=(float)Json.Num(Json.Get(p,"X"),0),Y=(float)Json.Num(Json.Get(p,"Y"),0),Taxi=Json.Bool(Json.Get(p,"Taxi"),false),Destination=Json.Str(Json.Get(p,"Destination")),Condition=Json.Str(Json.Get(p,"Condition")),Kind=Json.Str(Json.Get(p,"Kind"))=="transit"?"transit":"exit"};map.Canvas.Pins.Add(pin);}
    foreach(var pin in FandomMarkers.Pins(id,role,markerCache,markerShipped))if(own.Count==0||(pin.Kind!="exit"&&pin.Kind!="transit"))map.Canvas.Pins.Add(pin);
+   if(extraMap==key)foreach(var pin in extraShown)if(!map.Canvas.Pins.Any(p=>p.Name==pin.Name))map.Canvas.Pins.Add(pin); /* listed by the game this raid, no marker of their own */
    // Bosses with this mode's spawn chance, map texts in the UI language; then my keys and the active quests.
    try{CurrentMode();Quests.RefreshIfStale(store,mode,TimeSpan.FromHours(24));}catch{}
    try{Quests.Decorate(map.Canvas.Pins,id,questLogs,store);}catch{}
    // Top-left box: every boss this mode's game data lists on this map, with its chance (also ones the map has no marker for).
    map.Canvas.Info="";try{map.Canvas.Info=Quests.BossSummary(id,questLogs,store,map.Canvas.Pins);}catch{}
+   if(map.Canvas.ExitsPartial){var line=T("탈출구 목록을 다 읽지 못했습니다 · 탈출구 확인 키를 다시 누르세요");map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:line+"\n"+map.Canvas.Info;}
    // Active quests missing from the quest data (new event quests): say so instead of showing nothing.
    // The side panel's 퀘스트 tab lists every active quest here, hidden ones included (so they can be shown again).
    bool questsOn=config.showQuests&&role!="SCAV";var questPins=new List<Pin>();var side=new List<Pin>();
@@ -94,6 +98,8 @@ namespace ModePulse {
    map.Canvas.SideQuests=new List<Pin>();if(questsOn&&Story.ShowGeneral)map.Canvas.SideQuests=side.FindAll(Shown);
    if(config.showQuests&&role!="SCAV"){try{int n=Quests.Unlisted(questLogs,store);if(n>0){var line=T("진행 중 퀘스트 {0}개는 아직 위치 데이터가 없습니다 (이벤트 퀘스트 등)",n);map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:map.Canvas.Info+"\n"+line;}}catch{}}
    if(config.showKeys){try{var kp=Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json"),Story.AllLocks||Story.NotableLocks,Story.NotableLocks);kp.RemoveAll(p=>OffMap(map.Canvas.MapImage as Bitmap,p));map.Canvas.Pins.InsertRange(0,kp.FindAll(p=>p.Kind=="lock")); /* other locks under every marker */ map.Canvas.Pins.AddRange(kp.FindAll(p=>p.Kind!="lock"));}catch{}}
+   // Battle-pass documents: under every other marker, off until their switch under the map is turned on.
+   map.Canvas.DocLegend.Clear();try{var docs=Quests.DocPins(id,questLogs,store,markerShipped);docs.RemoveAll(p=>OffMap(map.Canvas.MapImage as Bitmap,p));map.Canvas.Pins.InsertRange(0,docs);if(Story.ShowDocs)map.Canvas.DocLegend.AddRange(docs.GroupBy(p=>p.Tier).OrderBy(d=>d.First().Count));}catch{}
    // The key list beside the map (add / remove there; its Changed event redraws the map).
    map.KeyList.QuestCandidates=()=>{var list=new List<KeyPanel.QuestRow>();var m=CurrentMode();var qr=FandomMarkers.Parsed(Quests.CachePath(store,m));var data=qr==null?null:qr["quests"] as IDictionary;if(data==null)return list;
     var tracked=Quests.Tracked(questLogs,m);var done=Quests.Completed(questLogs,m);var tr=qr.Contains("traders")?qr["traders"] as IDictionary:null;
@@ -130,7 +136,7 @@ namespace ModePulse {
    if(mapId!=S(target,"id")+"_"+S(target,"role"))LoadMap();
    if(!map.Canvas.FocusKey(e.Id))map.State.Text=T("이 지도의 열쇠 사용처 좌표를 찾지 못했습니다.");
   }
-  void ResetRaid(){exitGeneration++;autoExits=null;map.Canvas.MeShown=false;ClearExitEvidence();captures=0;pendingAt=DateTime.MaxValue;map.Canvas.Available.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.Invalidate();}
+  void ResetRaid(){exitGeneration++;autoExits=null;map.Canvas.MeShown=false;ClearExitEvidence();captures=0;pendingAt=DateTime.MaxValue;foreach(var p in extraShown)map.Canvas.Pins.Remove(p);extraShown.Clear();map.Canvas.ExitsPartial=false;map.Canvas.Available.Clear();map.Canvas.Unsure.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.Invalidate();}
 
   void BuildMapWindow(){
    map=new MapWindow();
@@ -144,7 +150,7 @@ namespace ModePulse {
    FandomMarkers.RefreshIfStale(markerCache,TimeSpan.FromHours(24));
    // Accepted quests (from the game's push-notification logs) and their objective places (tarkov.dev, refreshed daily).
    questLogs=Reg("RaidLogs");if(questLogs.Length==0)questLogs=@"C:\Battlestate Games\Escape from Tarkov\Logs";
-   Quests.CacheFile=Path.Combine(store,"quest-log-index.json");Quests.AmmoGrade=AmmoGrade;
+   Quests.CacheFile=Path.Combine(store,"quest-log-index.json");Quests.AmmoGrade=AmmoGrade;Quests.ItemWorth=ItemWorth;
    // First log scan now (seconds once ever, then cached on disk), so opening the map only re-reads the newest logs.
    try{mode=Quests.CurrentMode(questLogs);Quests.RefreshIfStale(store,mode,TimeSpan.FromHours(24));}catch{}
    // Exit names read from the in-game exit list (F4), per map, offered as names in the pin editor.
@@ -314,11 +320,14 @@ namespace ModePulse {
   // Quest-card reward rounds get the price window's ammo tier (ModeSwitchPrice.Loot.AmmoTier) from the price cache the
  // price helper keeps (newest price-<mode>*.tsv), reloaded when that file changes; "" for anything that is not ammo.
  static readonly Dictionary<string,KeyValuePair<DateTime,ModeSwitchPrice.Catalog>> tierCatalogs=new Dictionary<string,KeyValuePair<DateTime,ModeSwitchPrice.Catalog>>();
+ ModeSwitchPrice.Catalog PriceBook(string mode){var f=new DirectoryInfo(store).GetFiles("price-"+mode+"*.tsv").Where(x=>!x.Name.Contains(".tmp")).OrderByDescending(x=>x.LastWriteTimeUtc).FirstOrDefault();if(f==null)return null;
+   KeyValuePair<DateTime,ModeSwitchPrice.Catalog> c;lock(tierCatalogs){if(!tierCatalogs.TryGetValue(mode,out c)||c.Key!=f.LastWriteTimeUtc){var rest=f.Name.Substring(("price-"+mode).Length);var loc=rest.Length>5?rest.Substring(1,rest.Length-5):"ko"; /* price-pve.tsv is Korean, price-pve.en.tsv has its locale */
+    var cat=new ModeSwitchPrice.Catalog(mode,store,loc);cat.LoadCache();c=new KeyValuePair<DateTime,ModeSwitchPrice.Catalog>(f.LastWriteTimeUtc,cat);tierCatalogs[mode]=c;}}return c.Value;}
+ // What one reward brings when sold: flea after the fee, or the best trader when that is more; money at its rate.
+ // shortcut: the Intelligence Center fee discount is not counted, it moves every quest of a comparison alike.
+ double ItemWorth(string mode,string id){try{var book=PriceBook(mode);var it=book==null?null:book.ById(id);if(it==null)return 0;return it.Category==ModeSwitchPrice.Catalog.CategoryKey("money")?it.Base:ModeSwitchPrice.Loot.Sell(it);}catch{return 0;}}
  string AmmoGrade(string mode,string id){
-  try{var f=new DirectoryInfo(store).GetFiles("price-"+mode+"*.tsv").Where(x=>!x.Name.Contains(".tmp")).OrderByDescending(x=>x.LastWriteTimeUtc).FirstOrDefault();if(f==null)return "";
-   KeyValuePair<DateTime,ModeSwitchPrice.Catalog> c;lock(tierCatalogs){if(!tierCatalogs.TryGetValue(mode,out c)||c.Key!=f.LastWriteTimeUtc){var rest=f.Name.Substring(("price-"+mode).Length);var loc=rest.StartsWith(".")?rest.Substring(1,rest.Length-5):"ko";
-    var cat=new ModeSwitchPrice.Catalog(mode,store,loc);cat.LoadCache();c=new KeyValuePair<DateTime,ModeSwitchPrice.Catalog>(f.LastWriteTimeUtc,cat);tierCatalogs[mode]=c;}}
-   var it=c.Value.ById(id);if(it==null||!(it.Box||it.Ammo)||it.Pen<=0&&it.Damage<=0)return "";return ModeSwitchPrice.Loot.AmmoTier(it,ModeSwitchPrice.Loot.BestOffer(it.Buy,null)).ToString();}
+  try{var book=PriceBook(mode);if(book==null)return "";var it=book.ById(id);if(it==null||!(it.Box||it.Ammo)||it.Pen<=0&&it.Damage<=0)return "";return ModeSwitchPrice.Loot.AmmoTier(it,ModeSwitchPrice.Loot.BestOffer(it.Buy,null)).ToString();}
   catch{return "";}
  }
 }

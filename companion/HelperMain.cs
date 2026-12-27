@@ -18,7 +18,12 @@ namespace ModePulse {
     else if(a=="-page"&&i+1<args.Length)page=args[++i];}
    ModeSwitchPrice.TaskIndex.NameFix=ModePulse.Quests.OurName; /* price tags: quest names tarkov.dev leaves in English */
    // Anything unexpected goes to standard error, which BlueAsh.exe sends to <name>-error.log (companion_ui.h HelperIo).
-   AppDomain.CurrentDomain.UnhandledException+=delegate(object s,UnhandledExceptionEventArgs e){try{Console.Error.WriteLine(e.ExceptionObject);Console.Error.Flush();}catch{}};
+   // In UTF-8 (BlueAsh reads it so), and the process ends right here: .NET's own report came after it in the console's code page,
+   // and that unreadable line was what the price-crash report quoted.
+   try{Console.SetError(new StreamWriter(Console.OpenStandardError(),new System.Text.UTF8Encoding(false)){AutoFlush=true});}catch{}
+   AppDomain.CurrentDomain.UnhandledException+=delegate(object s,UnhandledExceptionEventArgs e){try{Console.Error.WriteLine(e.ExceptionObject);
+     var ex=e.ExceptionObject as Exception;while(ex!=null&&ex.InnerException!=null)ex=ex.InnerException;if(ex!=null)Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message.Replace("\r"," ").Replace("\n"," ")+" "+((ex.StackTrace??"").Trim().Split('\n')[0].Trim()));}catch{}
+    if(e.IsTerminating)System.Diagnostics.Process.GetCurrentProcess().Kill();};
    Application.ThreadException+=delegate(object s,System.Threading.ThreadExceptionEventArgs e){try{Console.Error.WriteLine(e.Exception);Console.Error.Flush();}catch{}};
    ModeSwitchPrice.Desktop.SetProcessDPIAware(); // system-DPI aware like BlueAsh.exe: pages embedded in its window share one scale
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);

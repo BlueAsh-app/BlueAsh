@@ -5,11 +5,8 @@
 namespace pubggame {
 inline bool foreground(DWORD pid){DWORD front=0;GetWindowThreadProcessId(GetForegroundWindow(),&front);return pid&&front==pid;}
 inline DWORD findPid(HWND& window){window=nullptr;
-    HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snap==INVALID_HANDLE_VALUE)return 0;
     // Two TslGame.exe can run at once (the game and a small windowless helper): take the one with a visible window.
-    PROCESSENTRY32W e={};e.dwSize=sizeof(e);std::vector<DWORD> pids;
-    if(Process32FirstW(snap,&e))do{if(!_wcsicmp(e.szExeFile,L"TslGame.exe"))pids.push_back(e.th32ProcessID);}while(Process32NextW(snap,&e));
-    CloseHandle(snap);if(pids.empty())return 0;
+    std::vector<DWORD> pids=procs::pubgPids();if(pids.empty())return 0;
     struct Find {const std::vector<DWORD>* pids;DWORD found;HWND window;};Find f={&pids,0,nullptr};
     EnumWindows([](HWND h,LPARAM l)->BOOL{auto& f=*(Find*)l;DWORD p=0;GetWindowThreadProcessId(h,&p);
         if(IsWindowVisible(h)&&!GetWindow(h,GW_OWNER)&&std::find(f.pids->begin(),f.pids->end(),p)!=f.pids->end()){f.found=p;f.window=h;return FALSE;}return TRUE;},(LPARAM)&f);

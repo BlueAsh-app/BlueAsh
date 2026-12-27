@@ -1,2 +1,2 @@
-﻿BlueAsh 2.38.2 — 새 화면 디자인, 타르코프 맵 준비물·퀘스트 보상, PC 안정성 날짜별 기록, 3D 성능 체크, 새 설치 화면, 업데이트 실패 수정
+﻿BlueAsh 2.38.3 — 타르코프 퀘스트 보상 비교·시즌 문서 위치·정확한 탈출구 표시, 배그 무음 수정, PC 안정성 달력, 지운 게임 정리, 문의 대화창
 Built to a scratch path (the repository BlueAsh.exe is the running copy and was not replaced).

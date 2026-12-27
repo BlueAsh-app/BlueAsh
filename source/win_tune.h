@@ -134,7 +134,7 @@ inline std::vector<Startup> startups(){std::vector<Startup> out;const wchar_t* r
 inline std::wstring approvedName(const Startup& s){return s.where.find(L"folder")!=std::wstring::npos?s.command:s.name;}
 
 // ---- Programs using the PC now: CPU %, private memory and disk traffic over a short sample, grouped by program name.
-struct Proc {std::wstring name;int count=0;double cpu=0,ramMB=0,diskMBs=0;std::vector<DWORD> pids;bool window=false;std::wstring kind;};
+struct Proc {std::wstring name,file;int count=0;double cpu=0,ramMB=0,diskMBs=0;std::vector<DWORD> pids;bool window=false;std::wstring kind;};
 struct Snap {std::map<DWORD,std::pair<ULONGLONG,ULONGLONG>> t;std::map<DWORD,std::wstring> name;std::map<DWORD,double> ram;ULONGLONG at=0;};
 inline Snap snapshot(){Snap s;FILETIME n;GetSystemTimeAsFileTime(&n);s.at=((ULONGLONG)n.dwHighDateTime<<32)|n.dwLowDateTime;HANDLE h=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(h==INVALID_HANDLE_VALUE)return s;
     PROCESSENTRY32W e{};e.dwSize=sizeof(e);for(BOOL ok=Process32FirstW(h,&e);ok;ok=Process32NextW(h,&e)){if(e.th32ProcessID==0)continue;HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,e.th32ProcessID);if(!p)continue;
@@ -168,6 +168,7 @@ inline std::vector<Spot> spots(){std::vector<Spot> s;wchar_t t[MAX_PATH+1]={};st
     s.push_back({L"reports",{local+L"\\Microsoft\\Windows\\WER\\ReportArchive",local+L"\\Microsoft\\Windows\\WER\\ReportQueue"}});
     s.push_back({L"reports-all",{data+L"\\Microsoft\\Windows\\WER\\ReportArchive",data+L"\\Microsoft\\Windows\\WER\\ReportQueue"},true});
     s.push_back({L"dumps",{local+L"\\CrashDumps"}});
+    std::wstring drive=env(L"SystemDrive");if(drive.size()==2)s.push_back({L"driver",{drive+L"\\NVIDIA\\DisplayDriver",drive+L"\\AMD"}}); // what the driver installers unpack and leave (1 GB or more a version)
     // an unset variable would leave "\Temp" etc., the root of the current drive: such a spot is dropped
     s.erase(std::remove_if(s.begin(),s.end(),[](const Spot& p){for(auto& d:p.dirs)if(d.size()<3||d[1]!=L':')return true;return false;}),s.end());return s;}
 inline bool oldEnough(const FILETIME& w,const FILETIME& now,double hours){ULONGLONG a=((ULONGLONG)w.dwHighDateTime<<32)|w.dwLowDateTime,b=((ULONGLONG)now.dwHighDateTime<<32)|now.dwLowDateTime;return b>a&&(b-a)/36e9>=hours;}

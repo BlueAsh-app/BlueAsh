@@ -33,17 +33,17 @@ int main(){
     // 최적화 모드: other DirectX entries survive; apply sets the game-friendly values; a second apply keeps the first
     // originals; restore brings every value back exactly (absent ones removed again) and drops the journal.
     {long gm=optmode::readDword(optmode::gameBar,L"AutoGameModeEnabled"),dv=optmode::readDword(optmode::gameConfig,L"GameDVR_Enabled"),cp=optmode::readDword(optmode::gameDvr,L"AppCaptureEnabled");
-     std::wstring dx;bool hadDx=optmode::readText(optmode::directX,L"DirectXUserGlobalSettings",dx);GUID plan={};assert(perfboost::active(plan));
+     std::wstring dx;bool hadDx=optmode::readText(optmode::directX,L"DirectXUserGlobalSettings",dx);GUID plan={};assert(perfboost::active(plan));DWORD s0=0,f0=0;assert(optmode::keysGet(s0,f0));assert(perfboost::splitCache(L"AMD Ryzen 9 7950X3D 16-Core")&&!perfboost::splitCache(L"AMD Ryzen 7 9800X3D"));
      int anim=optmode::animNow(),m0[3]={};long tr=optmode::readDword(optmode::personalize,L"EnableTransparency");assert(optmode::mouseGet(m0));
      wchar_t tmp[MAX_PATH];GetTempPathW(MAX_PATH,tmp);optmode::Journal j;j.path=std::wstring(tmp)+L"blueash-optmode-test.txt";DeleteFileW(j.path.c_str());
      assert(optmode::restore(j)); // nothing recorded
      // An older version recorded the DirectX entry: apply puts it back and drops it from the journal.
      j.v["windowed"]=hadDx?L"="+dx:L"-";assert(j.save());
-     assert(optmode::apply(j)==0&&j.exists()&&!j.v.count("windowed"));auto n=optmode::now();assert(n.gameMode&&n.dvr&&n.visual&&n.bar);
+     assert(optmode::apply(j)==0&&j.exists()&&!j.v.count("windowed"));auto n=optmode::now();assert(n.gameMode&&n.dvr&&n.visual&&n.bar&&n.power&&n.keys&&perfboost::ownPlans().size()==1);{GUID own={};DWORD v=9;assert(perfboost::active(own)&&perfboost::planName(own)==perfboost::ownName&&PowerReadACValueIndex(nullptr,&own,&perfboost::tunes[6].group,&perfboost::tunes[6].setting,&v)==ERROR_SUCCESS&&v==0);}
      assert(optmode::apply(j)==0);optmode::Journal k;k.path=j.path;assert(k.load()&&k.v["gamemode"]==optmode::dwordText(gm)&&k.v["dvr"]==optmode::dwordText(dv));
      assert(optmode::restore(k)&&!k.exists());
      assert(optmode::readDword(optmode::gameBar,L"AutoGameModeEnabled")==gm&&optmode::readDword(optmode::gameConfig,L"GameDVR_Enabled")==dv&&optmode::readDword(optmode::gameDvr,L"AppCaptureEnabled")==cp);
-     std::wstring dx2;assert(optmode::readText(optmode::directX,L"DirectXUserGlobalSettings",dx2)==hadDx&&(!hadDx||dx2==dx));GUID after={};assert(perfboost::active(after)&&IsEqualGUID(after,plan));
+     std::wstring dx2;assert(optmode::readText(optmode::directX,L"DirectXUserGlobalSettings",dx2)==hadDx&&(!hadDx||dx2==dx));GUID after={};assert(perfboost::active(after)&&IsEqualGUID(after,plan)&&perfboost::ownPlans().empty());DWORD s1=0,f1=0;assert(optmode::keysGet(s1,f1)&&s1==s0&&f1==f0);
      int m1[3]={};assert(optmode::animNow()==anim&&optmode::readDword(optmode::personalize,L"EnableTransparency")==tr&&optmode::mouseGet(m1)&&m1[0]==m0[0]&&m1[1]==m0[1]&&m1[2]==m0[2]);}
     puts("perf system tests passed");
 }

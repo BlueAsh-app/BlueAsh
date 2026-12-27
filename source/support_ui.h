@@ -111,12 +111,17 @@ std::wstring diagnosticsText(){
      add(L"BlueAsh map key (wanted in screenshot keys)",regString(configPath,L"MapScreenshotKey").empty()?L"(off)":regString(configPath,L"MapScreenshotKey"));}
     bool helper=companionProcess&&WaitForSingleObject(companionProcess,0)==WAIT_TIMEOUT;
     add(L"Map switch",regString(configPath,L"MapEnabled")==L"0"?L"off":L"on");add(L"Map helper",helper?L"running":L"stopped");
+    add(L"Map pictures",datapack::ready()?L"ready":L"NOT DOWNLOADED YET");
+    {std::wstring gpus;IDXGIFactory1* f=nullptr;if(SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),(void**)&f))){IDXGIAdapter1* a=nullptr;for(UINT i=0;f->EnumAdapters1(i,&a)!=DXGI_ERROR_NOT_FOUND;i++){DXGI_ADAPTER_DESC1 d;if(SUCCEEDED(a->GetDesc1(&d))&&!(d.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))gpus+=(gpus.empty()?L"":L" / ")+std::wstring(d.Description);a->Release();}f->Release();}add(L"Graphics cards",gpus);}
+    add(L"Screen control",std::wstring(!ready?L"NOT READY":nv.generic?L"Windows gamma":L"NVIDIA")+(screenAdjust()?L"":L" · switched off")+L" · "+(active?(fps?L"game mode":L"normal mode"):L"no mode yet"));
+    if(!lastProblem.empty())add(L"Last problem shown",lastProblem);
     add(L"Price switch",priceWatch.autoMode?L"on":L"off");add(L"Price worker",std::wstring(priceWatch.running()?L"running":L"stopped")+L" · "+priceWatch.message);
     std::wstring store=helperLogPath(L"price");store=store.substr(0,store.find_last_of(L"\\/"));
     s+=L"\r\n--- price-status.txt ---\r\n"+fileTail(store+L"\\price-status.txt",4000);
     s+=L"\r\n\r\n--- price-error.log ---\r\n"+fileTail(helperLogPath(L"price"),6000);
     s+=L"\r\n\r\n--- companion-error.log ---\r\n"+fileTail(helperLogPath(L"companion"),6000);
     s+=L"\r\n\r\n--- raid-state.txt ---\r\n"+fileTail(store+L"\\raid-state.txt",1000)+L"\r\n";
+    s+=L"\r\n--- map-key.txt (last presses) ---\r\n"+fileTail(store+L"\\map-key.txt",1000)+L"\r\n";
     return s;
 }
 void writeDiagnostics(){

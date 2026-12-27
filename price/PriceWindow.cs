@@ -352,7 +352,7 @@ namespace ModeSwitchPrice {
   // The shield outline on a 24-unit grid (the material tile and the durability gauge).
   static System.Drawing.Drawing2D.GraphicsPath ShieldPath(){var sp=new System.Drawing.Drawing2D.GraphicsPath();sp.AddBezier(12f,1.5f,15.5f,3.2f,18.5f,3.6f,21f,3.8f);sp.AddLine(21f,3.8f,21f,11f);sp.AddBezier(21f,11f,21f,16.8f,17.2f,20.6f,12f,22.5f);sp.AddBezier(12f,22.5f,6.8f,20.6f,3f,16.8f,3f,11f);sp.AddLine(3f,11f,3f,3.8f);sp.AddBezier(3f,3.8f,5.5f,3.6f,8.5f,3.2f,12f,1.5f);sp.CloseFigure();return sp;}
   // An open-end wrench as one closed outline (so it can be filled or only stroked): round head with a jaw, handle with a round end, turned 45 degrees.
-  static System.Drawing.Drawing2D.GraphicsPath WrenchPath(){var p=new System.Drawing.Drawing2D.GraphicsPath();
+  internal static System.Drawing.Drawing2D.GraphicsPath WrenchPath(){var p=new System.Drawing.Drawing2D.GraphicsPath();
    p.AddArc(0f,6f,12f,12f,-19.5f,-136.9f);p.AddLine(0.5f,9.6f,5f,9.6f);p.AddLine(5f,9.6f,5f,14.4f);p.AddLine(5f,14.4f,0.5f,14.4f);p.AddArc(0f,6f,12f,12f,156.4f,-136.9f);
    p.AddLine(11.66f,14f,21.5f,14f);p.AddArc(19.5f,10f,4f,4f,90f,-180f);p.CloseFigure();
    using(var m=new System.Drawing.Drawing2D.Matrix()){m.RotateAt(135f,new PointF(11.5f,12f));p.Transform(m);}return p;}

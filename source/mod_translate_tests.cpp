@@ -9,7 +9,13 @@ static void put(const std::wstring& p,const std::string& s){for(size_t i=p.find(
 static std::string get(const std::wstring& p){std::string s;readBytes(p,s,64u<<20);return s;}
 // The fake server: "[KO] " + text, markers kept.
 static int fake(const std::vector<std::wstring>& in,std::vector<std::wstring>& out){out.clear();for(auto& s:in)out.push_back(L"[KO] "+s);return 0;}
+#include "mod_about.h"
 int main(){
+    // what a mod is (mod_about.h): the Nexus number in both of Vortex' name styles, plain text out of markup, the answer read
+    {using namespace modabout;assert(nexusId(L"Igni Blade 14066 3 2026-10-12T22-27Z 4acEvLd3a")==L"14066"&&nexusId(L"WearableLantern 1.4 13983 1.4 2026-10-12T20-12Z kQW7gSpj2")==L"13983"&&nexusId(L"modBloodAndSteel (Remastered) 9674 v3.02 2026-10-11T14-43Z mlFpu6vWq.1")==L"9674");
+     assert(nexusId(L"More Robes-2144-1-10a-1554850485")==L"2144"&&nexusId(L"My own mod")==L""&&nexusId(L"modFolder")==L""&&link(L"witcher3",L"14066")==L"https://www.nexusmods.com/witcher3/mods/14066"&&domain(L"SkyrimSE")==L"skyrimspecialedition");
+     assert(plain(L"One<br />\n<b>two</b> &amp; [url=x]three[/url]")==L"One\ntwo & three");auto i=parse(L"{\"data\":{\"x\":{\"nodes\":[{\"name\":\"N\",\"summary\":\"S\",\"author\":\"A\",\"pictureUrl\":\"https://evil.example/x.png\"}]}}}");assert(i.ok&&i.summary==L"S"&&i.author==L"A"&&i.picture.empty()&&!parse(L"{\"errors\":[]}").ok);
+     Mod m;m.files={L"a\\b.dds",L"a\\c.ws",L"a\\d.ws"};auto c=changes(m);assert(c[Look]==1&&c[Behaviour]==2&&c[Sound]==0);}
     // what is text and what is not
     assert(translatable(L"Enable auto loot"));assert(translatable(L"Health"));assert(translatable(L"OK"));
     for(auto* s:{L"auto_loot_enabled",L"Mods.gameplay.ATA",L"camelCase",L"#ff00aa",L"12",L"http://x.com a b",L"x",L"켜기 Enable",L"textures/a.dds",L"health"})assert(!translatable(s));

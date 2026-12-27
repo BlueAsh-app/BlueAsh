@@ -9,10 +9,11 @@ const LOC = { ko: "ko", ja: "ja", "zh-CN": "zh", ru: "ru", de: "de", es: "es", f
 const SCRIPT = { ko: /[가-힣]/, ja: /[぀-ヿ一-鿿]/, "zh-CN": /[一-鿿]/, "zh-TW": /[一-鿿]/, ru: /[Ѐ-ӿ]/ };
 const get = async (u) => (await (await fetch(u)).json()).data;
 const tasks = [];for (const mode of ["pve", "regular"]) for (const t of Object.values((await get("https://json.tarkov.dev/" + mode + "/tasks")).tasks)) if (!tasks.find((x) => x.id === t.id)) tasks.push(t);
-const en = await get("https://json.tarkov.dev/regular/tasks_en"), itemsEn = await get("https://json.tarkov.dev/regular/items_en"), mapsEn = await get("https://json.tarkov.dev/regular/maps_en");
+const both = async (f) => ({ ...(await get("https://json.tarkov.dev/pve/" + f)), ...(await get("https://json.tarkov.dev/regular/" + f)) }); // PvE-only quests have texts of their own
+const en = await both("tasks_en"), itemsEn = await get("https://json.tarkov.dev/regular/items_en"), mapsEn = await get("https://json.tarkov.dev/regular/maps_en");
 for (const lang of process.argv.slice(2)) {
   const l = LOC[lang];if (!l) { console.log("unknown " + lang);continue; }
-  const loc = await get("https://json.tarkov.dev/regular/tasks_" + l), items = await get("https://json.tarkov.dev/regular/items_" + l), maps = await get("https://json.tarkov.dev/regular/maps_" + l);
+  const loc = await both("tasks_" + l), items = await get("https://json.tarkov.dev/regular/items_" + l), maps = await get("https://json.tarkov.dev/regular/maps_" + l);
   const done = (() => { try { return JSON.parse(fs.readFileSync(path.join(here, "objectives", lang + ".json"), "utf8")); } catch { return {}; } })();
   const seen = new Set(), out = [];
   for (const t of tasks) for (const o of t.objectives || []) {

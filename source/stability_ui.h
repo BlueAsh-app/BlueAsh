@@ -98,29 +98,51 @@ const wchar_t* docUrl(const Incident& c){bool gpu=first(c,Kind::GpuTimeout)!=nul
     case Kind::GameCrash:case Kind::GameHang:case Kind::BlueAshCrash:return L"https://learn.microsoft.com/en-us/windows/win32/wer/windows-error-reporting";
     default:return nullptr;}}
 
-// ---- Layout (design pixels): on the left every problem of the last 90 days by date; on the right the verdict, what to try and the context of the chosen one.
-int cw=852,ch=622;const int left=36,listW=244;int right(){return cw-36;}int mainL(){return incidents.empty()&&!loading?left:left+listW+12;} // no problems: the verdict takes the whole width
+// ---- Layout (design pixels): on the left a month calendar with the days that had a problem lit and that month's problems under it; on the right the verdict, what to try and the context of the chosen one.
+int cw=852,ch=622;const int left=36,listW=302;int right(){return cw-36;}int mainL(){return left+listW+12;}
 std::vector<std::pair<Kind,int>> tally; // how often each kind happened (tiles over the list)
-RECT listRect(){return {left,24,left+listW,ch-80};}RECT listBody(){RECT r=listRect();return {r.left+8,r.top+(tally.size()>1?94:48),r.right-8,r.bottom-8};}
-RECT heroRect(){return {mainL(),24,right(),incidents.empty()&&!loading?252:276};}RECT pcRect(){RECT h=heroRect();return incidents.empty()?RECT{h.left+4,h.top+4,h.left+300,h.bottom-4}:RECT{h.left+8,h.top+14,h.left+206,h.bottom-54};}
+RECT listRect(){return {left,24,left+listW,ch-80};}RECT listBody(){RECT r=listRect();return {r.left+8,r.top+(tally.size()>1?368:326),r.right-8,r.bottom-8};}
+RECT listBox(){RECT r=listRect();return {r.left,r.top+288,r.right,r.bottom};} // only the problems stand in a box; the calendar over it floats on the page
+RECT heroRect(){return {mainL(),24,right(),incidents.empty()&&!loading?542:276};}RECT pcRect(){RECT h=heroRect();return incidents.empty()?RECT{h.left+20,h.top+56,h.right-20,h.top+266}:RECT{h.left+6,h.top+16,h.left+170,h.bottom-54};}
 RECT stepsRect(){return {mainL(),288,right(),434};}RECT contextRect(){return {mainL(),446,right(),542};}
 // The list: a heading per month, then a line per problem - the day in large, what happened, the time and the suspect (or the game).
 struct Item {int y,h,index;std::wstring text;}; // index -1: a month heading
-std::vector<Item> items;const int rowH=42,monthH=32;int listH=0;
+std::vector<Item> items;const int rowH=36;int listH=0;
 // The filter tiles over the list: everything, then the kinds that happened most (at most three), each with its number.
 Kind only=Kind::None;int tileHover=-1;
 Kind group(Kind k){return k==Kind::GameHang?Kind::GameCrash:k;} // a game that froze and one that closed are one tile
-RECT tileRect(int i){RECT r=listRect();int n=(int)tally.size()+1,w=(r.right-r.left-24-(n-1)*6)/n,x=r.left+12+i*(w+6);return {x,r.top+46,x+w,r.top+84};}
+RECT tileRect(int i){RECT r=listRect();int n=(int)tally.size()+1,w=(r.right-r.left-24-(n-1)*6)/n,x=r.left+12+i*(w+6);return {x,r.top+328,x+w,r.top+360};}
 int tileAt(POINT p){if(incidents.empty()||tally.size()<2)return -1;for(int i=0;i<=(int)tally.size();i++){RECT t=tileRect(i);if(PtInRect(&t,p))return i;}return -1;}
 wchar_t kindGlyph(Kind k){switch(k){case Kind::PowerLoss:return 0xE7E8;case Kind::BugCheck:return 0xEB90;case Kind::GpuTimeout:return 0xE7F4;case Kind::Hardware:return 0xE950;case Kind::Disk:return 0xEDA2;case Kind::GameCrash:case Kind::GameHang:return 0xE7FC;default:return 0xE7BA;}}
 SYSTEMTIME local(Time t){FILETIME f={(DWORD)t,(DWORD)(t>>32)},l;SYSTEMTIME s={};FileTimeToLocalFileTime(&f,&l);FileTimeToSystemTime(&l,&s);return s;}
 std::wstring dateText(const SYSTEMTIME& s,DWORD flags,const wchar_t* format){wchar_t b[64]={};GetDateFormatEx(uiLocale(),flags,&s,format,b,64,nullptr);return b;}
 std::wstring clockText(const SYSTEMTIME& s){wchar_t b[32]={};GetTimeFormatEx(uiLocale(),TIME_NOSECONDS,&s,nullptr,b,32);return b;}
-void buildList(){items.clear();int y=0,month=-1;for(int i=0;i<(int)incidents.size();i++){if(only!=Kind::None&&group(incidents[i].kind)!=only)continue;SYSTEMTIME s=local(incidents[i].time);int m=s.wYear*12+s.wMonth;if(m!=month){month=m;items.push_back({y,monthH,-1,dateText(s,DATE_YEARMONTH,nullptr)});y+=monthH;}items.push_back({y,rowH,i,L""});y+=rowH;}listH=y;}
+// ---- The calendar: one month, every day of it; a day with a problem carries its colour and the kinds, the others stay grey.
+int ymd(const SYSTEMTIME& s){return s.wYear*10000+s.wMonth*100+s.wDay;}
+struct Day {int severity=0;std::vector<Kind> kinds;std::vector<int> list;};std::map<int,Day> days;int month=0,calHover=0; // month: year*12+month-1; calHover: a lit day (yyyymmdd), -1 / -2 the arrows
+double calAt0=0;int calDir=0; // the month sliding in (180 ms)
+SYSTEMTIME today(){SYSTEMTIME s;GetLocalTime(&s);return s;}
+int monthOf(const SYSTEMTIME& s){return s.wYear*12+s.wMonth-1;}int monthNow(){return monthOf(today());}
+int monthFirst(){FILETIME f;GetSystemTimeAsFileTime(&f);return monthOf(local((((Time)f.dwHighDateTime<<32)|f.dwLowDateTime)-90*1440*minute));}
+SYSTEMTIME dayOf(int m,int d){SYSTEMTIME s={};s.wYear=(WORD)(m/12);s.wMonth=(WORD)(m%12+1);s.wDay=(WORD)d;FILETIME f;if(SystemTimeToFileTime(&s,&f))FileTimeToSystemTime(&f,&s);return s;} // also fills the weekday
+int daysIn(int m){int y=m/12,k=m%12+1;return k==2?(y%4==0&&(y%100||y%400==0)?29:28):k==4||k==6||k==9||k==11?30:31;}
+int weekStart(){DWORD v=6;GetLocaleInfoEx(uiLocale(),LOCALE_IFIRSTDAYOFWEEK|LOCALE_RETURN_NUMBER,(LPWSTR)&v,2);return ((int)v+1)%7;} // 0 = Sunday
+const int calTitle=24,calGrid=72; // middle of the year and month, top of the days (from the list's top)
+int calLead(){return ((int)dayOf(month,1).wDayOfWeek-weekStart()+7)%7;}
+// The arrows stand over the first and the last column, on the line of the title between them.
+RECT calArrow(int side){RECT r=listRect();const double w=(r.right-r.left)/7.0;int x=(int)std::lround(side<0?r.left+w/2:r.right-w/2),y=r.top+calTitle;return {x-15,y-15,x+15,y+15};}
+// Five weeks get taller rows than six: the month always fills the same height.
+RECT calCell(int i){RECT r=listRect();const double w=(r.right-r.left)/7.0;const int weeks=std::max(5,(calLead()+daysIn(month)+6)/7);const double h=212.0/weeks;int cx=(int)std::lround(r.left+(i%7+.5)*w),cy=(int)std::lround(r.top+calGrid+(i/7+.5)*h),q=(int)std::min(20.0,h/2);return {cx-q,cy-q,cx+q,cy+q};}
+int calHit(POINT p){if(incidents.empty())return 0;for(int s:{-1,1}){RECT a=calArrow(s);if(PtInRect(&a,p))return (s<0?month>monthFirst():month<monthNow())?(s<0?-1:-2):0;}
+    for(int d=1,lead=calLead();d<=daysIn(month);d++){RECT c=calCell(lead+d-1);if(PtInRect(&c,p)){int k=(month/12)*10000+(month%12+1)*100+d;return days.count(k)?k:0;}}return 0;}
+void buildList(){items.clear();days.clear();int y=0;for(int i=0;i<(int)incidents.size();i++){auto& c=incidents[i];if(only!=Kind::None&&group(c.kind)!=only)continue;SYSTEMTIME s=local(c.time);auto& d=days[ymd(s)];d.severity=std::max(d.severity,c.severity);d.list.push_back(i);
+        if(std::find(d.kinds.begin(),d.kinds.end(),group(c.kind))==d.kinds.end())d.kinds.push_back(group(c.kind));
+        if(monthOf(s)==month){items.push_back({y,rowH,i,L""});y+=rowH;}}listH=y;}
+void showMonth(int m){m=std::clamp(m,monthFirst(),monthNow());if(m==month)return;calDir=m>month?1:-1;month=m;calAt0=dlssui::nowMs();buildList();listY=0;if(page)SetTimer(page,21,10,nullptr);}
 void countKinds(){tally.clear();only=Kind::None;for(auto& c:incidents){Kind k=group(c.kind);auto f=std::find_if(tally.begin(),tally.end(),[&](auto& t){return t.first==k;});if(f==tally.end())tally.push_back({k,1});else f->second++;}
     std::stable_sort(tally.begin(),tally.end(),[](auto& a,auto& b){return a.second>b.second;});if(tally.size()>3)tally.resize(3);}
 int listMax(){RECT b=listBody();return std::max(0,listH-(int)(b.bottom-b.top));}
-void showChosen(){RECT b=listBody();int h=b.bottom-b.top;for(size_t k=0;k<items.size();k++)if(items[k].index==sel){int top=items[k].y-(k&&items[k-1].index<0?monthH:0);if(top<listY)listY=top;if(items[k].y+rowH>listY+h)listY=items[k].y+rowH-h;}listY=std::clamp(listY,0,listMax());}
+void showChosen(){if(auto c=current())showMonth(monthOf(local(c->time)));RECT b=listBody();int h=b.bottom-b.top;for(auto& i:items)if(i.index==sel){if(i.y<listY)listY=i.y;if(i.y+rowH>listY+h)listY=i.y+rowH-h;}listY=std::clamp(listY,0,listMax());}
 int listAt(POINT p){RECT b=listBody();if(!PtInRect(&b,p)||(listMax()&&p.x>b.right-10))return -1;int y=p.y-b.top+listY;for(auto& i:items)if(i.index>=0&&y>=i.y&&y<i.y+i.h)return i.index;return -1;}
 bool listBar(RECT& track,RECT& thumb){if(!listMax())return false;RECT b=listBody();track={b.right-10,b.top,b.right+6,b.bottom};int h=b.bottom-b.top,bar=std::max(36,h*h/listH),y=b.top+(h-bar)*listY/listMax();thumb={b.right-1,y,b.right+3,y+bar};return true;}
 // The program in use when it happened: the crashed game itself, a game crash of this list within 10 minutes, else the
@@ -155,7 +177,7 @@ void loaded(stabcollect::Result* r){loading=false;denied=r->denied;collectError=
 #ifdef BLUEASH_TT
     ttEvents(r->events);
 #endif
-    lastEvents=r->events;power=r->power;incidents=build(r->events,stabcollect::utcOffset(),power);sel=incidents.empty()?-1:0;
+    lastEvents=r->events;power=r->power;incidents=build(r->events,stabcollect::utcOffset(),power);sel=incidents.empty()?-1:0;month=monthNow();calDir=0;
     if(wantTime){long long best=-1;for(int i=0;i<(int)incidents.size();i++){long long d=(long long)incidents[i].time-(long long)wantTime;if(d<0){d=-d;}if(d<=60*(long long)minute&&(best<0||d<best)){best=d;sel=i;}}wantTime=0;}
     countKinds();buildList();listY=0;showChosen();
     if(!incidents.empty())for(auto& c:incidents)if(c.boot){saveString(configPath,L"StabilitySeen",std::to_wstring(c.boot));break;}
@@ -189,7 +211,7 @@ bool partPicture(HDC dc,Part p,RECT r){static Gdiplus::Bitmap* pics[5]={};static
         if(st){Gdiplus::Bitmap tmp(st);if(tmp.GetLastStatus()==Gdiplus::Ok){int w=tmp.GetWidth(),k=tmp.GetHeight();pics[i]=new Gdiplus::Bitmap(w,k,PixelFormat32bppPARGB);Gdiplus::Graphics c(pics[i]);c.DrawImage(&tmp,0,0,w,k);}st->Release();}} /* copied: a GDI+ image keeps reading its source */
     auto* b=pics[i];if(!b)return false;float w=(float)(r.right-r.left),h=(float)(r.bottom-r.top),k=std::min(w/b->GetWidth(),h/b->GetHeight()),bw=b->GetWidth()*k,bh=b->GetHeight()*k;
     Gdiplus::Graphics g(dc);g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);g.DrawImage(b,Gdiplus::RectF(r.left+(w-bw)/2,r.top+(h-bh)/2,bw,bh));return true;}
-void picture(HDC dc,const Incident* c,COLORREF col){RECT r=pcRect();int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;painting::glow(dc,{cx-140,cy-104,cx+140,cy+104},col,64);
+void picture(HDC dc,const Incident* c,COLORREF col){RECT r=pcRect();int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2;{RECT h=heroRect();int keep=SaveDC(dc);IntersectClipRect(dc,h.left+1,h.top+1,h.right-1,h.bottom-1);painting::glow(dc,{cx-140,cy-104,cx+140,cy+104},col,64);RestoreDC(dc,keep);} /* stays on its card: the calendar beside it has no box to cover the light */
     if(c&&partPicture(dc,suspect(*c).part,{r.left+20,r.top+16,r.right-20,r.bottom-16}))return;
     RECT t={cx-58,cy-58,cx+58,cy+58};roundBox(dc,t,painting::mixColor(rowFill,col,.14),painting::mixColor(rowFill,col,.60),116);RECT in={cx-34,cy-34,cx+34,cy+34};std::wstring n=c?suspect(*c).name:L"";
     if(n==L"BlueAsh"&&painting::drawLogo(dc,in,false))return;
@@ -201,21 +223,51 @@ int pillWidth(HDC dc,const std::wstring& text){auto o=SelectObject(dc,captionFon
 void choose(int i){if(i<0||i>=(int)incidents.size()||i==sel)return;sel=i;status.clear();showChosen();showButtons();}
 // The day and weekday in the order the language writes them.
 std::wstring dayText(const SYSTEMTIME& s){std::wstring l=i18n::languageCode();return dateText(s,0,l==L"ko"?L"d'일' ddd":l==L"ja"||l==L"zh-CN"||l==L"zh-TW"?L"d'日' ddd":L"ddd d");}
-void paintList(HDC dc){RECT r=listRect(),b=listBody();roundBox(dc,r,rowFill,rowFill,18);
-    wchar_t n[96];swprintf(n,96,i18n::text(L"문제 %d건"),(int)incidents.size());textAt(dc,n,{r.left+16,r.top+10,r.right-12,r.top+38},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-    int nw=textWidth(dc,sectionFont,n);textAt(dc,L"최근 90일",{r.left+26+nw,r.top+12,r.right-14,r.top+38},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+// A day with a problem is an orb: light from its middle, a thin ring, and round the chosen one four arcs like a sight.
+void calOrb(HDC dc,RECT c,COLORREF col,double k,bool on,bool hv){if(!painting::token)return;Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    const float x=(c.left+c.right)/2.f,y=(c.top+c.bottom)/2.f,R=(c.right-c.left)/2.f-(on?3.5f:2.f);auto a=[&](double v){return Gdiplus::Color((BYTE)std::clamp(v*k,0.0,255.0),GetRValue(col),GetGValue(col),GetBValue(col));};
+    {Gdiplus::GraphicsPath p;p.AddEllipse(x-R,y-R,2*R,2*R);Gdiplus::PathGradientBrush b(&p);b.SetCenterColor(a(on?215:hv?120:58));Gdiplus::Color edge=a(on?90:hv?50:22);int n=1;b.SetSurroundColors(&edge,&n);g.FillPath(&b,&p);}
+    Gdiplus::Pen ring(a(on?255:hv?225:150),1.2f);g.DrawEllipse(&ring,x-R,y-R,2*R,2*R);
+    if(on){const float q=R+3.4f;Gdiplus::Pen arc(a(200),1.3f);arc.SetStartCap(Gdiplus::LineCapRound);arc.SetEndCap(Gdiplus::LineCapRound);for(int i=0;i<4;i++)g.DrawArc(&arc,x-q,y-q,2*q,2*q,(float)(i*90+22),46.f);}}
+// The calendar has no box and no cells: everything stands on the page itself, on one axis per column. The month is in the middle
+// between its arrows over a line of light; a day with a problem is an orb with its number and its kind in it.
+void paintCalendar(HDC dc,RECT r){
+    double e=calDir?std::min(1.0,(dlssui::nowMs()-calAt0)/180):1;e=1-(1-e)*(1-e)*(1-e);int dx=(int)std::lround((1-e)*18*calDir);auto in=[&](COLORREF c){return painting::mixColor(panel,c,e);}; // a new month slides in
+    const int mid=(r.left+r.right)/2,ty=r.top+calTitle;
+    // "2026년 12월": the year quieter than the month, in whatever order the language writes them.
+    {std::wstring t=dateText(dayOf(month,1),DATE_YEARMONTH,nullptr),year=std::to_wstring(month/12);size_t at=t.find(year),end=at==std::wstring::npos?0:at+year.size();if(at!=std::wstring::npos)while(end<t.size()&&t[end]!=L' '&&t[end]>127)end++; /* 年, 년 belong to the number */
+        if(at==std::wstring::npos){at=0;}
+        const std::wstring part[3]={t.substr(0,at),t.substr(at,end-at),t.substr(end)};auto of=SelectObject(dc,sectionFont);int w[3],all=0;for(int i=0;i<3;i++){SIZE z={};GetTextExtentPoint32W(dc,part[i].c_str(),(int)part[i].size(),&z);w[i]=z.cx;all+=z.cx;}SelectObject(dc,of);
+        int x=mid-all/2+dx;for(int i=0;i<3;i++){if(w[i])textAt(dc,part[i],{x,ty-16,x+w[i]+2,ty+16},sectionFont,in(i==1?RGB(132,152,204):RGB(255,255,255)),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOCLIP);x+=w[i];}}
+    for(int s:{-1,1}){RECT a=calArrow(s);bool can=!incidents.empty()&&(s<0?month>monthFirst():month<monthNow()),hv=can&&calHover==(s<0?-1:-2);if(hv)painting::glow(dc,{a.left-8,a.top-8,a.right+8,a.bottom+8},blue,120);
+        painting::circle(dc,a,painting::mixColor(panel,blue,hv?.42:can?.12:.03),painting::mixColor(panel,RGB(120,156,255),hv?.95:can?.42:.13),1.2f);inkCenter(dc,std::wstring(1,s<0?0xE76B:0xE76C),a,smallerFont(iconFont,6),hv?RGB(255,255,255):can?RGB(190,206,250):painting::mixColor(panel,muted,.3));}
+    if(painting::token){Gdiplus::Graphics g(dc);auto beam=[&](float x0,float x1,int strength){Gdiplus::LinearGradientBrush b(Gdiplus::PointF(x0-1,0),Gdiplus::PointF(x1+1,0),Gdiplus::Color(0,0,0,0),Gdiplus::Color(0,0,0,0));Gdiplus::Color c[3]={Gdiplus::Color(0,96,140,255),Gdiplus::Color((BYTE)strength,120,160,255),Gdiplus::Color(0,96,140,255)};Gdiplus::REAL at[3]={0,.5f,1};b.SetInterpolationColors(c,at,3);g.FillRectangle(&b,x0,(float)(r.top+46),x1-x0,1.f);};beam((float)r.left,(float)r.right,90);beam((float)mid-46,(float)mid+46,255);}
+    int first=weekStart(),lead=calLead(),n=daysIn(month),now=ymd(today()),chosenDay=current()?ymd(local(current()->time)):0;
+    for(int i=0;i<7;i++){wchar_t w[24]={};GetLocaleInfoEx(uiLocale(),LOCALE_SSHORTESTDAYNAME1+(first+i+6)%7,w,24);RECT c=calCell(i);textAt(dc,w,{c.left-3,r.top+52,c.right+3,r.top+70},captionFont,RGB(98,122,184),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+    int keep=SaveDC(dc);IntersectClipRect(dc,r.left-4,r.top+calGrid-4,r.right+4,listBox().top);
+    for(int d=1;d<=n;d++){RECT c=calCell(lead+d-1);OffsetRect(&c,dx,0);int k=(month/12)*10000+(month%12+1)*100+d,cy=(c.top+c.bottom)/2;auto it=days.find(k);const std::wstring t=std::to_wstring(d);
+        if(it==days.end()){if(k==now){RECT q=c;InflateRect(&q,-3,-3);painting::circle(dc,q,in(painting::mixColor(panel,blue,.26)),in(blue),1.3f);}inkCenter(dc,t,c,k==now?smallBold:smallFont,in(k==now?RGB(214,226,255):painting::mixColor(panel,RGB(170,186,226),k>now?.24:.62)));continue;}
+        COLORREF col=severityColor(it->second.severity);bool on=k==chosenDay,hv=k==calHover;if(on||hv)painting::glow(dc,{c.left-12,c.top-12,c.right+12,c.bottom+12},col,(BYTE)std::lround((on?120:70)*e));
+        calOrb(dc,c,col,e,on,hv);inkCenter(dc,t,{c.left,cy-14,c.right,cy},smallBold,in(on||hv?RGB(255,255,255):painting::mixColor(col,RGB(255,255,255),.72)));
+        // What it was, on the same axis under the number; two kinds stand side by side around it.
+        COLORREF sign=in(on?RGB(255,255,255):painting::mixColor(col,RGB(255,255,255),.2));const int m=std::min<int>(2,(int)it->second.kinds.size()),x0=(c.left+c.right)/2;for(int i=0;i<m;i++){int x=m==1?x0:x0+(i?7:-7);RECT q={x-7,cy+1,x+7,cy+13};Kind what=it->second.kinds[i];if(what==Kind::GameCrash)painting::gamepad(dc,{x-6,cy+2,x+6,cy+12},sign,1.1f);else inkCenter(dc,std::wstring(1,kindGlyph(what)),q,smallerFont(iconFont,8),sign);}}
+    RestoreDC(dc,keep);}
+void paintList(HDC dc){RECT r=listRect(),b=listBody();paintCalendar(dc,r);if(incidents.empty())return;
+    roundBox(dc,listBox(),rowFill,rowFill,18);r.top=listBox().top-4;
+    wchar_t n[96];swprintf(n,96,i18n::text(L"문제 %d건"),(int)incidents.size());textAt(dc,n,{r.left+16,r.top+10,r.right-12,r.top+38},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    int nw=textWidth(dc,smallBold,n);textAt(dc,L"최근 90일",{r.left+26+nw,r.top+10,r.right-14,r.top+38},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     if(tally.size()>1)for(int i=0;i<=(int)tally.size();i++){RECT t=tileRect(i);bool on=i?only==tally[i-1].first:only==Kind::None;COLORREF back=on?tint:painting::mixColor(rowFill,well,i==tileHover?1:.55),k=on?ink:muted;roundBox(dc,t,back,back,14);
         std::wstring num=std::to_wstring(i?tally[i-1].second:(int)incidents.size());if(!i){textAt(dc,L"전체",{t.left+3,t.top,t.right-3,t.bottom},smallBold,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);continue;}
         int w=textWidth(dc,smallBold,num.c_str()),x=(t.left+t.right-w-22)/2;glyph(dc,kindGlyph(tally[i-1].first),{x-2,t.top,x+18,t.bottom},iconFont,on?RGB(157,178,255):muted);textAt(dc,num,{x+22,t.top,t.right,t.bottom},smallBold,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}
     int keep=SaveDC(dc);IntersectClipRect(dc,b.left,b.top,b.right+6,b.bottom);int R=b.right-(listMax()?8:0);
     for(auto& i:items){int y=b.top+i.y-listY;if(y+i.h<b.top||y>b.bottom)continue;
-        if(i.index<0){textAt(dc,i.text,{b.left+8,y+8,R,y+i.h},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);continue;}
         // One line a problem: what kind (its icon, in the colour of how bad it was), what happened, the day.
         auto& c=incidents[i.index];bool on=i.index==sel;RECT q={b.left,y+1,R,y+i.h-1};if(on||i.index==hover){COLORREF back=on?tint:painting::mixColor(rowFill,well,.7);roundBox(dc,q,back,back,14);}
         COLORREF col=severityColor(c.severity);int cy=(q.top+q.bottom)/2;painting::circle(dc,{q.left+8,cy-14,q.left+36,cy+14},painting::mixColor(on?tint:rowFill,col,.20),CLR_NONE);
         if(c.kind==Kind::GameCrash||c.kind==Kind::GameHang)painting::gamepad(dc,{q.left+14,cy-6,q.left+30,cy+7},col,1.3f);else glyph(dc,kindGlyph(c.kind),{q.left+8,cy-14,q.left+36,cy+14},smallerFont(iconFont,4),col);
         std::wstring day=dayText(local(c.time));int dw=textWidth(dc,captionFont,day.c_str());textAt(dc,day,{q.right-10-dw,q.top,q.right-6,q.bottom},captionFont,on?RGB(190,204,240):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
         textAt(dc,happened(c),{q.left+46,q.top,q.right-16-dw,q.bottom},on?smallBold:smallFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+    if(items.empty()&&!incidents.empty())textAt(dc,L"이 달에는 찾은 문제가 없습니다",{b.left+6,b.top,b.right-6,b.top+60},smallFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     // the list fades out where it goes on
     if(painting::token){Gdiplus::Graphics g(dc);auto fade=[&](int y0,int y1,bool down){Gdiplus::Color solid(255,GetRValue(rowFill),GetGValue(rowFill),GetBValue(rowFill)),clear(0,GetRValue(rowFill),GetGValue(rowFill),GetBValue(rowFill));Gdiplus::Rect q(b.left,y0,R-b.left,y1-y0);Gdiplus::LinearGradientBrush br(Gdiplus::Point(0,y0-1),Gdiplus::Point(0,y1+1),down?clear:solid,down?solid:clear);g.FillRectangle(&br,q);};
         if(listY<listMax())fade(b.bottom-34,b.bottom,true);
@@ -224,11 +276,11 @@ void paintList(HDC dc){RECT r=listRect(),b=listBody();roundBox(dc,r,rowFill,rowF
 // Height of wrapped text in a width (what textAt draws with DT_WORDBREAK).
 int textHeight(HDC dc,const std::wstring& t,HFONT f,int width){std::wstring s=i18n::text(t);auto o=SelectObject(dc,f);std::wstring w=wrapWords(dc,s,width);RECT m={0,0,width,0};DrawTextW(dc,w.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);SelectObject(dc,o);return m.bottom;}
 void paintDetail(HDC dc,const Incident& c){
-    RECT h=heroRect();COLORREF sc=severityColor(c.severity);roundBox(dc,h,rowFill,painting::mixColor(line,sc,.45),18);picture(dc,&c,sc);int x=h.left+222,w=h.right-18;
+    RECT h=heroRect();COLORREF sc=severityColor(c.severity);roundBox(dc,h,rowFill,painting::mixColor(line,sc,.45),18);picture(dc,&c,sc);int x=h.left+184,w=h.right-16;
     // Verdict: when and in what, the suspect in large letters, what happened, why.
     std::wstring t=when(c.time),prog=programAt(c,rows);if(!prog.empty())t+=L" · "+prog;
     textAt(dc,t,{x,h.top+16,w,h.top+38},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    {std::wstring sure=std::wstring(i18n::text(L"원인 확신"))+L" · "+i18n::text(levelWord(c.causeSure));COLORREF k=c.causeSure==Level::High?good:c.causeSure==Level::Medium?amber:muted;int pw=std::min(196,pillWidth(dc,sure)),mid=(pcRect().left+pcRect().right)/2;RECT p={mid-pw/2,h.bottom-44,mid-pw/2+pw,h.bottom-18};roundBox(dc,p,painting::mixColor(panel,k,.16),painting::mixColor(panel,k,.55),26);textAt(dc,sure,{p.left+8,p.top,p.right-8,p.bottom},captionFont,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);} // how sure, under the picture
+    {std::wstring sure=std::wstring(i18n::text(L"원인 확신"))+L" · "+i18n::text(levelWord(c.causeSure));COLORREF k=c.causeSure==Level::High?good:c.causeSure==Level::Medium?amber:muted;int pw=std::min(168,pillWidth(dc,sure)),mid=(pcRect().left+pcRect().right)/2;RECT p={mid-pw/2,h.bottom-44,mid-pw/2+pw,h.bottom-18};roundBox(dc,p,painting::mixColor(panel,k,.16),painting::mixColor(panel,k,.55),26);textAt(dc,sure,{p.left+8,p.top,p.right-8,p.bottom},captionFont,k,DT_CENTER|DT_VCENTER|DT_SINGLELINE);} // how sure, under the picture
     textAt(dc,L"가장 의심되는 곳",{x,h.top+44,w,h.top+64},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
     textAt(dc,suspect(c).name,{x-1,h.top+62,w,h.top+112},hugeFont,sc,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
     HFONT tf=textHeight(dc,c.title,sectionFont,w-x)>30?smallBold:sectionFont;int th=std::min(44,textHeight(dc,c.title,tf,w-x));textAt(dc,c.title,{x,h.top+118,w,h.top+120+th},tf,ink,DT_LEFT|DT_WORDBREAK);
@@ -251,7 +303,8 @@ void paintDetail(HDC dc,const Incident& c){
         textAt(dc,info,{lx+26,ly+26,w-pad,ly+46},said?smallBold:captionFont,said?ink:muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         if(said)ly+=4;
         int cx=lx+26;textAt(dc,L"내 파워",{cx,ly+52,cx+90,ly+76},captionFont,mint,DT_LEFT|DT_VCENTER|DT_SINGLELINE);{auto o=SelectObject(dc,captionFont);SIZE z{};const wchar_t* lab=i18n::text(L"내 파워");GetTextExtentPoint32W(dc,lab,(int)wcslen(lab),&z);SelectObject(dc,o);cx+=z.cx+12;}
-        for(int v:psuChoices){std::wstring t=std::to_wstring(v)+L"W";int cwid2=pillWidth(dc,t)-8;RECT r={cx,ly+51,cx+cwid2,ly+77};if(r.right>w-pad)break;bool on=power.psu==v;bool low=v<c.need;
+        int trim=8;{int all=-5,n=0;for(int v:psuChoices){all+=pillWidth(dc,std::to_wstring(v)+L"W")-8+5;n++;}int over=cx+all-(w-pad);if(over>0&&n)trim+=std::min(10,(over+n-1)/n);} /* a long label: narrower chips, so the last size stays */
+        for(int v:psuChoices){std::wstring t=std::to_wstring(v)+L"W";int cwid2=pillWidth(dc,t)-trim;RECT r={cx,ly+51,cx+cwid2,ly+77};if(r.right>w-pad)break;bool on=power.psu==v;bool low=v<c.need;
             roundBox(dc,r,on?(low?painting::mixColor(panel,danger,.35):blue):rowFill,on?(low?danger:blue):(low?painting::mixColor(panel,danger,.45):line),26);
             textAt(dc,t,r,captionFont,on?RGB(255,255,255):low?painting::mixColor(mint,danger,.45):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);psuChips.push_back({r,v});cx=r.right+5;}
         return;}
@@ -261,18 +314,19 @@ void paintDetail(HDC dc,const Incident& c){
     else s=i18n::text(L"오류 직전 측정 기록 없음");
     textAt(dc,s,{lx,ly+26,w-pad,ly+46},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     auto chg=changesBefore(c);textAt(dc,chg.empty()?std::wstring(i18n::text(L"최근 BlueAsh에서 바꾼 설정"))+L": "+i18n::text(L"없음"):std::wstring(i18n::text(L"최근 BlueAsh에서 바꾼 설정"))+L": "+chg.front().label+L" ("+when(chg.front().time)+L")",{lx,ly+48,w-pad,ly+68},captionFont,chg.empty()?muted:amber,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+bool listOnly=false; // only the calendar and its list are asked for (a pointer moving over it, a month sliding in)
 void paint(HDC dc){
-    if(loading){COLORREF hi=RGB(40,62,112);for(RECT r:{listRect(),heroRect(),stepsRect(),contextRect()})painting::skeleton(dc,r,16,left,right(),rowFill,hi);
+    if(loading){COLORREF hi=RGB(40,62,112);for(RECT r:{listBox(),heroRect(),stepsRect(),contextRect()})painting::skeleton(dc,r,16,left,right(),rowFill,hi);
         textAt(dc,L"Windows 기록을 확인하는 중…",heroRect(),smallFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;}
     if(tech){
         for(int i=0;i<6;i++){RECT r=tabRect(i);bool on=i==tab;roundBox(dc,r,on?blue:rowFill,on?blue:line,12);textAt(dc,tabName(i),r,smallBold,on?RGB(255,255,255):mint,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
         paintTech(dc);}
-    else if(incidents.empty()){RECT h=heroRect();roundBox(dc,h,rowFill,denied?line:painting::mixColor(line,good,.45),18);picture(dc,nullptr,denied?muted:good);int x=h.left+316,w=h.right-22;
-        textAt(dc,L"최근 90일",{x,h.top+36,w,h.top+58},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        if(!denied)textAt(dc,L"문제 없음",{x-1,h.top+54,w,h.top+104},hugeFont,good,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        textAt(dc,denied?L"Windows 기록을 읽을 권한이 없습니다":L"최근 90일 동안 Windows 기록에서 찾은 문제가 없습니다",{x,h.top+108,w,h.top+150},smallBold,ink,DT_LEFT|DT_WORDBREAK);
-        textAt(dc,L"기록이 없다고 PC에 문제가 전혀 없다는 뜻은 아닙니다. Windows가 기록을 남기기 전에 꺼지면 기록이 남지 않을 수 있습니다.",{x,h.top+152,w,h.bottom-12},smallFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);}
-    else{if(auto c=current())paintDetail(dc,*c);paintList(dc);}
+    else if(incidents.empty()){RECT h=heroRect();roundBox(dc,h,rowFill,denied?line:painting::mixColor(line,good,.45),18);picture(dc,nullptr,denied?muted:good);int x=h.left+36,w=h.right-36;
+        textAt(dc,L"최근 90일",{x,h.top+286,w,h.top+308},smallFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        if(!denied)textAt(dc,L"문제 없음",{x,h.top+306,w,h.top+358},hugeFont,good,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        textAt(dc,denied?L"Windows 기록을 읽을 권한이 없습니다":L"최근 90일 동안 Windows 기록에서 찾은 문제가 없습니다",{x,h.top+366,w,h.top+410},smallBold,ink,DT_CENTER|DT_WORDBREAK);
+        textAt(dc,L"기록이 없다고 PC에 문제가 전혀 없다는 뜻은 아닙니다. Windows가 기록을 남기기 전에 꺼지면 기록이 남지 않을 수 있습니다.",{x,h.top+418,w,h.bottom-12},smallFont,muted,DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS);paintList(dc);}
+    else{auto c=current();if(c&&!listOnly)paintDetail(dc,*c);paintList(dc);}
     if(tech&&!status.empty())textAt(dc,status,statusRect(),smallFont,amber,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
@@ -282,25 +336,27 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         int w=(816-36-5*10)/6;const wchar_t* names[]={L"오류 코드 복사",L"검색어 복사",L"웹에서 검색",L"Microsoft 문서",L"이벤트 뷰어",L"내보내기"};const int ids[]={504,505,506,507,510,508};for(int i=0;i<6;i++)pageButton(h,i18n::text(names[i]),36+i*(w+10),556,w,ids[i]);
         pageButton(h,i18n::text(L"‹ 쉬운 설명"),36,500,150,511);
         if(!hugeFont)hugeFont=CreateFontW(-40,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,i18n::fontFamily());
-        hover=-1;
+        hover=-1;calHover=0;month=monthNow();calDir=0;
         if(!mono)mono=CreateFontW(-13,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,FIXED_PITCH,L"Consolas");
         place();scan();return 0;}
     case WM_SIZE:place();return 0;
     case WM_APP+231:{std::unique_ptr<stabcollect::Result> r((stabcollect::Result*)lp);if((int)wp==scanGen)loaded(r.get());return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HDC m=CreateCompatibleDC(dc);HBITMAP b=CreateCompatibleBitmap(dc,std::max(1L,r.right),std::max(1L,r.bottom));auto o=SelectObject(m,b);
-        eraseCarbon(h,m);paint(m);BitBlt(dc,0,0,r.right,r.bottom,m,0,0,SRCCOPY);SelectObject(m,o);DeleteObject(b);DeleteDC(m);EndPaint(h,&ps);return 0;}
-    case WM_MOUSEWHEEL:if(tech){techTop=std::max(0,techTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));RECT r=techBox();InvalidateRect(h,&r,FALSE);return 0;}if(!loading&&listMax()){listY=std::clamp(listY-GET_WHEEL_DELTA_WPARAM(wp)*rowH*2/WHEEL_DELTA,0,listMax());hover=-1;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
+        listOnly=ps.rcPaint.right<=mainL();eraseCarbon(h,m);paint(m);listOnly=false;BitBlt(dc,ps.rcPaint.left,ps.rcPaint.top,ps.rcPaint.right-ps.rcPaint.left,ps.rcPaint.bottom-ps.rcPaint.top,m,ps.rcPaint.left,ps.rcPaint.top,SRCCOPY);SelectObject(m,o);DeleteObject(b);DeleteDC(m);EndPaint(h,&ps);return 0;}
+    case WM_TIMER:if(wp==21){if(dlssui::nowMs()-calAt0>200){calDir=0;KillTimer(h,21);}RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
+    case WM_MOUSEWHEEL:if(tech){techTop=std::max(0,techTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-3:3));RECT r=techBox();InvalidateRect(h,&r,FALSE);return 0;}{POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};ScreenToClient(h,&p);RECT q=listRect();q.bottom=listBox().top;if(!loading&&!incidents.empty()&&PtInRect(&q,p)){showMonth(month+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1));return 0;}} /* over the calendar: the month */
+        if(!loading&&listMax()){listY=std::clamp(listY-GET_WHEEL_DELTA_WPARAM(wp)*rowH*2/WHEEL_DELTA,0,listMax());hover=-1;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
     case WM_SETCURSOR:if((HWND)wp==h){POINT p;GetCursorPos(&p);ScreenToClient(h,&p);bool hand=false;
-            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else if(!loading){hand=listAt(p)>=0||tileAt(p)>=0;for(auto& q:psuChips)hand|=PtInRect(&q.first,p)!=FALSE;}
+            if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);hand|=PtInRect(&r,p)!=FALSE;}}else if(!loading){hand=listAt(p)>=0||tileAt(p)>=0||calHit(p)!=0;for(auto& q:psuChips)hand|=PtInRect(&q.first,p)!=FALSE;}
             {RECT tr,th;if(!loading&&(tech?techBar(tr,th):listBar(tr,th))&&PtInRect(&tr,p))hand=true;}
             if(hand){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}}break;
     // Scroll bars: press the thumb and drag; pressing the track jumps there and keeps dragging.
     case WM_MOUSEMOVE:if(drag){int y=(short)HIWORD(lp);RECT tr,th;
             if(drag==1&&listBar(tr,th)){int span=(tr.bottom-tr.top)-(th.bottom-th.top);listY=std::clamp(dragTop0+(y-dragY0)*listMax()/std::max(1,span),0,listMax());RECT r=listRect();InvalidateRect(h,&r,FALSE);return 0;}
             if(drag==2&&techBar(tr,th)){int n=(int)techLines.size(),vis=techVisible(),span=(tr.bottom-tr.top)-(th.bottom-th.top);techTop=std::clamp(dragTop0+(y-dragY0)*(n-vis)/std::max(1,span),0,n-vis);}InvalidateRect(h,nullptr,FALSE);return 0;}
-        if(!tech&&!loading){int d=listAt({(short)LOWORD(lp),(short)HIWORD(lp)}),k=tileAt({(short)LOWORD(lp),(short)HIWORD(lp)});if(d!=hover||k!=tileHover){hover=d;tileHover=k;RECT r=listRect();InvalidateRect(h,&r,FALSE);TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}}return 0;
-    case WM_MOUSELEAVE:if(hover>=0||tileHover>=0){hover=tileHover=-1;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
+        if(!tech&&!loading){int d=listAt({(short)LOWORD(lp),(short)HIWORD(lp)}),k=tileAt({(short)LOWORD(lp),(short)HIWORD(lp)}),q=calHit({(short)LOWORD(lp),(short)HIWORD(lp)});if(d!=hover||k!=tileHover||q!=calHover){hover=d;tileHover=k;calHover=q;RECT r=listRect();InvalidateRect(h,&r,FALSE);TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}}return 0;
+    case WM_MOUSELEAVE:if(hover>=0||tileHover>=0||calHover){hover=tileHover=-1;calHover=0;RECT r=listRect();InvalidateRect(h,&r,FALSE);}return 0;
     case WM_LBUTTONUP:if(drag){drag=0;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_CAPTURECHANGED:if(drag&&(HWND)lp!=h){drag=0;InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_LBUTTONDOWN:{POINT p={(short)LOWORD(lp),(short)HIWORD(lp)};
@@ -311,7 +367,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             drag=2;dragY0=p.y;dragTop0=techTop;SetCapture(h);InvalidateRect(h,nullptr,FALSE);return 0;}}
         if(tech){for(int i=0;i<6;i++){RECT r=tabRect(i);if(PtInRect(&r,p)&&i!=tab){tab=i;showButtons();}}}
         else{for(auto& q:psuChips)if(PtInRect(&q.first,p)){if(q.second!=power.psu)pickPsu(q.second);return 0;}
-            if(int k=tileAt(p);k>=0){only=k?tally[k-1].first:Kind::None;buildList();listY=0;bool shown=false;for(auto& i:items)shown|=i.index==sel;if(!shown)for(auto& i:items)if(i.index>=0){choose(i.index);break;}showChosen();RECT r=listRect();InvalidateRect(h,&r,FALSE);return 0;} /* one kind only; its newest is chosen */
+            if(int k=tileAt(p);k>=0){only=k?tally[k-1].first:Kind::None;buildList();listY=0;if(only!=Kind::None&&current()&&group(current()->kind)!=only)for(int i=0;i<(int)incidents.size();i++)if(group(incidents[i].kind)==only){choose(i);break;}showChosen();RECT r=listRect();InvalidateRect(h,&r,FALSE);return 0;} /* one kind only; its newest is chosen */
+            if(int k=calHit(p);k<0){showMonth(month+(k==-1?-1:1));return 0;}else if(k>0){auto& v=days[k].list;auto at=std::find(v.begin(),v.end(),sel);choose(at==v.end()||at+1==v.end()?v[0]:*(at+1));return 0;} /* pressed again: the day's next problem */
             choose(listAt(p));}return 0;}
     case WM_COMMAND:if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);const Incident* c=current();
         if(id==503)DestroyWindow(h);

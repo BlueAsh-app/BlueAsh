@@ -31,8 +31,9 @@ struct TarkovSetup{
     }
     bool showing(){return mainPage==1&&selectedGame==0&&issue!=0;}
     void place(){
-        struct R{int id,x,y,w,h;};static const R rows[]={{33,260,296,796,64},{133,1060,296,52,64},{37,260,362,796,64},{137,1060,362,52,64},{39,260,428,796,64},{139,1060,428,52,64},{46,260,494,852,64},{95,278,626,264,44},{96,554,626,264,44},{97,830,626,264,44}};
-        int d=issue?shift:0;for(auto& r:rows)if(HWND c=GetDlgItem(win,r.id))moveChild(c,{r.x,r.y+d,r.x+r.w,r.y+d+r.h},win);
+        struct R{int id,x,y,w,h;};static const R rows[]={{33,260,296,796,64},{133,1060,296,52,64},{37,260,362,796,64},{137,1060,362,52,64},{39,260,428,796,64},{139,1060,428,52,64},{46,260,494,852,64},{92,260,560,852,64}};
+        int d=issue?shift:0;for(int id:{95,96,97})if(HWND c=GetDlgItem(win,id))ShowWindow(c,mainPage==1&&selectedGame==0&&!d?SW_SHOW:SW_HIDE); /* the links make room for the card */
+        for(auto& r:rows)if(HWND c=GetDlgItem(win,r.id))moveChild(c,{r.x,r.y+d,r.x+r.w,r.y+d+r.h},win);
         if(HWND c=GetDlgItem(win,94)){ShowWindow(c,showing()?SW_SHOW:SW_HIDE);InvalidateRect(c,nullptr,FALSE);}
     }
     // Called every second (and when the page opens); the files and registry are read every 2 s while the page shows.

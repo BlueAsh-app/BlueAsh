@@ -21,7 +21,11 @@
 namespace dpi {
 inline double s=1;inline thread_local int raw=0;
 struct Raw {Raw(){raw++;}~Raw(){raw--;}};
-inline void init(){HDC d=(GetDC)(nullptr);int v=GetDeviceCaps(d,LOGPIXELSX);(ReleaseDC)(nullptr,d);s=v>0?v/96.0:1;}
+inline void init(){HDC d=(GetDC)(nullptr);int v=GetDeviceCaps(d,LOGPIXELSX);(ReleaseDC)(nullptr,d);s=v>0?v/96.0:1;
+#ifdef BLUEASH_TT
+    if(const char* z=getenv("BLUEASH_TT_SCALE"))s=atof(z); // the videos: a larger, sharper window
+#endif
+}
 inline int up(int v){return (int)std::lround(v*s);}
 inline int down(int v){return (int)std::floor(v/s+.5);}
 inline void up(RECT& r){r={up(r.left),up(r.top),up(r.right),up(r.bottom)};}
@@ -40,7 +44,10 @@ inline void setScale(HDC dc,bool on){if(!dc)return;if(on){SetGraphicsMode(dc,GM_
 inline HDC beginPaint(HWND h,PAINTSTRUCT* ps){HDC dc=(BeginPaint)(h,ps);if(dc&&virt(h)){setScale(dc,true);downOut(ps->rcPaint);}return dc;}
 inline HDC getDC(HWND h){HDC dc=(GetDC)(h);if(dc&&h&&virt(h))setScale(dc,true);return dc;}
 inline HDC getWindowDC(HWND h){HDC dc=(GetWindowDC)(h);if(dc&&virt(h))setScale(dc,true);return dc;}
-inline HBITMAP compatibleBitmap(HDC dc,int w,int h){if(scaledDc(dc)){HBITMAP b=(CreateCompatibleBitmap)(dc,std::max(1,(int)std::ceil(w*s)),std::max(1,(int)std::ceil(h*s)));if(b)scaled.insert(b);return b;}return (CreateCompatibleBitmap)(dc,w,h);}
+// Memory the pages are drawn in: a DIB section, not a device bitmap. GDI+ (every rounded box, ring and light) works in it directly;
+// from a device bitmap it copied the area out and back for each shape, which was most of the time of a frame.
+inline HBITMAP memoryBitmap(HDC dc,int w,int h){BITMAPINFO b={};b.bmiHeader={sizeof(BITMAPINFOHEADER),std::max(1,w),-std::max(1,h),1,32,BI_RGB,0,0,0,0,0};void* bits=nullptr;HBITMAP m=CreateDIBSection(dc,&b,DIB_RGB_COLORS,&bits,nullptr,0);return m?m:(CreateCompatibleBitmap)(dc,std::max(1,w),std::max(1,h));}
+inline HBITMAP compatibleBitmap(HDC dc,int w,int h){if(scaledDc(dc)){HBITMAP b=memoryBitmap(dc,(int)std::ceil(w*s),(int)std::ceil(h*s));if(b)scaled.insert(b);return b;}return memoryBitmap(dc,w,h);}
 inline HGDIOBJ selectObject(HDC dc,HGDIOBJ o){HGDIOBJ r=(SelectObject)(dc,o);if(o&&GetObjectType(o)==OBJ_BITMAP&&GetObjectType(dc)==OBJ_MEMDC){setScale(dc,scaled.count((HBITMAP)o)>0);}return r;}
 inline BOOL deleteObject(HGDIOBJ o){if(o&&GetObjectType(o)==OBJ_BITMAP)scaled.erase((HBITMAP)o);return (DeleteObject)(o);}
 // ---- Window geometry.
@@ -54,7 +61,14 @@ inline HWND createWindowEx(DWORD ex,LPCWSTR cls,LPCWSTR name,DWORD style,int x,i
 inline BOOL screenToClient(HWND h,POINT* p){bool v=virt(h);if(v)up(*p);BOOL ok=(ScreenToClient)(h,p);if(v)down(*p);return ok;}
 inline BOOL clientToScreen(HWND h,POINT* p){bool v=virt(h);if(v)up(*p);BOOL ok=(ClientToScreen)(h,p);if(v)down(*p);return ok;}
 inline int mapWindowPoints(HWND from,HWND to,POINT* p,UINT n){bool a=virt(from),b=virt(to);if(a)for(UINT i=0;i<n;i++)up(p[i]);int r=(MapWindowPoints)(from,to,p,n);if(b)for(UINT i=0;i<n;i++)down(p[i]);return r;}
-inline BOOL getCursorPos(POINT* p){BOOL ok=(GetCursorPos)(p);if(ok&&s!=1&&!raw)down(*p);return ok;}
+inline BOOL getCursorPos(POINT* p){BOOL ok=
+#ifdef BLUEASH_FILM
+    filmCursor(p);
+#else
+    (GetCursorPos)(p);
+#endif
+    if(ok&&s!=1&&!raw)down(*p);
+    return ok;}
 inline BOOL trackPopupMenu(HMENU m,UINT f,int x,int y,int res,HWND h,const RECT* r){if(s!=1&&!raw){x=up(x);y=up(y);}return (TrackPopupMenu)(m,f,x,y,res,h,r);}
 inline BOOL invalidateRect(HWND h,const RECT* r,BOOL e){if(r&&virt(h)){RECT c=*r;up(c);InflateRect(&c,1,1);return (InvalidateRect)(h,&c,e);}return (InvalidateRect)(h,r,e);}
 inline BOOL redrawWindow(HWND h,const RECT* r,HRGN g,UINT f){if(r&&virt(h)){RECT c=*r;up(c);InflateRect(&c,1,1);return (RedrawWindow)(h,&c,g,f);}return (RedrawWindow)(h,r,g,f);}

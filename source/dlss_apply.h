@@ -28,7 +28,10 @@ inline std::vector<std::pair<std::wstring,std::wstring>> readJournal(const std::
     size_t at=0;while(at<all.size()){size_t e=all.find(L'\n',at);if(e==std::wstring::npos)break;std::wstring l=all.substr(at,e-at);size_t t=l.find(L'\t');if(t!=std::wstring::npos)rows.push_back({l.substr(0,t),l.substr(t+1)});at=e+1;}return rows;}
 // Puts the journal's files back (backups over targets, new files deleted). Returns false if any file could not be restored.
 inline bool undo(const std::vector<std::pair<std::wstring,std::wstring>>& rows){bool ok=true;
-    for(auto it=rows.rbegin();it!=rows.rend();++it){if(it->second==L"d"){RemoveDirectoryW(it->first.c_str());continue;}if(it->second==L"-"){if(exists(it->first)&&!DeleteFileW(it->first.c_str()))ok=false;}
+    for(auto it=rows.rbegin();it!=rows.rend();++it){
+        if(it->first.size()>2&&it->first[1]==L':'&&!exists(it->first.substr(0,3))){ok=false;continue;} // its drive is not connected: keep the record for later
+        if(it->second==L"d"){RemoveDirectoryW(it->first.c_str());continue;}if(it->second==L"-"){if(exists(it->first)&&!DeleteFileW(it->first.c_str()))ok=false;}
+        else if(!exists(it->first.substr(0,it->first.find_last_of(L"\\/"))))continue; /* the game was uninstalled: nothing to put back */
         else if(!CopyFileW(it->second.c_str(),it->first.c_str(),FALSE))ok=false;}return ok;}
 // dir: this game's record folder (journal, backups). running: is the game running now (checked before anything is touched).
 inline std::wstring apply(const std::wstring& dir,const std::vector<Change>& changes,const std::function<bool()>& running,const std::function<void(int)>& progress={}){

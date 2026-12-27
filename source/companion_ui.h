@@ -16,14 +16,10 @@ void stopCompanion();void openCompanion(bool silent);
 // Like the price worker: the map/Discord helper starts hidden when Tarkov runs (CompanionAuto, default on)
 // and an auto-started one stops with the game unless the user enabled it permanently (CompanionEnabled).
 bool companionAutoStarted=false;ULONGLONG nextCompanionCheck=0,companionRetryAfter=0;
-// One process snapshot per 3 s, shared by the price worker and map helper checks (tarkovPid: that game process).
+// tarkovPid: the running game, as the process watch last saw it (proc_watch.h).
 DWORD tarkovPid=0,bsgLauncherPid=0; // bsgLauncherPid: the BSG launcher, so an elevated one is seen before the game starts
 bool tarkovProcess(){
- static ULONGLONG next=0;static bool last=false;ULONGLONG now=GetTickCount64();if(now<next)return last;next=now+3000;
- HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snapshot==INVALID_HANDLE_VALUE)return last=false;
- PROCESSENTRY32W entry={};entry.dwSize=sizeof(entry);bool found=false;
- bsgLauncherPid=0;if(Process32FirstW(snapshot,&entry))do{if(gameId(entry.szExeFile)==3){found=true;tarkovPid=entry.th32ProcessID;}else if(_wcsicmp(entry.szExeFile,L"BsgLauncher.exe")==0)bsgLauncherPid=entry.th32ProcessID;}while(Process32NextW(snapshot,&entry));
- if(!found){tarkovPid=0;}CloseHandle(snapshot);return last=found;
+ procs::ensure();bsgLauncherPid=procs::launcher;return (tarkovPid=procs::tarkov)!=0;
 }
 // The helpers run without a window: what PowerShell prints when it fails goes to %LOCALAPPDATA%\BlueAsh\<name>-error.log
 // (rewritten at every start) for the diagnostics file; standard output is dropped.
@@ -34,7 +30,7 @@ std::wstring helperLogPath(const wchar_t* name){auto p=companionStateFile();retu
 bool helperCrashed(DWORD code){return code!=0&&code!=0x40010004&&code!=0xC000013A&&code!=0xC000026B;} /* 0xC000026B: DLL init refused because Windows is logging off or shutting down */
 std::wstring helperLastError(const wchar_t* name,DWORD code){wchar_t c[32];swprintf(c,32,L"exit 0x%08X",(unsigned)code);std::wstring out=c;HANDLE f=CreateFileW(helperLogPath(name).c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return out;
  LARGE_INTEGER size={};GetFileSizeEx(f,&size);LONGLONG start=std::max<LONGLONG>(0,size.QuadPart-2048);SetFilePointer(f,(LONG)start,nullptr,FILE_BEGIN);std::string b(2048,0);DWORD n=0;ReadFile(f,&b[0],2048,&n,nullptr);CloseHandle(f);b.resize(n);
- while(!b.empty()&&(b.back()=='\n'||b.back()=='\r'||b.back()==' ')){b.pop_back();}size_t at=b.find_last_of('\n');std::string last=at==std::string::npos?b:b.substr(at+1);if(last.empty())return out;
+ while(!b.empty()&&(b.back()=='\n'||b.back()=='\r'||b.back()==' ')){b.pop_back();}size_t at=b.find_last_of('\n');std::string last=at==std::string::npos?b:b.substr(at+1);if(last.empty())return out+L" · ended from outside (no error written)"; /* End task or a security tool: the helper writes every error of its own first */
  int w=MultiByteToWideChar(CP_UTF8,0,last.data(),(int)last.size(),nullptr,0);std::wstring t(w,0);MultiByteToWideChar(CP_UTF8,0,last.data(),(int)last.size(),&t[0],w);return out+L" · "+t;}
 struct HelperIo {
  HANDLE err=INVALID_HANDLE_VALUE,out=INVALID_HANDLE_VALUE;

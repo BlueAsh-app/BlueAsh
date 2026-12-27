@@ -32,4 +32,9 @@ $hits=@(Match-Exits @('FPS 113 26 (I%L) | GPU 096 44 0C 1012MHz 0.800V 133 W 142
 Assert ($hits.Count -eq 0) ('performance overlay and stray numbers are not exits: '+($hits -join ', '))
 $hits=@(Match-Exits @('탈출지점02 7+1013','탈출지점 04 1012','달줄지점01 00「ms V-Ex') $bunker)
 Assert ($hits.Count -eq 3) ('exit rows still match (code, Dorms read as 00「ms): '+($hits -join ', '))
+# Names only the Korean game uses (report #69): the row lights the map's marker, and only that one.
+$scav=@('ZB-1011','Old Gas Station Gate','Railroad to Milbase','Gate Near Medblock','Boiler Room Basement (Co-op)')|%{[pscustomobject]@{Name=$_}}
+$hits=@(Match-Exits @('게임종료1 Railroad To Military Base','게임종료02 Old Gas Station Gate','게임종료03 Factory Far Corner','게임종료4 Warehouse 17') $scav)
+Assert (($hits -join '|') -eq 'Railroad to Milbase|Old Gas Station Gate|ZB-1011|Gate Near Medblock') ('other names of the Korean game: '+($hits -join ', '))
+Assert ([ModePulse.ExitMatch]::GameName('ZB-1011','SCAV') -eq 'Factory Far Corner' -and [ModePulse.ExitMatch]::GameName('ZB-1011','PMC') -eq '') 'the PMC exit keeps its own name'
 'PASS: webhook restriction, notice state classification, extraction-name matching (OCR-tolerant)'

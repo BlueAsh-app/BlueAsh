@@ -3,9 +3,12 @@
 // text go to the relay (relay/feedback.js POST /feedback), where only the developer reads them. Paths under the user's
 // profile are masked. Pictures (a file, or a screen capture from the clipboard) are shrunk to a JPEG of at most
 // 1920 px before sending; the page shows them as thumbnails that are removed with a click.
+// What follows a report is a conversation in its own window (chat_window.h), which shares the pictures code here.
 bool feedbackDiag=true;
 struct FeedbackShot{std::string jpeg;Gdiplus::Bitmap* thumb=nullptr;};
-std::vector<FeedbackShot> feedbackShots;
+std::vector<FeedbackShot> feedbackShots,chatShots; // the form's, the conversation window's
+HWND chatWnd=nullptr;void chatShotsChanged();void openChat();void chatTab();bool chatExists();void chatFetch(HWND target); // chat_window.h
+std::vector<FeedbackShot>& shotsOf(HWND h){return h==chatWnd&&h?chatShots:feedbackShots;}
 const int shotW=76,shotH=58,shotY=110,shotX=560,shotGap=8;
 // Two columns: what happened and where to answer on the left; pictures and the diagnostics on the right.
 const RECT fbLeft={28,28,524,540},fbPhotos={540,28,824,356},fbPrivacy={540,372,824,540},fbText={48,104,504,392},fbContact={48,474,504,518};
@@ -21,7 +24,8 @@ std::wstring maskProfile(std::wstring s){
     return s;
 }
 std::wstring controlText(HWND c){int n=GetWindowTextLengthW(c);std::wstring s(n,L'\0');if(n)GetWindowTextW(c,&s[0],n+1);return s;}
-void feedbackStatus(HWND h,const wchar_t* text,bool bad=false){HWND s=GetDlgItem(h,243);SetWindowLongPtrW(s,GWLP_USERDATA,bad?3:1);SetWindowTextW(s,text);InvalidateRect(s,nullptr,TRUE);}
+void chatStatus(const wchar_t* text,bool bad);
+void feedbackStatus(HWND h,const wchar_t* text,bool bad=false){if(h==chatWnd){chatStatus(text,bad);return;}HWND s=GetDlgItem(h,243);SetWindowLongPtrW(s,GWLP_USERDATA,bad?3:1);SetWindowTextW(s,text);InvalidateRect(s,nullptr,TRUE);}
 CLSID jpegEncoder(){
     UINT n=0,size=0;Gdiplus::GetImageEncodersSize(&n,&size);std::vector<BYTE> buf(size);auto* e=(Gdiplus::ImageCodecInfo*)buf.data();
     if(size&&Gdiplus::GetImageEncoders(n,size,e)==Gdiplus::Ok)for(UINT i=0;i<n;i++)if(!wcscmp(e[i].MimeType,L"image/jpeg"))return e[i].Clsid;
@@ -44,14 +48,14 @@ bool addShot(HWND h,Gdiplus::Bitmap* src){
     auto* thumb=new Gdiplus::Bitmap(shotW,shotH,PixelFormat32bppARGB);
     {Gdiplus::Graphics g(thumb);g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);g.Clear(Gdiplus::Color(255,GetRValue(well),GetGValue(well),GetBValue(well)));
      double k=std::max((double)shotW/src->GetWidth(),(double)shotH/src->GetHeight());int w=(int)(src->GetWidth()*k+.5),hh=(int)(src->GetHeight()*k+.5);g.DrawImage(src,(shotW-w)/2,(shotH-hh)/2,w,hh);}
-    delete src;feedbackShots.push_back({jpg,thumb});
+    delete src;shotsOf(h).push_back({jpg,thumb});if(h==chatWnd){chatShotsChanged();return true;}
     for(int id:{246,247})EnableWindow(GetDlgItem(h,id),feedbackShots.size()<3);
     RECT area={shotX-4,shotY-4,shotX+3*(shotW+shotGap),shotY+shotH+6};InvalidateRect(h,&area,TRUE);feedbackStatus(h,L"");return true;
 }
-void clearShots(){for(auto& s:feedbackShots)delete s.thumb;feedbackShots.clear();}
+void clearShots(std::vector<FeedbackShot>& all=feedbackShots){for(auto& s:all)delete s.thumb;all.clear();}
 void pickShotFile(HWND h){
     wchar_t file[MAX_PATH]=L"";std::wstring filter=std::wstring(i18n::text(L"사진"))+L" (png, jpg, bmp, gif)";filter.push_back(L'\0');filter+=L"*.png;*.jpg;*.jpeg;*.bmp;*.gif";filter.push_back(L'\0');filter.push_back(L'\0');
-    OPENFILENAMEW o={};o.lStructSize=sizeof(o);o.hwndOwner=win;o.lpstrFilter=filter.c_str();o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+    OPENFILENAMEW o={};o.lStructSize=sizeof(o);o.hwndOwner=h==chatWnd?h:win;o.lpstrFilter=filter.c_str();o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
     if(!GetOpenFileNameW(&o))return;
     WIN32_FILE_ATTRIBUTE_DATA a={};if(GetFileAttributesExW(file,GetFileExInfoStandard,&a)&&(a.nFileSizeHigh||a.nFileSizeLow>40u*1024*1024)){feedbackStatus(h,i18n::text(L"사진 파일이 너무 큽니다 (40MB까지)."),true);return;}
     addShot(h,new Gdiplus::Bitmap(file));
@@ -114,6 +118,7 @@ LRESULT CALLBACK feedbackEditProc(HWND h,UINT m,WPARAM w,LPARAM l){
     return x;
 }
 void feedbackCount(HWND h){SetDlgItemTextW(h,248,(std::to_wstring(GetWindowTextLengthW(GetDlgItem(h,240)))+L" / 2000").c_str());}
+void feedbackTalkButton(HWND h){ShowWindow(GetDlgItem(h,249),SW_SHOW);SetWindowPos(GetDlgItem(h,243),nullptr,220,558,308,40,SWP_NOZORDER|SWP_NOACTIVATE);}
 LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     switch(msg){
     case WM_CREATE:{
@@ -127,6 +132,8 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         for(int i:{0,1}){SetPropW(pageButton(h,i18n::text(i?L"캡처 붙여넣기":L"사진 추가"),shotX,184+i*46,244,246+i),L"BlueAsh.OnRow",(HANDLE)1);}
         HWND diag=pageSwitch(h,i18n::text(L"진단 정보 같이 보내기"),750,388,54,28,242);SetPropW(diag,L"BlueAsh.OnRow",(HANDLE)1);SetPropW(diag,L"BlueAsh.Right",(HANDLE)1);checkBox(h,242,feedbackDiag);
         pageLabel(h,L"",28,558,492,40,1,243);
+        ShowWindow(pageButton(h,i18n::text(L"대화 열기"),28,556,180,249),SW_HIDE);if(chatExists())feedbackTalkButton(h);
+        chatFetch(h); // someone who wrote before conversations existed: the old reports and answers are on the server
         // Same order as every other page: close on the left, the main action (blue) at the right edge.
         pageButton(h,i18n::text(L"닫기"),540,556,126,244);
         pageButton(h,i18n::text(L"보내기"),680,556,144,245,true);
@@ -154,6 +161,7 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             return 0;}
         if(HIWORD(wp)==BN_CLICKED){int id=LOWORD(wp);
         if(id==244)DestroyWindow(h);
+        else if(id==249)openChat();
         else if(id==246)pickShotFile(h);
         else if(id==247)pasteShot(h);
         else if(id==242){feedbackDiag=!feedbackDiag;checkBox(h,242,feedbackDiag);}
@@ -165,13 +173,17 @@ LRESULT CALLBACK feedbackProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             std::string body="{\"id\":"+jsonText(id32)+",\"v\":"+jsonText(appVersion)+",\"lang\":"+jsonText(i18n::languageCode())+",\"text\":"+jsonText(text)
                 +",\"contact\":"+jsonText(controlText(GetDlgItem(h,241)))+",\"diag\":"+jsonText(feedbackDiag?maskProfile(diagnosticsText()):L"")+",\"images\":"+images+"}";
             for(int c:{245,246,247}){EnableWindow(GetDlgItem(h,c),FALSE);}feedbackStatus(h,feedbackShots.empty()?i18n::text(L"보내는 중…"):i18n::text(L"사진과 함께 보내는 중…"));
+#ifdef BLUEASH_TT
+            PostMessageW(h,WM_APP+180,200,0);return 0; // a test copy never writes to the developer
+#endif
             struct Job{HWND page;std::string body;};auto* job=new Job{h,body};
             HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(Job*)p;DWORD s=relayRequest(L"POST",L"/feedback",j->body);PostMessageW(j->page,WM_APP+180,s,0);delete j;return 0;},job,0,nullptr);
             if(t)CloseHandle(t);else{delete job;for(int c:{245,246,247})EnableWindow(GetDlgItem(h,c),TRUE);feedbackStatus(h,i18n::text(L"보내지 못했습니다. 잠시 뒤 다시 시도해 주세요."),true);}
         }}return 0;
+    case WM_APP+183:if(chatExists()){feedbackTalkButton(h);chatTab();}return 0;
     case WM_APP+180:
         EnableWindow(GetDlgItem(h,245),TRUE);
-        if(wp==200){saveString(configPath,L"FeedbackSent",std::to_wstring((long long)time(nullptr)));SetWindowTextW(GetDlgItem(h,240),L"");feedbackCount(h);clearShots();InvalidateRect(h,nullptr,TRUE);feedbackStatus(h,i18n::text(L"보냈습니다. 고맙습니다! 확인해서 다음 업데이트에 반영할게요."));}
+        if(wp==200){saveString(configPath,L"FeedbackSent",std::to_wstring((long long)time(nullptr)));SetWindowTextW(GetDlgItem(h,240),L"");feedbackCount(h);clearShots();InvalidateRect(h,nullptr,TRUE);feedbackStatus(h,i18n::text(L"보냈습니다. 고맙습니다! 확인해서 다음 업데이트에 반영할게요."));openChat();feedbackTalkButton(h);}
         else if(wp==429)feedbackStatus(h,i18n::text(L"너무 자주 보냈습니다. 한 시간쯤 뒤에 다시 보내 주세요."),true);
         else if(wp==413)feedbackStatus(h,i18n::text(L"사진이 너무 큽니다. 사진을 빼고 다시 보내 주세요."),true);
         else feedbackStatus(h,wp?i18n::text(L"보내지 못했습니다. 잠시 뒤 다시 시도해 주세요."):i18n::text(L"서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요."),true);

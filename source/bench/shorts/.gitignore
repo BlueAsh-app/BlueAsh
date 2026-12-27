@@ -1,0 +1,13 @@
+# Only the tools are kept; pictures, fonts, music and videos are made or copied (see prep-scenes.ps1)
+*
+!.gitignore
+!player.html
+!render.mjs
+!mux.sh
+!spots.json
+!prep-scenes.ps1
+!package.json
+!cut.html
+!cut.mjs
+!cuts.json
+!reward-scenes.ps1

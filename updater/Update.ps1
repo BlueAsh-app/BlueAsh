@@ -13,8 +13,10 @@ $guard=New-Object Threading.Mutex($false,'Local\ModeSwitch-Updater')
 $locked=$false;$temp=$null;$http=$null;$closed=$false;$newVersion=''
 function Report([string]$State,[string]$Step,[double]$Part=-1,[string]$Detail=''){
  $text="state=$State`nstep=$Step`npart=$([string]::Format([Globalization.CultureInfo]::InvariantCulture,'{0:0.000}',$Part))`ndetail=$Detail`nversion=$script:newVersion`nlanguage=$script:UpdateLanguage`nstage=$script:stage`n"
+ # The file can be held for a moment (BlueAsh reading it, an antivirus): a missed progress line must never stop the update.
+ for($i=0;$i -lt 5;$i++){try{
  $tmp=$progressFile+'.tmp';[IO.File]::WriteAllText($tmp,$text,(New-Object Text.UTF8Encoding($false)))
- if(Test-Path -LiteralPath $progressFile){[IO.File]::Replace($tmp,$progressFile,[NullString]::Value)}else{[IO.File]::Move($tmp,$progressFile)}
+ if(Test-Path -LiteralPath $progressFile){[IO.File]::Replace($tmp,$progressFile,[NullString]::Value)}else{[IO.File]::Move($tmp,$progressFile)};return}catch{Start-Sleep -Milliseconds 60}}
 }
 function Mb([double]$b){[string]::Format([Globalization.CultureInfo]::GetCultureInfo($script:UpdateLanguage),'{0:0.0} MB',($b/1MB))}
 function Wait-Network($task,[int]$Limit=0){$w=[Diagnostics.Stopwatch]::StartNew();while([Threading.Tasks.Task]::WaitAny([Threading.Tasks.Task[]]@($task),50) -lt 0){if($Limit -and $w.ElapsedMilliseconds -gt $Limit){throw (New-Object TimeoutException (U '응답이 멈췄습니다'))}};return $task.GetAwaiter().GetResult()}

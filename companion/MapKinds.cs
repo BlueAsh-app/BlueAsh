@@ -20,28 +20,33 @@ namespace ModePulse {
   readonly List<KeyValuePair<RectangleF,KindChip>> kindRects=new List<KeyValuePair<RectangleF,KindChip>>();string kindHot="";
   // Which pill a mark belongs to; "" for marks no pill controls.
   public static string KindOf(Pin p){switch(p.Kind){case "exit":return "exit";case "transit":return "transit";case "pmc":return "pmc";case "boss":case "cultist":return "boss";
-   case "quest":return "quest";case "key":case "keycard":case "lock":return "key";case "story":return "story";default:return "";}}
-  public static readonly string[] KindOrder={"exit","transit","pmc","boss","quest","key","story"};
+   case "quest":return "quest";case "key":case "keycard":case "lock":return "key";case "story":return "story";case "doc":return "doc";default:return "";}}
+  public static readonly string[] KindOrder={"exit","transit","pmc","boss","quest","key","story","doc"};
   public static string KindLabel(string key){switch(key){case "exit":return I18n.Text("탈출구");case "transit":return I18n.Text("트랜짓");case "pmc":return I18n.Text("PMC 스폰");case "boss":return I18n.Text("보스");
-   case "quest":return I18n.Text("퀘스트");case "key":return I18n.Text("열쇠");default:return I18n.Text("스토리");}}
+   case "quest":return I18n.Text("퀘스트");case "key":return I18n.Text("열쇠");case "doc":return I18n.Text("시즌 문서");default:return I18n.Text("스토리");}}
   float KindK{get{return DeviceDpi/96f;}}
   // Where the bar starts, from the size alone (the story chip and the floor switch, drawn earlier in the frame, sit above it).
-  float kindTop{get{return Kinds.Count>0&&MapImage!=null?Height-(30+30+5)*KindK:-1;}}
+  float kindTop{get{return Kinds.Count>0&&MapImage!=null?Height-(30+30+5+(DocLegend.Count>0?32:0))*KindK:-1;}}
   float KindBarTop{get{return kindTop>0?kindTop:Height;}}
   // One font for the bar: the paint runs 20 times a second while marks pulse, new fonts each time were GDI churn.
   static Font kindFont;static float kindFontDpi;
   Font KindFont{get{if(kindFont==null||kindFontDpi!=DeviceDpi){if(kindFont!=null)kindFont.Dispose();kindFont=BlueAshUi.UiFont.New(I18n.FontName,9f,FontStyle.Bold);kindFontDpi=DeviceDpi;}return kindFont;}}
   // The open quest / story card covers the canvas from its left edge: the bar is laid out left of it (it was cut under the card).
   public Func<Rectangle> CardArea;
-  void DrawKinds(Graphics g){kindRects.Clear();if(kindTop<0)return;float k=KindK,h=30*k,pad=10*k,icon=18*k,gap=6*k;var f=KindFont;
+  void DrawKinds(Graphics g){kindRects.Clear();if(kindTop<0)return;float k=KindK,h=30*k,pad=10*k,icon=18*k,gap=6*k,sw=26*k;var f=KindFont;
    float room=Width;var card=CardArea!=null?CardArea():Rectangle.Empty;if(!card.IsEmpty&&card.Left>200*k&&card.Left<Width)room=card.Left;
    // A narrow window (detached map on a portrait screen): icons and counts only, so every pill stays on screen.
    bool compact=false;Func<KindChip,string> text=c=>compact?(c.On&&c.Count>0?c.Count.ToString():""):ChipText(c);
-   Func<List<float>> measure=()=>Kinds.Select(c=>{var t=text(c);return icon+(t.Length>0?6*k+g.MeasureString(t,f).Width:0)+2*pad;}).ToList();
+   Func<List<float>> measure=()=>Kinds.Select(c=>{var t=text(c);return icon+(t.Length>0?6*k+g.MeasureString(t,f).Width:0)+2*pad+(c.Key=="doc"?sw+6*k:0);}).ToList();
    var widths=measure();float total=widths.Sum()+gap*(Kinds.Count-1)+10*k;if(total>room-16*k){compact=true;widths=measure();total=widths.Sum()+gap*(Kinds.Count-1)+10*k;}
    float y=Height-h-30*k;var bar=new RectangleF(Math.Max(8*k,(room-total)/2),y-5*k,total,h+10*k);
    Theme.Round(g,bar,bar.Height/2,Color.FromArgb(225,11,19,40),Color.FromArgb(120,90,120,170),1f);float x=bar.X+5*k;
    for(int i=0;i<Kinds.Count;i++){var c=Kinds[i];var r=new RectangleF(x,y,widths[i],h);kindRects.Add(new KeyValuePair<RectangleF,KindChip>(r,c));bool hot=c.Key==kindHot;
+    // Season documents start off, so their pill never looks struck out: it carries a switch, which reads as "turn me on".
+    if(c.Key=="doc"){Theme.Round(g,r,h/2,Color.FromArgb(hot?80:c.On?60:22,120,150,210),Color.FromArgb(c.On?200:110,96,140,255),1f);DrawDoc(g,r.X+pad+icon/2,r.Y+h/2,icon*.44f,0);
+     var dt=text(c);if(dt.Length>0){var ds=g.MeasureString(dt,f);using(var b=new SolidBrush(Color.FromArgb(240,232,238,250)))g.DrawString(dt,f,b,r.X+pad+icon+6*k,r.Y+(h-ds.Height)/2);}
+     var track=new RectangleF(r.Right-pad-sw,r.Y+(h-14*k)/2,sw,14*k);Theme.Round(g,track,7*k,c.On?Color.FromArgb(52,92,255):Color.FromArgb(62,75,112),Color.Empty,0f);
+     using(var knob=new SolidBrush(Color.White))g.FillEllipse(knob,c.On?track.Right-12*k:track.X+2*k,track.Y+2*k,10*k,10*k);x+=widths[i]+gap;continue;}
     if(c.On||hot)Theme.Round(g,r,h/2,hot?Color.FromArgb(c.On?70:40,120,150,210):Color.FromArgb(40,120,150,210),Color.Empty,0f);
     float ix=r.X+pad+icon/2,iy=r.Y+h/2;Icon(g,c.Key,ix,iy,icon);
     // Off: the icon under a veil of the bar's colour (no per-frame bitmap) and the label struck through.
@@ -49,7 +54,24 @@ namespace ModePulse {
     var t=text(c);if(t.Length>0){var sz=g.MeasureString(t,f);using(var b=new SolidBrush(c.On?Color.FromArgb(240,232,238,250):Color.FromArgb(130,170,182,204)))g.DrawString(t,f,b,r.X+pad+icon+6*k,r.Y+(h-sz.Height)/2);
      if(!c.On)using(var p=new Pen(Color.FromArgb(150,170,182,204),1.3f*k))g.DrawLine(p,r.X+pad+icon+6*k,r.Y+h/2,r.X+pad+icon+6*k+sz.Width-2*k,r.Y+h/2);}
     else if(!c.On)using(var p=new Pen(Color.FromArgb(170,170,182,204),1.4f*k))g.DrawLine(p,ix-icon*0.55f,iy+icon*0.55f,ix+icon*0.55f,iy-icon*0.55f);
-    x+=widths[i]+gap;}}
+    x+=widths[i]+gap;}
+   DrawDocLegend(g,room,bar.Y,k,f);}
+  // While the documents are on: which colour is which type, and that the spots are last season's when they are.
+  public readonly List<IGrouping<string,Pin>> DocLegend=new List<IGrouping<string,Pin>>();
+  void DrawDocLegend(Graphics g,float room,float barTop,float k,Font f){if(DocLegend.Count==0)return;
+   var parts=DocLegend.Select(d=>d.Key+" "+d.Count()).ToList();var note=DocLegend.Any(d=>d.Any(p=>p.Faded))?I18n.Text("지난 시즌 자리"):"";
+   Func<float> width=()=>24*k+parts.Sum(t=>16*k+g.MeasureString(t,f).Width)+(parts.Count-1)*12*k+(note.Length>0?12*k+g.MeasureString(note,f).Width:0);
+   float w=width();if(w>room-16*k&&note.Length>0){note="";w=width();}
+   float h=26*k;var box=new RectangleF(Math.Max(8*k,(room-w)/2),barTop-h-6*k,w,h);Theme.Round(g,box,h/2,Color.FromArgb(225,11,19,40),Color.FromArgb(120,90,120,170),1f);
+   float x=box.X+12*k,mid=box.Y+h/2;using(var ink=new SolidBrush(Color.FromArgb(240,232,238,250)))using(var dim=new SolidBrush(Color.FromArgb(200,170,182,204))){
+    for(int i=0;i<parts.Count;i++){DrawDoc(g,x+5*k,mid,6*k,DocLegend[i].First().Count);var s=g.MeasureString(parts[i],f);g.DrawString(parts[i],f,ink,x+13*k,mid-s.Height/2);x+=16*k+s.Width+12*k;}
+    if(note.Length>0)g.DrawString(note,f,dim,x,mid-g.MeasureString(note,f).Height/2);}}
+  static readonly Color[] docColours={Color.FromArgb(255,96,150),Color.FromArgb(48,212,222),Color.FromArgb(176,138,255)};
+  // A sheet with a folded corner, s = half its height.
+  static void DrawDoc(Graphics g,float x,float y,float s,int colour){float w=s*.78f,c=s*.55f;
+   using(var p=new GraphicsPath()){p.AddPolygon(new[]{new PointF(x-w,y-s),new PointF(x+w-c,y-s),new PointF(x+w,y-s+c),new PointF(x+w,y+s),new PointF(x-w,y+s)});
+    using(var edge=new Pen(Color.FromArgb(230,8,12,24),Math.Max(2f,s*.34f)){LineJoin=LineJoin.Round})g.DrawPath(edge,p);using(var b=new SolidBrush(docColours[Math.Max(0,Math.Min(2,colour))]))g.FillPath(b,p);}
+   using(var line=new Pen(Color.FromArgb(235,255,255,255),Math.Max(1f,s*.17f))){g.DrawLine(line,x-w*.55f,y+s*.02f,x+w*.55f,y+s*.02f);g.DrawLine(line,x-w*.55f,y+s*.45f,x+w*.55f,y+s*.45f);}}
   static string ChipText(KindChip c){return c.On&&c.Count>0?c.Label+" "+c.Count:c.Label;}
   void Icon(Graphics g,string key,float x,float y,float s){
    using(var dot=new SolidBrush(Color.FromArgb(225,226,214,170)))using(var edge=new Pen(Color.FromArgb(220,10,10,10),1.5f)){

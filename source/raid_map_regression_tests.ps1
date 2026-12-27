@@ -37,7 +37,7 @@ if(!(Test-Path -LiteralPath $markers)){throw 'Specify -Maps with the extracted m
 Set-Field markerShipped $markers
 Set-Field status (New-Object Windows.Forms.Label)
 Set-Field nextShotWatch ([datetime]::MaxValue)
-foreach($x in 'shotDeletes','catalog','lastFrame','taxiLastFrame','seenExits'){Init-Field $x}
+foreach($x in 'shotDeletes','catalog','lastFrame','taxiLastFrame','seenExits','exitCheck','extraShown'){Init-Field $x}
 $catalog=$app.GetType().GetField('catalog',$flags).GetValue($app)
 foreach($id in 'woods','shoreline','factory4_day','sandbox'){
  [void]$window.Maps.Items.Add($id)

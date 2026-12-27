@@ -21,25 +21,22 @@ inline std::string unprotect(const std::string& hex){
 inline unsigned long long fileTimeMs(const FILETIME& f){return ((((unsigned long long)f.dwHighDateTime<<32)|f.dwLowDateTime)/10000ULL)-11644473600000ULL;}
 inline std::string jsonText(const std::wstring& w){if(w.empty())return "";int n=WideCharToMultiByte(CP_UTF8,0,w.data(),(int)w.size(),nullptr,0,nullptr,nullptr);std::string s(n,'\0'),o;WideCharToMultiByte(CP_UTF8,0,w.data(),(int)w.size(),&s[0],n,nullptr,nullptr);for(unsigned char c:s){if(c=='"'||c=='\\'){o+='\\';o+=(char)c;}else if(c>=32)o+=(char)c;}return o;}
 struct OtherGame {std::wstring name;std::string steam;unsigned long long since=0;bool foreground=false;};
-inline OtherGame otherGame(){OtherGame best;DWORD foreground=0;GetWindowThreadProcessId(GetForegroundWindow(),&foreground);bool bestForeground=false;
+// Opens every process to compare its path: always on a thread, never on the window's.
+inline OtherGame otherGame(){OtherGame best;auto rows=gameswitch::shared();DWORD foreground=0;GetWindowThreadProcessId(GetForegroundWindow(),&foreground);bool bestForeground=false;
     HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snap==INVALID_HANDLE_VALUE)return best;PROCESSENTRY32W e={};e.dwSize=sizeof(e);
     for(BOOL ok=Process32FirstW(snap,&e);ok;ok=Process32NextW(snap,&e)){HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,e.th32ProcessID);if(!p)continue;
         wchar_t path[32768];DWORD len=32768;bool got=QueryFullProcessImageNameW(p,0,path,&len)!=FALSE;FILETIME c,x,k,u;unsigned long long since=GetProcessTimes(p,&c,&x,&k,&u)?fileTimeMs(c):1;CloseHandle(p);if(!got)continue;
-        bool fg=e.th32ProcessID==foreground;for(const auto& row:gameswitch::rows){if(!gameprofiles::within(path,row.dir))continue;
+        bool fg=e.th32ProcessID==foreground;for(const auto& row:*rows){if(!gameprofiles::within(path,row.dir))continue;
             if(best.name.empty()||(fg&&!bestForeground)||(fg==bestForeground&&since<best.since)){best.name=row.name.substr(0,150);best.steam=row.platform=="steam"?row.id:"";if(best.steam.size()>12||best.steam.find_first_not_of("0123456789")!=std::string::npos)best.steam.clear();best.since=since;best.foreground=fg;bestForeground=fg;}break;}}
     CloseHandle(snap);return best;}
 // Earliest-started running instance of each game (Unix ms), 0 = not running.
-inline void running(unsigned long long& tarkov,unsigned long long& pubg){tarkov=pubg=0;HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);if(snap==INVALID_HANDLE_VALUE){return;}
-    PROCESSENTRY32W e={};e.dwSize=sizeof(e);
-    for(BOOL ok=Process32FirstW(snap,&e);ok;ok=Process32NextW(snap,&e)){unsigned long long* slot=!_wcsicmp(e.szExeFile,L"EscapeFromTarkov.exe")?&tarkov:!_wcsicmp(e.szExeFile,L"TslGame.exe")?&pubg:nullptr;if(!slot){continue;}
-        HANDLE p=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,e.th32ProcessID);unsigned long long t=1;FILETIME c,x,k,u;if(p){if(GetProcessTimes(p,&c,&x,&k,&u))t=fileTimeMs(c);CloseHandle(p);}
-        if(!*slot||t<*slot)*slot=t;}
-    CloseHandle(snap);}
+inline void running(unsigned long long& tarkov,unsigned long long& pubg){procs::ensure();tarkov=procs::tarkovAt;pubg=procs::pubgAt;}
 inline std::atomic<bool> gameSendFailed{false}; // a /phone/game post that did not reach the relay (offline): resent within a minute, not after 12 h
 inline std::atomic<int> paired{-1}; // the relay knows a phone for this PC: 1 yes, 0 no, -1 not asked yet (dashboard tile)
 inline void post(const std::wstring& path,const std::string& body){auto* job=new std::pair<std::wstring,std::string>(path,body);
     HANDLE t=CreateThread(nullptr,0,[](LPVOID p)->DWORD{auto* j=(std::pair<std::wstring,std::string>*)p;DWORD st=relayRequest(L"POST",j->first,j->second);if(j->first==L"/phone/game"&&(st==200||st==400)){paired=st==200;if(win)PostMessageW(win,WM_APP+252,0,0);}if(st==200&&j->first==L"/phone/game")phoneLinked();if(j->first==L"/phone/game"&&st!=200&&st!=400)gameSendFailed=true; /* the relay takes it only from a paired code: owner stats count phone users by install id */delete j;return 0;},job,0,nullptr);if(t)CloseHandle(t);else delete job;}
 struct Watch {
+    std::mutex otherLock;OtherGame otherSeen;std::atomic<bool> otherBusy{false};
     std::string code;int idle=20;ULONGLONG readAt=0,checkAt=0,sentAt=0,retryAt=0;FILETIME stamp={};std::string sent="?";
     // The helper's settings: re-read when the file changes (pairing made, "자리 비움 기준" changed), looked at every 10 s.
     void settings(ULONGLONG now){if(now<readAt){return;}readAt=now+10000;WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(settingsPath().c_str(),GetFileExInfoStandard,&a)){code.clear();return;}
@@ -51,7 +48,7 @@ struct Watch {
         if(!gameswitch::scanned&&!gameswitch::scanning)gameswitch::scan(nullptr);
         std::string game="none",name,steam;unsigned long long since=0;
         OtherGame other;bool front=(pg&&pubggame::foreground(pubggame::gamePid()))||(tk&&pubggame::foreground(tarkovPid)); // another game counts only when it is in front
-        if(gameswitch::scanned&&!front)other=otherGame();
+        if(gameswitch::scanned&&!front){if(!otherBusy.exchange(true)){std::thread([this]{auto g=otherGame();{std::lock_guard<std::mutex> l(otherLock);otherSeen=g;}otherBusy=false;}).detach();}std::lock_guard<std::mutex> l(otherLock);other=otherSeen;} /* what the last look found: at most one round (3 s) old */else{std::lock_guard<std::mutex> l(otherLock);otherSeen=OtherGame();}
         if(!other.name.empty()&&(other.foreground||(!tk&&!pg))){game="other";name=jsonText(other.name);steam=other.steam;since=other.since;}
         else if(tk&&(!pg||tk<=pg)){game="tarkov";since=tk;}else if(pg){game="pubg";since=pg;}
         if(gameSendFailed&&now>=retryAt){gameSendFailed=false;retryAt=now+60000;sent="?";}
@@ -63,7 +60,7 @@ struct Watch {
     // with a phone paired, sent to it (the player is away by then). A crash at that moment is told apart (crashed()): checked
     // off the UI thread 8 s later, when Windows has written its report; the answer comes back as WM_APP+251 (wParam 1 = crash).
     unsigned long long tarkovWas=0;
-    void afk(unsigned long long tk){mono::watch(tk!=0);if(tarkovWas&&!tk&&idleMs()>=120000)CreateThread(nullptr,0,[](LPVOID)->DWORD{Sleep(8000);PostMessageW(win,WM_APP+251,crashed()?1:0,0);return 0;},nullptr,0,nullptr);
+    void afk(unsigned long long tk){mono::watch(tk!=0);if(tarkovWas&&!tk&&idleMs()>=120000)std::thread([]{Sleep(8000);PostMessageW(win,WM_APP+251,crashed()?1:0,0);}).detach();
         if(tarkovWas&&!tk){fleaSummary();}tarkovWas=tk;}
     // Tarkov closed: the flea earnings of the day (flea-today.json, kept by the map helper) go to the phone as a silent
     // notification, once per new total (playing twice a day sends the day's running total again only if it grew).

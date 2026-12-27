@@ -22,9 +22,13 @@
 #include <algorithm>
 #include <stdexcept>
 #include <map>
+#include <tuple>
+#include <set>
+#include <thread>
 #include <deque>
 #include <set>
 #include <functional>
+#include "bench/slow_mark.h"
 #include "dpi.h"
 #include "data_dir.h"
 #include "profiles.h"
@@ -115,6 +119,7 @@ class Nvidia {
     DisplayHandle handle=nullptr;DvcCall getDvc=nullptr,setDvc=nullptr;GetHue getHue=nullptr;SetHue setHue=nullptr;
     void status(int s) {
         if(s==0) return;
+        if(s==-6) throw std::wstring(i18n::text(L"모니터가 NVIDIA 그래픽카드에 연결되어 있지 않습니다.")); // NVAPI_NVIDIA_DEVICE_NOT_FOUND: another adapter drives this display
         char b[64]={}; if(error) error(s,b);
         std::string a(b); throw i18n::text(L"NVIDIA 오류 ")+std::to_wstring(s)+(i18n::languageCode()==L"en"&&!a.empty()?L": "+std::wstring(a.begin(),a.end()):std::wstring());
     }
@@ -168,6 +173,9 @@ public:
         getHue=(GetHue)q(0x95B64341);setHue=(SetHue)q(0xF5A0F22C);
     }
     Snapshot capture(const std::wstring& display){
+#ifdef BLUEASH_TT
+        if(getenv("BLUEASH_TT_NOSCREEN"))status(-6); // tests: a monitor the NVIDIA card does not drive
+#endif
         if(generic){Snapshot s;HDC dc=screen(display);BOOL ok=GetDeviceGammaRamp(dc,s.gdi);DeleteDC(dc);
             if(!ok){throw std::wstring(i18n::text(L"현재 화면 감마를 읽지 못했습니다."));}
             s.generic=true;return s;}
@@ -176,8 +184,10 @@ public:
         unsigned parts[4];memcpy(parts,&guid,16);unsigned keyId=parts[1]^0xf0000000;
         if(!keyId)throw std::wstring(i18n::text(L"NVIDIA 디스플레이 설정을 찾지 못했습니다."));
         std::wstring path=L"Software\\NVIDIA Corporation\\Global\\NVTweak\\Devices\\"+std::to_wstring(keyId)+L"-0\\Color";Registry reg;
-        if(RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE,&reg.key)!=ERROR_SUCCESS)throw std::wstring(i18n::text(L"현재 NVIDIA 컬러 설정을 읽지 못했습니다."));
-        Snapshot s;for(int i=0;i<9;i++){auto value=read(reg.key,std::to_wstring(3538946+i)).number;
+        // No key: nobody has touched the NVIDIA colour settings on this PC yet, so everything is at its neutral 100 (as for a missing value).
+        LONG opened=RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE,&reg.key);if(opened!=ERROR_SUCCESS)reg.key=nullptr;
+        if(opened!=ERROR_SUCCESS&&opened!=ERROR_FILE_NOT_FOUND)throw std::wstring(i18n::text(L"현재 NVIDIA 컬러 설정을 읽지 못했습니다."));
+        Snapshot s;for(int i=0;i<9;i++){auto value=reg.key?read(reg.key,std::to_wstring(3538946+i)).number:100;
             if((i<6&&value>199)||(i>=6&&(value<10||value>1000)))throw std::wstring(i18n::text(L"NVIDIA 컬러 값이 예상 범위를 벗어났습니다."));
             if(i<3)s.profile.brightness[i]=value;else if(i<6)s.profile.contrast[i-3]=value;else settings::setGamma(s.profile,i-6,value);}
         void* h=nullptr;HueInfo hue;status(handle(ascii.c_str(),&h));status(getDvc(h,0,&s.dvc));status(getHue(h,0,&hue));s.hue=hue.current;
@@ -202,7 +212,7 @@ public:
         if(!keyId) throw std::wstring(i18n::text(L"NVIDIA 디스플레이 설정을 찾지 못했습니다."));
         std::wstring path=L"Software\\NVIDIA Corporation\\Global\\NVTweak\\Devices\\"+std::to_wstring(keyId)+L"-0\\Color";
         Registry reg;
-        if(RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE|KEY_SET_VALUE,&reg.key)!=ERROR_SUCCESS)
+        if(RegCreateKeyExW(HKEY_CURRENT_USER,path.c_str(),0,nullptr,0,KEY_QUERY_VALUE|KEY_SET_VALUE,nullptr,&reg.key,nullptr)!=ERROR_SUCCESS)
             throw std::wstring(i18n::text(L"NVIDIA 컬러 설정을 찾지 못했습니다. NVIDIA 앱에서 감마를 한 번 변경 후 1로 되돌리고 다시 시도하세요."));
         Value original[10]; float colors[3][3];
         for(int i=0;i<9;i++) {
@@ -236,6 +246,9 @@ public:
         try{
             rampAttempted=true;status(set(target,&after));
             if(profile.extended){
+                // Putting the player's screen back: after a game the driver can report the new vibrance/hue (0) while the picture still has
+                // the game's, and writing the same number again changes nothing. One step beside the value first makes it draw again.
+                if(snapshot){dvcAttempted=hueAttempted=true;DvcInfo near1=newDvc;near1.current+=near1.current<oldDvc.maximum?1:-1;setDvc(displayHandle,0,&near1);setHue(displayHandle,0,profile.hue?profile.hue-1:1);}
                 dvcAttempted=true;status(setDvc(displayHandle,0,&newDvc));
                 hueAttempted=true;status(setHue(displayHandle,0,profile.hue));
                 DvcInfo actualDvc;HueInfo actualHue;
@@ -268,7 +281,7 @@ public:
 };
 
 Nvidia nv;
-Nvidia::Snapshot normalSnapshot;AudioSnapshot normalAudio;bool normalSnapshotValid=false,normalRestored=false;
+Nvidia::Snapshot normalSnapshot;AudioSnapshot normalAudio;bool normalSnapshotValid=false,normalRestored=false,normalScreenKnown=false; // normalScreenKnown: the snapshot holds the screen too (not read while 화면 조정 is off)
 // Browser sessions already given the normal volume since game mode ended. Windows remembers the last volume an app had (the
 // game's 10%), so a tab that starts playing after the switch back would open at 10%: each new session gets the normal volume once.
 AudioSnapshot normalSeen;
@@ -370,20 +383,21 @@ void showWindow(){
     ShowWindow(win,SW_SHOWNOACTIVATE);updateOnShow();return; // the test build never takes the keyboard from whoever is using the PC
 #endif
     if(IsIconic(win))ShowWindow(win,SW_RESTORE);else if(!IsWindowVisible(win))ShowWindow(win,SW_SHOW);SetForegroundWindow(editor?editor:win);updateOnShow();}
+#include "tray_icon.h"
 void trayUpdate(bool add=false) {
     NOTIFYICONDATAW data={};data.cbSize=sizeof(data);data.hWnd=win;data.uID=1;
     data.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;data.uCallbackMessage=trayMessage;
-    data.hIcon=icons[active?(fps?2:1):0];HICON badged=nullptr;
-    if(maintenance.current==1&&data.hIcon&&painting::token){Gdiplus::Bitmap* image=Gdiplus::Bitmap::FromHICON(data.hIcon);if(image){Gdiplus::Graphics g(image);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::SolidBrush red(Gdiplus::Color(255,220,58,68)),white(Gdiplus::Color(255,255,255,255));g.FillEllipse(&red,19,19,13,13);g.FillRectangle(&white,24,21,2,6);g.FillEllipse(&white,24,28,2,2);image->GetHICON(&badged);delete image;}if(badged)data.hIcon=badged;}
+    bool down=maintenance.current==1;HICON drawn=trayIcon((GetSystemMetrics)(SM_CXSMICON),active&&fps,down);data.hIcon=drawn?drawn:icons[active?(fps?2:1):0];
     std::wstring tip=L"BlueAsh · "+(active?std::wstring(fps?i18n::text(L"게임 | "):i18n::text(L"일반 | "))+profileText(appliedProfile):i18n::text(L"대기 | 단축키로 게임 모드 전환"));
     if(!lastProblem.empty())tip=i18n::text(L"BlueAsh · 오류: 창을 열어 확인하세요");
+    if(down)tip=i18n::text(L"타르코프 점검 중")+(L"\n"+tip);
     wcsncpy(data.szTip,tip.c_str(),127);
     // Shell_NotifyIcon can fail while Explorer is busy (a full-screen game, a timeout) even though the icon is still there,
     // and NIM_ADD fails when it already exists: try the other call (and once more) before deciding the icon is gone.
     BOOL ok=Shell_NotifyIconW(add?NIM_ADD:NIM_MODIFY,&data);
     if(!ok)ok=Shell_NotifyIconW(add?NIM_MODIFY:NIM_ADD,&data);
     if(!ok)ok=Shell_NotifyIconW(NIM_MODIFY,&data)||Shell_NotifyIconW(NIM_ADD,&data);
-    if(badged)DestroyIcon(badged);
+    if(drawn)DestroyIcon(drawn);
     if(ok)trayPresent=true;else if(add)trayPresent=false;
     SendMessageW(win,WM_SETICON,ICON_SMALL,(LPARAM)(appSmallIcon?appSmallIcon:icons[0]));
     SendMessageW(win,WM_SETICON,ICON_BIG,(LPARAM)(appLargeIcon?appLargeIcon:icons[0]));
@@ -399,10 +413,32 @@ void moveChild(HWND k,RECT t,HWND parent){RECT screen;GetWindowRect(k,&screen);R
     SetWindowPos(k,nullptr,t.left,t.top,t.right-t.left,h,SWP_NOZORDER|SWP_NOACTIVATE|(sized?SWP_NOSIZE:0));}
 void problem(const std::wstring& text){lastProblem=text;setText(gammaLabel,text);trayUpdate();if(win){invalidateContent(heroRect);}}
 void refreshStatus(); // after featureOn below
+// The monitors in the drop-down, read again when Windows reports a change (a monitor switched on after sign-in, a dock): the
+// chosen one stays chosen; while it is away the main screen stands in and the saved choice is kept (displayAway).
+bool displayAway=false;
+void fillDisplays(){
+    std::vector<Display> now;std::wstring saved=fps&&!activeDisplay.empty()?activeDisplay:regString(configPath,L"Display");int selected=0;bool there=false;
+    DISPLAY_DEVICEW dd={};dd.cb=sizeof(dd);
+    for(DWORD i=0;EnumDisplayDevicesW(nullptr,i,&dd,0);i++){
+        if(!(dd.StateFlags&DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)||(dd.StateFlags&DISPLAY_DEVICE_MIRRORING_DRIVER))continue;
+        DISPLAY_DEVICEW m={};m.cb=sizeof(m);EnumDisplayDevicesW(dd.DeviceName,0,&m,0);
+        std::wstring device=dd.DeviceName,number=device.substr(device.find_last_not_of(L"0123456789")+1);
+        std::wstring label=(number.empty()?device:i18n::text(L"모니터 ")+number)+L" · "+m.DeviceString;
+        if(dd.StateFlags&DISPLAY_DEVICE_PRIMARY_DEVICE){if(!there)selected=(int)now.size();label+=i18n::text(L" (주 화면)");}
+        if(saved==dd.DeviceName){selected=(int)now.size();there=true;}
+        now.push_back({dd.DeviceName,label});
+    }
+    if(now.empty())return; // every screen asleep: keep the list
+    displayAway=!saved.empty()&&!there;
+    bool same=now.size()==displays.size();for(size_t i=0;same&&i<now.size();i++)same=now[i].name==displays[i].name&&now[i].label==displays[i].label;
+    if(same&&(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0)==selected)return;
+    displays=now;SendMessageW(monitorBox,CB_RESETCONTENT,0,0);for(auto& x:displays)SendMessageW(monitorBox,CB_ADDSTRING,0,(LPARAM)x.label.c_str());
+    SendMessageW(monitorBox,CB_SETCURSEL,selected,0);InvalidateRect(monitorBox,nullptr,FALSE);
+}
 bool saveSettings(){
     int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);
     bool ok=true;
-    if(d>=0 && d<(int)displays.size())ok=saveString(configPath,L"Display",displays[d].name)&&ok;
+    if(d>=0 && d<(int)displays.size()&&!displayAway)ok=saveString(configPath,L"Display",displays[d].name)&&ok;
     if(b>=0&&b<4)ok=saveString(configPath,L"Browser",browsers[b])&&ok;
     ok=saveString(configPath,L"Hotkey",hotkeyEnabled?L"1":L"0")&&ok;
     if(!ok)problem(i18n::text(L"설정을 저장하지 못했습니다. 다음 실행에 유지되지 않을 수 있습니다."));
@@ -464,7 +500,10 @@ void markScreen(const std::wstring& display){auto p=screenMarkPath();if(!(fps&&s
     DWORD n=0;bool ok=WriteFile(f,&m,sizeof(m),&n,nullptr)&&n==sizeof(m);CloseHandle(f);if(ok)MoveFileExW((p+L".tmp").c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING);}
 void restoreLeftScreen(){auto p=screenMarkPath();HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return;
     ScreenMark m;DWORD n=0;bool ok=ReadFile(f,&m,sizeof(m),&n,nullptr)&&n==sizeof(m)&&m.size==sizeof(m)&&m.snapshot.generic==nv.generic;CloseHandle(f);m.display[63]=0;
-    if(ok){try{nv.apply(m.display,m.snapshot.profile,&m.snapshot);}catch(const std::wstring&){return;} /* that monitor is off: kept for the next start */}DeleteFileW(p.c_str());}
+    if(ok){try{nv.apply(m.display,m.snapshot.profile,&m.snapshot);}catch(const std::wstring&){return;} /* that monitor is off: kept until it is back or for the next start */}DeleteFileW(p.c_str());}
+bool screenOwed=false; // the mark waits for its monitor to come back (displaysChanged)
+bool displayAttached(const std::wstring& name){DISPLAY_DEVICEW d={};d.cb=sizeof(d);for(DWORD i=0;EnumDisplayDevicesW(nullptr,i,&d,0);i++)if(name==d.DeviceName)return (d.StateFlags&DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)!=0;return false;}
+void displaysChanged(){fillDisplays();if(screenOwed&&!fps&&ready){restoreLeftScreen();screenOwed=GetFileAttributesW(screenMarkPath().c_str())!=INVALID_FILE_ATTRIBUTES;}}
 void endPreview();
 bool changeMode(bool targetFps,int pinnedProfile=-1) {
     endPreview(); /* a preview on the profile page (shortcut or automatic switch meanwhile): the player's own screen first, or it would be taken for theirs */
@@ -475,31 +514,39 @@ bool changeMode(bool targetFps,int pinnedProfile=-1) {
     int d=(int)SendMessageW(monitorBox,CB_GETCURSEL,0,0),b=(int)SendMessageW(browserBox,CB_GETCURSEL,0,0);
     if(d<0||d>=(int)displays.size()||b<0||b>=4){problem(i18n::text(L"디스플레이와 브라우저를 선택해 주세요."));return false;}
     // Never change the mode until the native gamma operation commits successfully.
-    const std::wstring display=displays[d].name;
     const bool restoring=!targetFps&&fps&&normalSnapshotValid;
+    const std::wstring display=restoring?activeDisplay:displays[d].name;
+    // Its monitor was unplugged or switched off during the game: the rest goes back to normal now, the screen when it is there again.
+    const bool away=restoring&&screenChanged&&!displayAttached(display);
     Nvidia::Snapshot candidate;
-    if(targetFps&&!fps&&ready){try{candidate=nv.capture(display);}catch(const std::wstring& e){problem(e);return false;}}
+    // Read whenever BlueAsh is about to change the player's own screen. With 화면 조정 off it is not needed: a screen that cannot be
+    // read (a monitor not on the NVIDIA card) used to block the volume-only mode too.
+    const bool snap=targetFps&&screen&&(!fps||!normalScreenKnown);
+    if(snap){try{candidate=nv.capture(display);}catch(const std::wstring& e){problem(e);return false;}}
     int profileIndex=targetFps?(pinnedProfile>=1&&pinnedProfile<=4?pinnedProfile:(autoGame?detectedGame():1)):0;
     if(targetFps&&pinnedProfile<0&&gameProfiles.count(runningGame)){gameProfileId=runningGame;profileIndex=4;} /* the running game's own profile */
     if(profileIndex==4&&!gameProfiles.count(gameProfileId))profileIndex=1;
-    auto effective=restoring?normalSnapshot.profile:(profileIndex==4?gameProfiles[gameProfileId]:profiles[profileIndex]);
+    auto effective=restoring?(normalScreenKnown?normalSnapshot.profile:profiles[0]):(profileIndex==4?gameProfiles[gameProfileId]:profiles[profileIndex]);
     if(autoGammaOnly&&!restoring)effective.extended=false;
     if(!restoring&&!effective.extended&&active&&fps&&appliedProfile.extended){ /* only from game to game: from normal mode the player's own vibrance/hue are on screen and stay */
         // A gamma-only target must not leave the previous game's vibrance/hue behind.
         auto gamma=effective.gamma;auto vol=effective.volume;
-        effective=normalSnapshotValid?normalSnapshot.profile:profiles[0];effective.extended=true;settings::allGamma(effective,gamma);effective.volume=vol;
+        effective=normalSnapshotValid&&normalScreenKnown?normalSnapshot.profile:profiles[0];effective.extended=true;settings::allGamma(effective,gamma);effective.volume=vol;
     }
     if(!restoring)settings::readable(effective); /* also profiles saved before the limits */
-    if(restoring?screenChanged:screen){try{nv.apply(display,effective,restoring?&normalSnapshot:nullptr);}catch(const std::wstring& e){problem(e);return false;}}
+    if(restoring?screenChanged&&!away:screen){try{nv.apply(display,effective,restoring?&normalSnapshot:nullptr);}catch(const std::wstring& e){problem(e);return false;}}
+    if(restoring&&screenChanged&&!away&&!nv.generic)SetTimer(win,0xB2E,3000,nullptr); /* once more when the closing game has let go of the screen */
     screenChanged=!restoring&&screen&&(targetFps||screenChanged);
-    if(targetFps&&!fps){normalSnapshot=candidate;normalAudio.clear();normalSeen.clear();normalSnapshotValid=true;normalRestored=false;}
+    if(snap)normalSnapshot=candidate;
+    if(targetFps&&(!fps||snap))normalScreenKnown=snap;
+    if(targetFps&&!fps){normalAudio.clear();normalSeen.clear();normalSnapshotValid=true;normalRestored=false;}
     // A volume that cannot be put back (the browser is closing, an audio device went away) is only reported: refusing the switch
     // left BlueAsh in game mode with the screen already restored, and it could not even be quit.
     std::wstring soundProblem;
     if(restoring){try{normalSeen.clear();auto a=volume(activeBrowser,profiles[0].volume/100.f,&normalSeen);if(a.failed)soundProblem=i18n::text(L"브라우저 볼륨 복원에 실패했습니다.");}catch(const std::wstring& e){soundProblem=e;}effective.volume=profiles[0].volume;} /* the saved normal value: what the player set in normal mode, or the PC's own at first run */
     appliedProfile=effective;appliedProfileIndex=profileIndex;
     if(restoring){normalSnapshotValid=false;normalRestored=true;}else if(!targetFps)normalRestored=false;
-    active=true;fps=targetFps;gammaTouched=true;activeDisplay=display;activeBrowser=browsers[b];lastProblem.clear();statusNotice.clear();markScreen(display);
+    active=true;fps=targetFps;gammaTouched=true;activeDisplay=display;activeBrowser=browsers[b];lastProblem.clear();statusNotice.clear();if(away)screenOwed=true;else markScreen(display);
     EnableWindow(monitorBox,!fps);EnableWindow(browserBox,!fps);
     setText(modeLabel,std::wstring(i18n::text(L"지금: "))+(fps?i18n::text(L"게임 모드"):i18n::text(L"일반 모드"))+(fps&&profileIndex!=1?std::wstring(L" · ")+(profileIndex==4?gameProfileId.substr(gameProfileId.find_last_of(L'\\')+1):std::wstring(i18n::text(settings::profileName(profileIndex))))+i18n::text(L" 프로필"):L""));
     setText(gammaLabel,footerHint());
@@ -514,6 +561,9 @@ bool previewProfile(settings::Profile p){if(!ready||!screenAdjust())return false
     try{if(!previewOn){previewSnap=nv.capture(display);previewDisplay=display;previewBrowser=browsers[b];previewAudio.clear();}
         if(!p.extended){auto g=p.gamma,gg=p.greenGamma,gb=p.blueGamma,vol=p.volume;p=previewSnap.profile;p.gamma=g;p.greenGamma=gg;p.blueGamma=gb;p.volume=vol;p.extended=true;} /* gamma only: the rest stays as it was */
         nv.apply(display,p);previewOn=true;volume(browsers[b],p.volume/100.f,previewAudio.empty()?&previewAudio:nullptr);return true;}catch(const std::wstring&){return false;}}
+// 3 s after the switch back: the same values again, unless something else is on the screen by now (a preview, a mode, the player's own change).
+void settleScreen(){if(fps||previewOn||!normalRestored||nv.generic)return;try{auto now=nv.capture(activeDisplay);auto& was=normalSnapshot;
+    if(now.dvc.current==was.dvc.current&&now.hue==was.hue&&now.profile.brightness==was.profile.brightness&&now.profile.contrast==was.profile.contrast&&now.profile.gamma==was.profile.gamma&&now.profile.greenGamma==was.profile.greenGamma&&now.profile.blueGamma==was.profile.blueGamma)nv.apply(activeDisplay,was.profile,&was);}catch(const std::wstring&){}}
 void endPreview(){if(!previewOn)return;previewOn=false;try{nv.apply(previewDisplay,previewSnap.profile,&previewSnap);}catch(const std::wstring&){}if(!previewAudio.empty()){try{volume(previewBrowser,0,nullptr,&previewAudio);}catch(const std::wstring&){}}previewAudio.clear();}
 // The dashboard footer's second line: which key switches modes (the dashboard no longer has its own shortcut row).
 std::wstring footerHint(){return hotkeyRegistered?std::wstring(i18n::text(L"모드 전환 단축키 · "))+hotkeyName():std::wstring(i18n::text(L"모드 전환 단축키를 등록하지 못했습니다 · 프로필 > 단축키에서 다른 키를 고르세요"));}
@@ -555,12 +605,12 @@ void quit(){
 bool featureOn(int id);
 // One name (and one-line description) per feature, shared by the game page rows and the tray menu.
 const wchar_t* featureTitle(int id){
-    switch(id){case 33:return i18n::text(L"레이드 시작 알림");case 37:return i18n::text(L"아이템 시세");case 39:return i18n::text(L"인게임 지도");case 46:return i18n::text(L"은신처 진행도");case 45:return i18n::text(L"관련 사이트");
+    switch(id){case 33:return i18n::text(L"레이드 시작 알림");case 37:return i18n::text(L"아이템 시세");case 39:return i18n::text(L"인게임 지도");case 46:return i18n::text(L"은신처 진행도");case 45:return i18n::text(L"관련 사이트");case 92:return i18n::text(L"쿠폰 받기");
     case 47:return i18n::text(L"비행기 탑승 알림");case 48:return i18n::text(L"지도 표시");case 79:return i18n::text(L"에임랩");case 93:return i18n::text(L"사운드 부스트");case 20:return i18n::text(L"Windows 시작 시 자동 실행");case 21:return i18n::text(L"창을 닫으면 트레이로");case 34:return i18n::text(L"모드 변경 단축키");case 198:return i18n::text(L"전체창모드 자동 맞춤");case 217:return i18n::text(L"익명 사용 통계 보내기 · 임의 번호·버전·쓴 게임·문제 종류·오류 문구 (사용자 이름 제외)");case 242:return i18n::text(L"진단 정보 같이 보내기");case 218:return i18n::text(L"자동 업데이트 · 게임 중이 아니고 10분 동안 자리를 비웠을 때 설치");}return L"";
 }
 const wchar_t* featureNote(int id){
     switch(id){case 33:return i18n::text(L"배치 카운트다운 몇 초 전에 소리로 알려 줍니다");case 37:return i18n::text(L"아이템을 조사하면 플리마켓 시세·필요한 퀘스트·은신처 재료를 띄웁니다");
-    case 39:return i18n::text(L"게임 중 지도 키로 지도를 열어 탈출구·퀘스트 위치를 봅니다");case 46:return i18n::text(L"지은 시설 레벨을 넣으면 시세 창에 남은 재료만 보여 줍니다");case 45:return i18n::text(L"기본 브라우저로 열립니다");
+    case 39:return i18n::text(L"게임 중 지도 키로 지도를 열어 탈출구·퀘스트 위치를 봅니다");case 46:return i18n::text(L"지은 시설 레벨을 넣으면 시세 창에 남은 재료만 보여 줍니다");case 45:return i18n::text(L"기본 브라우저로 열립니다");case 92:return i18n::text(L"지금 되는 쿠폰과 주는 아이템을 보고, 받은 쿠폰을 표시해 둡니다");
     case 47:return i18n::text(L"출발 카운트다운이 끝나 비행기에 타면 소리로 알려 줍니다");case 48:return i18n::text(L"M 지도 위에 비밀의 방·고정 차·고정 보트 표시 (톱니바퀴에서 종류·켜고 끄는 키 설정)");case 79:return i18n::text(L"내 감도를 분석하고, 감도를 바꾸기 전후 경기 명중률을 비교합니다");case 93:return i18n::text(L"발소리·차량음과 총성을 취향에 맞게 조절합니다.");}return nullptr;
 }
 void darkControl(HWND c,const wchar_t* cls); // drop-downs drawn in the app's own style (after glyph below)
@@ -627,19 +677,49 @@ std::wstring wrapWords(HDC dc,const std::wstring& t,int width){if(t.find(L' ')==
         if(j<t.size()&&t[j]==L'\n'){out+=line+L"\n";line.clear();}i=j+1;}
     return out+line;}
 void textAt(HDC dc,const std::wstring& text,RECT r,HFONT f,COLORREF color,UINT flags=DT_LEFT|DT_VCENTER|DT_SINGLELINE){
-    const std::wstring shown=i18n::text(text);HFONT use=f;
+    SLOWSUM("text");
+    // What fitting found is kept: the same words in the same box are drawn in every frame, and measuring them (up to six sizes, word
+    // by word when they wrap) took longer than drawing them.
+    struct Fit{HFONT font;std::wstring words;};static std::map<std::tuple<std::wstring,HFONT,int,int,UINT,bool>,Fit> kept;
+    auto key=std::make_tuple(text,f,int(r.right-r.left),int(r.bottom-r.top),flags,dpi::scaledDc(dc));auto have=kept.find(key);
+    if(have==kept.end()){const std::wstring shown=i18n::text(text);HFONT use=f;
     if(!shown.empty()&&r.right>r.left&&r.bottom>r.top&&!(flags&DT_CALCRECT))for(int step=0;step<=5;step++){HFONT c=step?smallerFont(f,step):f;auto o=SelectObject(dc,c);RECT m=r;
         bool fits;if(flags&DT_WORDBREAK){std::wstring wrapped=wrapWords(dc,shown,r.right-r.left);DrawTextW(dc,wrapped.c_str(),-1,&m,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX|(flags&DT_EDITCONTROL));fits=m.bottom-m.top<=r.bottom-r.top&&m.right-m.left<=r.right-r.left;}
         else{SIZE z{};GetTextExtentPoint32W(dc,shown.c_str(),(int)shown.size(),&z);fits=(flags&DT_SINGLELINE)==0||z.cx<=r.right-r.left;}
         SelectObject(dc,o);use=c;if(fits)break;}
-    auto old=SelectObject(dc,use);SetTextColor(dc,color);SetBkMode(dc,TRANSPARENT);const std::wstring drawn=(flags&DT_WORDBREAK)?wrapWords(dc,shown,r.right-r.left):shown;DrawTextW(dc,drawn.c_str(),-1,&r,flags|DT_NOPREFIX);SelectObject(dc,old);
+    auto o=SelectObject(dc,use);Fit made{use,(flags&DT_WORDBREAK)?wrapWords(dc,shown,r.right-r.left):shown};SelectObject(dc,o);
+    if(kept.size()>3000){kept.clear();} // changing numbers and names come and go
+    have=kept.emplace(std::move(key),std::move(made)).first;}
+    auto old=SelectObject(dc,have->second.font);SetTextColor(dc,color);SetBkMode(dc,TRANSPARENT);DrawTextW(dc,have->second.words.c_str(),-1,&r,flags|DT_NOPREFIX);SelectObject(dc,old);
 }
+// Windows draws a letter's shape the first time it is needed in a size: about 0.3 ms each, so the first look at a page full of text
+// stood still for 0.1 s. Every letter the interface uses is prepared once after the start, on a thread that gives way to everything.
+// The contexts are kept for the run: Windows forgets the shapes of a font nobody holds.
+void warmFonts(){std::vector<HFONT> fonts={smallFont,captionFont,smallBold,font,boldFont,sectionFont};const int lang=i18n::language.load();const double k=dpi::s;
+    try{std::thread([fonts,lang,k]{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_LOWEST);Sleep(700);std::set<wchar_t> letters;for(wchar_t c=33;c<127;c++)letters.insert(c);for(auto& e:i18n::catalog)for(const wchar_t* p=e.values[lang];p&&*p;p++)if(*p>126)letters.insert(*p);
+        const std::wstring all(letters.begin(),letters.end());for(HFONT f:fonts){HDC dc=(CreateCompatibleDC)(nullptr);if(!dc)return;BITMAPINFO b={};b.bmiHeader={sizeof(BITMAPINFOHEADER),400,-60,1,32,BI_RGB,0,0,0,0,0};void* bits=nullptr;HBITMAP m=CreateDIBSection(dc,&b,DIB_RGB_COLORS,&bits,nullptr,0);if(!m)return;(SelectObject)(dc,m);(SelectObject)(dc,f);
+            if(k!=1){SetGraphicsMode(dc,GM_ADVANCED);XFORM x={(FLOAT)k,0,0,(FLOAT)k,0,0};SetWorldTransform(dc,&x);}SetBkMode(dc,TRANSPARENT);for(size_t i=0;i<all.size();i+=8){RECT r={0,0,260,38};DrawTextW(dc,all.c_str()+i,(int)std::min<size_t>(8,all.size()-i),&r,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);}}}).detach();}catch(...){}}
 // Tarkov feature switches (33 raid alert, 37 price, 39 map; defined after the feature headers). Their gear buttons are 133/137/139.
 bool featureOn(int id);
 // 모드 설정 page tabs (90 컬러 & 사운드 / 91 단축키): which one is open.
 int modeTab=0;
 // One icon from Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10), centred in r.
 void glyph(HDC dc,wchar_t g,RECT r,HFONT f,COLORREF c){wchar_t s[2]={g,0};textAt(dc,s,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+// text centred on its ink box: glyph metrics measured on a plain screen DC (design units, no world transform), then
+// drawn from the baseline so the letters themselves sit in the middle
+void inkCenter(HDC dc,const std::wstring& t,RECT r,HFONT f,COLORREF c){XFORM was{};bool sub=GetWorldTransform(dc,&was)!=0;double k=sub&&was.eM11>0?was.eM11:1;
+    /* measured with the font at its real pixel size (hinting differs from the design size), then back to design units */
+    static std::map<std::pair<HFONT,int>,HFONT> big;auto key=std::make_pair(f,(int)std::lround(k*100));HFONT mf=big[key];if(!mf){LOGFONTW lf{};GetObjectW(f,sizeof lf,&lf);lf.lfHeight=(LONG)std::lround(lf.lfHeight*k);lf.lfWidth=0;mf=big[key]=CreateFontIndirectW(&lf);}
+    struct Ink{double l,r,t,b;};static std::map<std::pair<HFONT,std::wstring>,Ink> kept;auto known=kept.find({mf,t});if(known==kept.end()){
+    HDC sd=GetDC(nullptr);auto o=SelectObject(sd,mf);MAT2 m={{0,1},{0,0},{0,0},{0,1}};
+    double pen=0,l=1e9,rr=-1e9,top=-1e9,bot=1e9;for(wchar_t ch:t){GLYPHMETRICS gm{};if(GetGlyphOutlineW(sd,ch,GGO_METRICS,&gm,0,nullptr,&m)==GDI_ERROR)continue;
+        l=std::min(l,pen+gm.gmptGlyphOrigin.x);rr=std::max(rr,pen+gm.gmptGlyphOrigin.x+(double)gm.gmBlackBoxX);top=std::max(top,(double)gm.gmptGlyphOrigin.y);bot=std::min(bot,(double)gm.gmptGlyphOrigin.y-(double)gm.gmBlackBoxY);pen+=gm.gmCellIncX;}
+    SelectObject(sd,o);ReleaseDC(nullptr,sd);if(kept.size()>800){kept.clear();}known=kept.emplace(std::make_pair(mf,t),Ink{l/k,rr/k,top/k,bot/k}).first;}
+    const double l=known->second.l,rr=known->second.r,top=known->second.t,bot=known->second.b;if(l>rr){textAt(dc,t,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;}
+    double fx=(r.left+r.right)/2.0-(l+rr)/2,fy=(r.top+r.bottom)/2.0+(top+bot)/2;int x=(int)std::floor(fx),y=(int)std::floor(fy);
+    /* the fraction left after the design unit goes into the scale transform dpi.h set, so the ink lands on the physical pixel */
+    XFORM xf{};if(sub){xf=was;xf.eDx+=(FLOAT)((fx-x)*was.eM11);xf.eDy+=(FLOAT)((fy-y)*was.eM22);SetWorldTransform(dc,&xf);}
+    auto of=SelectObject(dc,f);int bm=SetBkMode(dc,TRANSPARENT);COLORREF tc=SetTextColor(dc,c);UINT al=SetTextAlign(dc,TA_BASELINE|TA_LEFT);TextOutW(dc,x,y,t.c_str(),(int)t.size());SetTextAlign(dc,al);if(sub)SetWorldTransform(dc,&was);SetTextColor(dc,tc);SetBkMode(dc,bm);SelectObject(dc,of);}
 // Vector strokes stay antialiased while the bell rotates; the halo fades to transparent at its edge.
 void noticeBell(HDC dc,RECT r,COLORREF c,double deg,bool alert,int badge=0,bool gold=false){ /* gold = an answer to this PC's report is waiting */if(!painting::token){glyph(dc,0xEA8F,r,footFont,c);return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);float cx=(r.left+r.right)/2.f,cy=(r.top+r.bottom)/2.f;auto state=g.Save();g.TranslateTransform(cx,cy-7.f);g.RotateTransform((float)deg);Gdiplus::Pen pen(painting::color(c),1.7f);painting::roundCaps(pen);Gdiplus::GraphicsPath bell;bell.AddBezier(-7.f,13.f,-5.8f,11.f,-5.8f,10.f,-5.8f,6.f);bell.AddBezier(-5.8f,6.f,-5.8f,1.8f,-3.4f,0.f,0.f,0.f);bell.AddBezier(0.f,0.f,3.4f,0.f,5.8f,1.8f,5.8f,6.f);bell.AddBezier(5.8f,6.f,5.8f,10.f,5.8f,11.f,7.f,13.f);bell.AddLine(7.f,13.f,-7.f,13.f);g.DrawPath(&pen,&bell);g.DrawArc(&pen,-2.2f,13.f,4.4f,3.f,0.f,180.f);g.Restore(state);if(alert){double p=(1.0+std::sin(GetTickCount64()*6.283185307179586/1250.0))/2.0;float x=r.right-(badge>0?12.f:8.f),y=r.top+(badge>0?11.f:8.f),rad=badge>0?9.5f+(float)p*2.5f:6.5f+(float)p*2.f; /* with a number the light breathes around its circle */Gdiplus::GraphicsPath halo;halo.AddEllipse(x-rad,y-rad,rad*2,rad*2);Gdiplus::PathGradientBrush glow(&halo);glow.SetCenterColor(gold?Gdiplus::Color((BYTE)(150+105*p),255,188,60):Gdiplus::Color((BYTE)(150+105*p),255,45,55));Gdiplus::Color edge=gold?Gdiplus::Color(0,255,188,60):Gdiplus::Color(0,255,45,55);INT count=1;glow.SetSurroundColors(&edge,&count);g.FillPath(&glow,&halo);if(badge>0){Gdiplus::SolidBrush red(gold?Gdiplus::Color(255,255,(BYTE)(190+22*p),(BYTE)(70+30*p)):Gdiplus::Color(255,(BYTE)(226+29*p),(BYTE)(58+34*p),(BYTE)(76+30*p)));float rr=8.3f+0.7f*(float)p;g.FillEllipse(&red,x-rr,y-rr,rr*2,rr*2);Gdiplus::Pen ring(Gdiplus::Color(255,15,25,54),1.6f);g.DrawEllipse(&ring,x-rr,y-rr,rr*2,rr*2);wchar_t num[4];swprintf(num,4,badge>9?L"9+":L"%d",badge);Gdiplus::FontFamily fam(L"Segoe UI");Gdiplus::Font nf(&fam,badge>9?9.f:11.f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);Gdiplus::StringFormat sf;sf.SetAlignment(Gdiplus::StringAlignmentCenter);sf.SetLineAlignment(Gdiplus::StringAlignmentCenter);g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);Gdiplus::SolidBrush white(gold?Gdiplus::Color(255,46,32,6):Gdiplus::Color(255,255,255,255));g.DrawString(num,-1,&nf,Gdiplus::RectF(x-rr,y-rr+0.5f,rr*2,rr*2),&sf,&white);return;}Gdiplus::SolidBrush core(Gdiplus::Color((BYTE)(170+85*p),255,(BYTE)(45+40*p),(BYTE)(55+35*p)));float size=3.f+(float)p;g.FillEllipse(&core,x-size,y-size,size*2,size*2);}}
 // Sidebar icons per menu id: home, sliders, gamepad, bell, download, power.
@@ -838,14 +918,16 @@ int textWidth(HDC dc,HFONT f,const wchar_t* s){SIZE z={};HGDIOBJ o=SelectObject(
 void newBadge(HDC dc,int x,int cy){RECT b={x,cy-9,x+38,cy+9};roundBox(dc,b,RGB(255,86,118),RGB(255,120,146),9);textAt(dc,L"NEW",b,smallerFont(smallBold,2),RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
 // Set by TarkovKeys: why the map key is not in the game's screenshot keys (no "my position"), shown in amber on the 인게임 지도 row.
 std::wstring mapShotWarn;
+// The picture (painting::feature) and colour of a 게임 도우미 feature, shared with the tray menu; -1 = none.
+int featureTile(int id){switch(id){case 33:case 47:return 0;case 37:return 1;case 39:case 48:return 2;case 46:return 3;case 79:return 4;case 93:return 5;case 92:return 6;}return -1;}
+COLORREF featureColor(int id){switch(featureTile(id)){case 0:return RGB(255,186,82);case 1:return RGB(70,208,146);case 2:return RGB(92,170,255);case 3:return RGB(172,138,255);case 4:return RGB(255,104,134);case 5:return RGB(64,206,214);case 6:return RGB(255,150,92);}return 0;}
 void drawRow(HDC dc,RECT r,int id,const std::wstring& value,int pill){
     const wchar_t* title=featureTitle(id);
     const wchar_t* note=featureNote(id);bool warn=id==39&&!mapShotWarn.empty();if(warn)note=mapShotWarn.c_str();RECT t={r.left+18,r.top,r.right-(pill>=0?84:96),r.bottom};
     int mid=(r.top+r.bottom)/2;
     if(id==34)t.left=r.left+4;
     // 게임 도우미 features: an icon tile per kind of tool - the same picture and colour in every game (alert, price, map, hideout, aim)
-    {int kind=-1;COLORREF col=0;switch(id){case 33:kind=0;col=RGB(255,186,82);break;case 37:kind=1;col=RGB(70,208,146);break;case 39:kind=2;col=RGB(92,170,255);break;case 46:kind=3;col=RGB(172,138,255);break;
-        case 47:kind=0;col=RGB(255,186,82);break;case 48:kind=2;col=RGB(92,170,255);break;case 79:kind=4;col=RGB(255,104,134);break;case 93:kind=5;col=RGB(64,206,214);break;}
+    {int kind=featureTile(id);COLORREF col=featureColor(id);
      if(kind>=0&&painting::token){RECT tile={r.left+14,mid-20,r.left+54,mid+20};painting::feature(dc,tile,kind,col,panel);t.left=r.left+70;}}
     // One long "name · what it means" line on a tall row: the name, and the meaning under it.
     std::wstring whole=title?i18n::text(title):L"";size_t dot=whole.find(L" · ");
@@ -878,7 +960,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
     int navPage=id==40?0:id==41?1:id==32?2:id==38?4:id==44?5:id==50?9:id==74?10:id==81?12:id==86?14:id==88?15:id==89?17:-1;bool tab=!home&&(id==90||id==91);
     // GWLP_USERDATA 1 marks a page's main action (저장): filled cobalt; 4 the picked one of a set (tabs, presets): a quieter blue.
     bool nav=(home&&navPage>=0)||tab,primary=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==1,chosen=!home&&GetWindowLongPtrW(ds->hwndItem,GWLP_USERDATA)==4;
-    bool selected=chosen?true:tab?modeTab==id-90:gameCard?(id==45?mainPage==16:selectedGame==(id==43?1:0)&&mainPage!=16):(nav?(mainPage==navPage||(navPage==1&&((mainPage>=6&&mainPage<=8)||mainPage==11||mainPage==13||mainPage==16||mainPage==18||mainPage==19))):(card&&(id==2)==gameModeShown()));
+    bool selected=chosen?true:tab?modeTab==id-90:gameCard?(id==45?mainPage==16:selectedGame==(id==43?1:0)&&mainPage!=16):(nav?(mainPage==navPage||(navPage==1&&((mainPage>=6&&mainPage<=8)||mainPage==11||mainPage==13||mainPage==16||mainPage==18||mainPage==19||mainPage==20))):(card&&(id==2)==gameModeShown()));
     bool pressed=(ds->itemState&ODS_SELECTED)!=0,hover=hoverControl==ds->hwndItem;Motion mo=motionOf(ds->hwndItem,hover,pressed);double mh=mo.hover,mp=mo.press;
     if(home&&id==94){drawTarkovSetup(dc,r,mh,mp);return;}
     if(home&&id==99){ // the dashboard's new-version strip: the whole strip starts the update
@@ -1005,7 +1087,7 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         glyph(dc,0xE713,r,iconFont,ink);
     }else if(id==20||id==21||id==47||id==48||id==33||id==37||id==39||id==198||id==217||id==218||id==242){
         drawRow(dc,r,id,L"",(id==20?startupOn():id==21?closeToTray:id==47?pubgJoinOn:id==48?pubgMapOn:featureOn(id))?1:0);
-    }else if(home&&(id==34||id==46||id==79||id==93)){
+    }else if(home&&(id==34||id==46||id==79||id==92||id==93)){
         wchar_t value[128]={};GetWindowTextW(ds->hwndItem,value,128);drawRow(dc,r,id,value,-1);
     }else{
         // Sidebar items read left-aligned like a menu, after their icon; every other button centres its label.
@@ -1016,8 +1098,10 @@ void drawButtonTo(DRAWITEMSTRUCT* ds){
         else if(home&&id==70){COLORREF k=hover||pressed?RGB(150,184,255):RGB(96,146,255);RECT link=r;link.right-=22;textAt(dc,label,link,smallFont,k,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);glyph(dc,0xE76C,{r.right-22,r.top,r.right-2,r.bottom},iconFont,k);} // 세부 설정: text against the "?" beside it
         else if(!home&&id==66)glyph(dc,0xE713,r,iconFont,painting::mixColor(muted,ink,std::max(mh,mp))); // 프로필: how the automatic switch works
         else if(wchar_t ic=(wchar_t)(UINT_PTR)GetPropW(ds->hwndItem,L"BlueAsh.Icon")){SIZE s={};auto of=SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,label,lstrlenW(label),&s);SelectObject(dc,of);
-            int need=20+8+s.cx,mid=(r.left+r.right)/2;bool words=need<=r.right-r.left-16;int x=words?mid-need/2:mid-10;COLORREF k=IsWindowEnabled(ds->hwndItem)?ink:muted;
-            glyph(dc,ic,{x,r.top,x+20,r.bottom},iconFont,k);if(words){textAt(dc,label,{x+28,r.top,x+need+4,r.bottom},smallFont,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}}
+            int need=20+8+s.cx,mid=(r.left+r.right)/2;bool words=need<=r.right-r.left-16,only=!words&&r.right-r.left>=100&&s.cx*.74<=r.right-r.left-10;if(only){textAt(dc,label,{r.left+4,r.top,r.right-4,r.bottom},smallFont,IsWindowEnabled(ds->hwndItem)?ink:muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);} /* a long label without its icon beats an icon alone */
+            int x=words?mid-need/2:mid-10;COLORREF k=IsWindowEnabled(ds->hwndItem)?ink:muted;
+            if(!only)glyph(dc,ic,{x,r.top,x+20,r.bottom},iconFont,k);
+            if(words){textAt(dc,label,{x+28,r.top,x+need+4,r.bottom},smallFont,k,DT_LEFT|DT_VCENTER|DT_SINGLELINE);}}
         else textAt(dc,label,t,primary||selected?smallBold:smallFont,!IsWindowEnabled(ds->hwndItem)?muted:primary?RGB(255,255,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         // A new version waiting: a "!" badge on 업데이트 (cobalt disc, white mark), seen without opening the page.
         if(home&&id==38&&updateReady){int cy=(r.top+r.bottom)/2;RECT disc={r.right-34,cy-10,r.right-14,cy+10};
@@ -1031,6 +1115,7 @@ std::wstring field(HWND h,int id){wchar_t b[64]={};GetDlgItemTextW(h,id,b,64);re
 void sendLastCrash(); // below wWinMain's crash filter: the last crash, sent once the window exists
 void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // update_ui.h: anonymous problem count (+ the error text)
 #include "pick_folder.h"
+#include "proc_watch.h"
 #include "game_switch.h"
 #include "settings_ui.h"
 #include "level_ui.h"
@@ -1055,6 +1140,7 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "support_ui.h"
 #include "tarkov_setup.h"
 #include "feedback_ui.h"
+#include "chat_window.h"
 #include "donate_ui.h"
 #include "game_art.h"
 #include "help_ui.h"
@@ -1069,6 +1155,9 @@ void reportProblem(const wchar_t* kind,const std::wstring& detail=L""); // updat
 #include "dlss_ui.h"
 #include "mod_page.h"
 #include "stability_ui.h"
+#include "gpu_link.h"
+#include "gpu_link_card.h"
+#include "coupon_page.h"
 #include "recoil_capture.h"
 #include "recoil_live.h"
 #include "aim_ui.h"
@@ -1102,15 +1191,15 @@ void closePage();
 // mainPage: 0 컨트롤 센터, 1 게임별 기능, 2 모드 설정 (탭: 컬러 & 사운드 / 단축키), 4 업데이트, 5 디스코드 알림,
 // 6~8 타르코프 도구 설정 (레이드 시작 알림 / 아이템 시세 / 인게임 지도, opened by the gears; 닫기 returns to 게임별 기능).
 // Every page shares the header box drawn by the main window: a title and one line saying what the page is for.
-const wchar_t* pageTitle(){const wchar_t* t[]={i18n::text(L"게임에 집중하세요."),i18n::text(L"게임 도우미"),i18n::text(L"프로필"),L"",i18n::text(L"업데이트"),i18n::text(L"휴대폰 알림"),i18n::text(L"레이드 시작 알림"),i18n::text(L"아이템 시세"),i18n::text(L"인게임 지도"),i18n::text(L"설정"),i18n::text(L"문제·건의 보내기"),i18n::text(L"비행기 탑승 알림"),i18n::text(L"커피 한 잔 후원"),i18n::text(L"지도 표시"),i18n::text(L"DLSS 5 적용"),i18n::text(L"윈도우 최적화"),i18n::text(L"모드 번역"),i18n::text(L"PC 안정성"),i18n::text(L"에임랩"),i18n::text(L"사운드 부스트")};return t[mainPage];}
+const wchar_t* pageTitle(){const wchar_t* t[]={i18n::text(L"게임에 집중하세요."),i18n::text(L"게임 도우미"),i18n::text(L"프로필"),L"",i18n::text(L"업데이트"),i18n::text(L"휴대폰 알림"),i18n::text(L"레이드 시작 알림"),i18n::text(L"아이템 시세"),i18n::text(L"인게임 지도"),i18n::text(L"설정"),i18n::text(L"문제·건의 보내기"),i18n::text(L"비행기 탑승 알림"),i18n::text(L"커피 한 잔 후원"),i18n::text(L"지도 표시"),i18n::text(L"DLSS 5 적용"),i18n::text(L"윈도우 최적화"),i18n::text(L"모드 번역"),i18n::text(L"PC 안정성"),i18n::text(L"에임랩"),i18n::text(L"사운드 부스트"),i18n::text(L"타르코프 쿠폰")};return t[mainPage];}
 const wchar_t* pageNote(){
     switch(mainPage){case 0:return i18n::text(L"화면과 소리, 게임 알림을 한곳에서 관리하세요.");case 1:return i18n::text(L"게임을 고르고, 쓰고 싶은 도구를 켜세요.");
     case 2:return modeTab?i18n::text(L"일반 ↔ 게임 모드를 바꾸는 단축키를 정합니다."):i18n::text(L"모드마다 화면 색감과 브라우저 볼륨을 정합니다.");case 4:return i18n::text(L"새 버전으로 바꿔도 설정은 그대로 남습니다.");
     case 5:return i18n::text(L"게임이 시작될 때 자리에 없으면 휴대폰으로 알려 줍니다.");case 6:return i18n::text(L"타르코프 · 배치 카운트다운 몇 초 전(1~10초)에 소리로 알려 줍니다.");
-    case 7:return i18n::text(L"타르코프 · 아이템을 조사하면 시세·필요한 퀘스트·은신처 재료를 띄웁니다.");case 8:return i18n::text(L"타르코프 · 지도 키로 지도를 열어 탈출구와 퀘스트 위치를 봅니다.");case 9:return i18n::text(L"언어와 프로그램 실행 방식을 설정합니다.");case 15:return i18n::text(L"게임하기 전에 PC 상태를 점검하고, 병목과 업그레이드할 곳을 확인합니다.");case 10:return i18n::text(L"버그나 바라는 점을 개발자에게 바로 보냅니다.");case 11:return i18n::text(L"배그 · 탑승 카운트다운이 끝나면 소리로 알려 줍니다.");case 12:return i18n::text(L"BlueAsh가 도움이 됐다면 커피 한 잔으로 응원해 주세요.");case 13:return i18n::text(L"배그 · M 지도에 띄울 표시와 표시를 켜고 끄는 키를 정합니다.");case 19:return i18n::text(L"배그 · 배그 소리만 프리셋으로 조절합니다. 다른 앱 소리는 그대로입니다.");case 14:return i18n::text(L"NVIDIA DLSS 5로 게임 화질을 높입니다. 지원 게임에 적용하고, 프리셋·프레임 제한·성능 분석도 게임별로 합니다.");case 16:return i18n::text(L"설치한 게임의 모드에서 영어 글을 찾아 지금 언어로 번역합니다.");case 17:return i18n::text(L"갑자기 꺼짐·블루스크린·그래픽 오류·게임 충돌 기록을 찾아 원인과 해결 방법을 알려 줍니다.");case 18:return i18n::text(L"배그 · 반동을 분석해 감도를 추천하고, 반응 속도와 프로 설정을 비교합니다.");}return L"";
+    case 7:return i18n::text(L"타르코프 · 아이템을 조사하면 시세·필요한 퀘스트·은신처 재료를 띄웁니다.");case 8:return i18n::text(L"타르코프 · 지도 키로 지도를 열어 탈출구와 퀘스트 위치를 봅니다.");case 9:return i18n::text(L"언어와 프로그램 실행 방식을 설정합니다.");case 15:return i18n::text(L"게임하기 전에 PC 상태를 점검하고, 병목과 업그레이드할 곳을 확인합니다.");case 10:return i18n::text(L"버그나 바라는 점을 개발자에게 바로 보냅니다.");case 11:return i18n::text(L"배그 · 탑승 카운트다운이 끝나면 소리로 알려 줍니다.");case 12:return i18n::text(L"BlueAsh가 도움이 됐다면 커피 한 잔으로 응원해 주세요.");case 13:return i18n::text(L"배그 · M 지도에 띄울 표시와 표시를 켜고 끄는 키를 정합니다.");case 20:return i18n::text(L"타르코프 · 쿠폰마다 주는 아이템을 보고 공식 페이지에서 바로 받습니다.");case 19:return i18n::text(L"배그 · 배그 소리만 프리셋으로 조절합니다. 다른 앱 소리는 그대로입니다.");case 14:return i18n::text(L"NVIDIA DLSS 5로 게임 화질을 높입니다. 지원 게임에 적용하고, 프리셋·프레임 제한·성능 분석도 게임별로 합니다.");case 16:return i18n::text(L"설치한 게임의 모드에서 영어 글을 찾아 지금 언어로 번역합니다.");case 17:return i18n::text(L"갑자기 꺼짐·블루스크린·그래픽 오류·게임 충돌 기록을 찾아 원인과 해결 방법을 알려 줍니다.");case 18:return i18n::text(L"배그 · 반동을 분석해 감도를 추천하고, 반응 속도와 프로 설정을 비교합니다.");}return L"";
 }
 // 게임 도우미: the four feature rows on one panel, parted by hairlines (d: moved down under the setup warning).
-void featurePanel(HDC dc,int d){roundBox(dc,{252,288+d,1120,566+d},panel,line,24);HBRUSH b=CreateSolidBrush(line);for(int y:{361,427,493})painting::hairline(dc,{274,y+d,1098,y+d+1},b);DeleteObject(b);}
+void featurePanel(HDC dc,int d,int n=4){roundBox(dc,{252,288+d,1120,302+66*n+d},panel,line,24);HBRUSH b=CreateSolidBrush(line);for(int i=1;i<n;i++)painting::hairline(dc,{274,295+66*i+d,1098,296+66*i+d},b);DeleteObject(b);}
 HWND pageWindow=nullptr;bool embedSeen=false;extern HWND embedHost;void placeEmbedHost();
 RECT pageBox(){return {260,118,1112,740};}
 // While the helper's page (알림 5, 지도 설정 8) is starting: a skeleton of a title and two cards shimmers where it will
@@ -1125,7 +1214,7 @@ RECT embedBox(int page){RECT b=pageBox();int h=page==8?600:622,x=(b.left+b.right
 void placeContent(){if(!win)return;for(HWND k=GetWindow(win,GW_CHILD);k;k=GetWindow(k,GW_HWNDNEXT)){
     if(k==pageWindow){moveChild(k,pageBox(),win);}else if(k==embedHost){placeEmbedHost();}
     else if(GetPropW(k,L"BlueAsh.Page.Map")||GetPropW(k,L"BlueAsh.Page.Discord")){moveChild(k,embedBox(GetPropW(k,L"BlueAsh.Page.Map")?8:5),win);}}}
-void selectMainPage(int page,int game=-1){
+void selectMainPage(int page,int game=-1){SLOW("selectMainPage",page);
     if(page<2||page==9){closePage();}mainPage=page;if(game>=0)selectedGame=game;if(page==5)usageFeature(L"page.phone");
     bool redraw=IsWindowVisible(win)!=FALSE;if(redraw)SendMessageW(win,WM_SETREDRAW,FALSE,0);
     for(int id:{1,2,10,11,61,62,63,64,65,70,75,271,272,273,274})ShowWindow(GetDlgItem(win,id),page==0?SW_SHOW:SW_HIDE);
@@ -1138,14 +1227,14 @@ void selectMainPage(int page,int game=-1){
     // 현재 상태 tiles and the status note (which shows a problem in red) say the same.
     for(HWND c:{modeLabel,gammaLabel,audioLabel,hotkeyLabel})if(c)ShowWindow(c,SW_HIDE);
     for(int id:{42,43,45})ShowWindow(GetDlgItem(win,id),page==1?SW_SHOW:SW_HIDE);
-    for(int id:{33,37,39,46,95,96,97,133,137,139})ShowWindow(GetDlgItem(win,id),page==1&&selectedGame==0?SW_SHOW:SW_HIDE);
+    for(int id:{33,37,39,46,92,95,96,97,133,137,139})ShowWindow(GetDlgItem(win,id),page==1&&selectedGame==0&&(id!=92||couponsOn())?SW_SHOW:SW_HIDE);
     tarkovSetup.poll(true); // the warning card and the rows under it
     for(int id:{47,48,147,148,79,93})ShowWindow(GetDlgItem(win,id),page==1&&selectedGame==1?SW_SHOW:SW_HIDE);
-    ShowWindow(GetDlgItem(win,49),(page>=6&&page<=8)||page==11||page==13||page==18||page==19?SW_SHOW:SW_HIDE);
+    ShowWindow(GetDlgItem(win,49),(page>=6&&page<=8)||page==11||page==13||page==18||page==19||page==20?SW_SHOW:SW_HIDE);
     // The embedded pages (5, 8) close inside the helper (it only hides its form): watch for that every 100 ms so 닫기 feels instant.
     if(page==5||page==8){SetTimer(win,78,100,nullptr);SetTimer(win,80,30,nullptr);}else{KillTimer(win,78);KillTimer(win,80);}
     placeContent();
-    if(redraw){SendMessageW(win,WM_SETREDRAW,TRUE,0);RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);}else InvalidateRect(win,nullptr,FALSE);
+    if(redraw){SLOW("mainRedraw");SendMessageW(win,WM_SETREDRAW,TRUE,0);RedrawWindow(win,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);}else InvalidateRect(win,nullptr,FALSE);
 }
 // Settings pages open inside the main window under the shared header: the settings procs run as a child filling
 // the box right of the sidebar. Their 닫기 destroys the child, which returns to 컨트롤 센터 (게임별 기능 for 6~8).
@@ -1183,10 +1272,10 @@ void openPage(WNDPROC callback,const wchar_t* className,int page){
     // The same page is already open (its icon clicked again): keep it as it is (typed text, a loaded QR) instead of rebuilding it.
     if(pageWindow&&mainPage==page){wchar_t open[64]={};GetClassNameW(pageWindow,open,64);if(!wcscmp(open,className)){showWindow();return;}}
     {const wchar_t* f=page==14?L"page.graphics":page==15?L"page.optimize":page==16?L"page.modtr":page==17?L"page.stability":page==18?L"page.aimlab":page==19?L"page.sound":page==2?L"page.profile":page==5?L"page.phone":page==1?(selectedGame==1?L"page.pubg":L"page.tarkov"):page==9?L"page.settings":nullptr;if(f){usageFeature(f);lastFeature(f);}} /* owner stats: which pages people open */
-    closePage();
+    {SLOW("closePage");closePage();}
     WNDCLASSW wc={};wc.lpfnWndProc=callback;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=className;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hbrBackground=backgroundBrush;RegisterClassW(&wc);
     selectMainPage(page);showWindow();
-    {RECT b=pageBox();pageWindow=CreateWindowExW(WS_EX_CONTROLPARENT,className,L"",WS_CHILD|WS_CLIPCHILDREN,b.left,b.top,b.right-b.left,b.bottom-b.top,win,nullptr,wc.hInstance,nullptr);}
+    {SLOW("createPage");RECT b=pageBox();pageWindow=CreateWindowExW(WS_EX_CONTROLPARENT,className,L"",WS_CHILD|WS_CLIPCHILDREN,b.left,b.top,b.right-b.left,b.bottom-b.top,win,nullptr,wc.hInstance,nullptr);}
     if(!pageWindow){selectMainPage(0);problem(i18n::text(L"설정 화면을 열지 못했습니다."));return;}
     fitPage(pageWindow);placeContent();
     ShowWindow(pageWindow,SW_SHOW);
@@ -1235,18 +1324,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         monitorBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL,dashLabelRight+6,414,650-dashLabelRight,220,10);
         browserBox=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,dashLabelRight+6,512,650-dashLabelRight,200,11);
         for(HWND c:{monitorBox,browserBox}){SendMessageW(c,CB_SETITEMHEIGHT,(WPARAM)-1,28);} // one row with its icon and label
-        std::wstring savedDisplay=regString(configPath,L"Display");int selected=0;
-        DISPLAY_DEVICEW dd={};dd.cb=sizeof(dd);
-        for(DWORD i=0;EnumDisplayDevicesW(nullptr,i,&dd,0);i++){
-            if(!(dd.StateFlags&DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)||(dd.StateFlags&DISPLAY_DEVICE_MIRRORING_DRIVER))continue;
-            DISPLAY_DEVICEW m={};m.cb=sizeof(m);EnumDisplayDevicesW(dd.DeviceName,0,&m,0);
-            std::wstring device=dd.DeviceName,number=device.substr(device.find_last_not_of(L"0123456789")+1);
-            std::wstring label=(number.empty()?device:i18n::text(L"모니터 ")+number)+L" · "+m.DeviceString;
-            if(dd.StateFlags&DISPLAY_DEVICE_PRIMARY_DEVICE){if(savedDisplay.empty())selected=(int)displays.size();label+=i18n::text(L" (주 화면)");}
-            if(savedDisplay==dd.DeviceName)selected=(int)displays.size();
-            displays.push_back({dd.DeviceName,label});SendMessageW(monitorBox,CB_ADDSTRING,0,(LPARAM)label.c_str());
-        }
-        SendMessageW(monitorBox,CB_SETCURSEL,selected,0);
+        fillDisplays();
         int b=0;std::wstring savedBrowser=regString(configPath,L"Browser");
         for(auto name:{L"Brave",L"Chrome",L"Edge",L"Firefox"})SendMessageW(browserBox,CB_ADDSTRING,0,(LPARAM)name);
         for(int i=0;i<4;i++)if(savedBrowser==browsers[i])b=i;
@@ -1269,9 +1347,10 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         int rowY[]={296,362,428};int rowId[]={33,37,39};
         for(int i=0;i<3;i++){control(L"BUTTON",featureTitle(rowId[i]),BS_OWNERDRAW|WS_TABSTOP,260,rowY[i],796,64,rowId[i]);control(L"BUTTON",(std::wstring(featureTitle(rowId[i]))+i18n::text(L" 설정")).c_str(),BS_OWNERDRAW|WS_TABSTOP,1060,rowY[i],52,64,100+rowId[i]);}
         control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,260,494,852,64,46);
-        control(L"BUTTON",i18n::text(L"위키"),BS_OWNERDRAW|WS_TABSTOP,278,626,264,44,95); // three equal buttons across the box
-        control(L"BUTTON",i18n::text(L"보스 스폰 확률"),BS_OWNERDRAW|WS_TABSTOP,554,626,264,44,96);
-        control(L"BUTTON",i18n::text(L"플리마켓 시세"),BS_OWNERDRAW|WS_TABSTOP,830,626,264,44,97);
+        control(L"BUTTON",i18n::text(L"열기"),BS_OWNERDRAW|WS_TABSTOP,260,560,852,64,92);int linkY=couponsOn()?652:586;
+        control(L"BUTTON",i18n::text(L"위키"),BS_OWNERDRAW|WS_TABSTOP,470,linkY,204,40,95); // in one row with their title
+        control(L"BUTTON",i18n::text(L"보스 스폰 확률"),BS_OWNERDRAW|WS_TABSTOP,684,linkY,204,40,96);
+        control(L"BUTTON",i18n::text(L"플리마켓 시세"),BS_OWNERDRAW|WS_TABSTOP,898,linkY,204,40,97);
         ShowWindow(control(L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,252,286,868,72,94),SW_HIDE); // tarkov_setup.h: the warning card above the rows
         // PUBG rows: the same height, switch column and gear as the Tarkov rows.
         control(L"BUTTON",featureTitle(47),BS_OWNERDRAW|WS_TABSTOP,260,296,796,64,47);
@@ -1285,7 +1364,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         // Top right, in place of the Windows title bar: language, minimize, close.
         {std::wstring code=i18n::languageCode();for(auto& c:code)c=towupper(c);HDC sdc=dpi::getDC(h);auto of=SelectObject(sdc,boldFont);SIZE ts={};GetTextExtentPoint32W(sdc,code.c_str(),(int)code.size(),&ts);SelectObject(sdc,of);ReleaseDC(h,sdc);
             int w=std::max(88,(int)ts.cx+56);control(L"BUTTON",i18n::text(L"언어"),BS_OWNERDRAW|WS_TABSTOP,1054-w,12,w,34,82);control(L"BUTTON",i18n::text(L"알림"),BS_OWNERDRAW|WS_TABSTOP,1008-w,12,40,34,87);control(L"BUTTON",i18n::text(L"업데이트"),BS_OWNERDRAW|WS_TABSTOP,962-w,12,40,34,38);} // as wide as its code (ZH-CN, PT-BR), right edge fixed
-        control(L"BUTTON",L"",BS_OWNERDRAW,1064,12,40,34,83);control(L"BUTTON",L"",BS_OWNERDRAW,1108,12,40,34,84);SetTimer(h,0xB21,33,nullptr); /* the cup's steam and the waiting update arrow */
+        control(L"BUTTON",L"",BS_OWNERDRAW,1064,12,40,34,83);control(L"BUTTON",L"",BS_OWNERDRAW,1108,12,40,34,84);SetTimer(h,0xB21,33,nullptr);warmFonts(); /* the cup's steam and the waiting update arrow */
         // Sidebar footer, always the same four: 커피 한 잔 후원 · 설정 · 버그 제보 · 완전 종료. (The coffee icon used to appear a few
         // seconds after start and shift the others, which left half-drawn icons behind.)
         control(L"BUTTON",i18n::text(L"커피 한 잔 후원"),BS_OWNERDRAW|WS_TABSTOP,8,724,48,48,81);
@@ -1320,7 +1399,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         appSmallIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(105),IMAGE_ICON,16,16,LR_DEFAULTCOLOR);appLargeIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,48,48,LR_DEFAULTCOLOR);
         taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");trayUpdate(true);
         try{nv.initialize();ready=true;}catch(const std::wstring& e){problem(e);}
-        if(ready)restoreLeftScreen();
+        if(ready){restoreLeftScreen();screenOwed=GetFileAttributesW(screenMarkPath().c_str())!=INVALID_FILE_ATTRIBUTES;}
         if(nv.generic)statusNotice=i18n::text(L"NVIDIA가 아닌 그래픽카드: 밝기·대비·감마는 Windows로 조정합니다 (선명도·색조는 NVIDIA 전용)");
         BOOL dark=TRUE;DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
         // Windows 11: rounded corners, a title bar in the window's own colour and a faint edge, so the frame reads as one
@@ -1331,7 +1410,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(HMODULE ux=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)){typedef int(WINAPI*AppMode)(int);typedef void(WINAPI*Flush)();
             FARPROC a=GetProcAddress(ux,MAKEINTRESOURCEA(135)),f=GetProcAddress(ux,MAKEINTRESOURCEA(136));AppMode setMode=nullptr;Flush flush=nullptr;memcpy(&setMode,&a,sizeof(a));memcpy(&flush,&f,sizeof(f));
             if(setMode){setMode(2);}if(flush){flush();}}
-        SetTimer(h,1,1000,nullptr);std::thread(datapack::fetch).detach();stabcollect::recorder.start();stabui::checkAtStart(); // the data pack (map pictures etc.), once
+        SetTimer(h,1,1000,nullptr);std::thread(datapack::fetch).detach();stabcollect::recorder.start();stabui::checkAtStart();SetTimer(h,0xB2D,4000,nullptr); // the data pack (map pictures etc.), once
         if(companionEnabled()){openCompanion(true);}
         return 0;
     }
@@ -1377,8 +1456,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             textAt(mem,i18n::text(L"디스플레이"),{276,414,dashLabelRight,450},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
             textAt(mem,i18n::text(L"브라우저 볼륨"),{276,512,dashLabelRight,548},font,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         }else if(mainPage==1&&selectedGame==0){
-            int d=tarkovSetup.issue?TarkovSetup::shift:0;featurePanel(mem,d);roundBox(mem,{252,582+d,1120,686+d},panel,line,24);
-            textAt(mem,featureTitle(45),{278,590+d,1094,620+d},boldFont,ink);
+            int d=tarkovSetup.issue?TarkovSetup::shift:0;featurePanel(mem,d,couponsOn()?5:4);
+            if(!d){int y=couponsOn()?642:576;roundBox(mem,{252,y,1120,y+60},panel,line,24);textAt(mem,featureTitle(45),{278,y+10,460,y+50},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
         }else if(mainPage==1){
             featurePanel(mem,0);roundBox(mem,{252,582,1120,686},panel,line,24);glyph(mem,0xE946,{276,600,304,628},iconFont,RGB(190,200,222));
             textAt(mem,i18n::text(L"게임 창은 다른 창 뒤에 두세요."),{314,598,1094,630},boldFont,ink);
@@ -1420,7 +1499,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if((id==10||id==11)&&HIWORD(wp)==CBN_SELCHANGE){
             // Changing target is allowed only outside FPS mode.
             if(active&&!fps){active=false;gammaTouched=false;setText(modeLabel,i18n::text(L"대상 변경 · 모드를 선택하세요"));setText(gammaLabel,i18n::text(L"선택한 대상에 적용하려면 모드 버튼을 누르세요."));setText(audioLabel,i18n::text(L"볼륨 자동 적용 대기"));statusNotice=i18n::text(L"선택한 대상에 적용하려면 모드 버튼을 누르세요.");trayUpdate();InvalidateRect(GetDlgItem(h,1),nullptr,TRUE);refreshStatus();}
-            saveSettings();return 0;
+            if(id==10){displayAway=false;}saveSettings();return 0;
         }
         if(HIWORD(wp)==BN_CLICKED){
             if(id==1||id==2){if(!changeMode(id==2))showWindow();}
@@ -1435,6 +1514,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
             else if(id==147){selectedGame=1;openPage(pubgPageProc,L"BlueAshPubg",11);}
             else if(id==148){selectedGame=1;openPage(pubgMapPageProc,L"BlueAshPubgMap",13);}
             else if(id==45){openPage(modui::proc,L"BlueAshMods",16);}
+            else if(id==92){selectedGame=0;openPage(couponui::proc,L"BlueAshCoupons",20);}
             else if(id==75){showHelp(id);InvalidateRect(GetDlgItem(win,75),nullptr,TRUE);}
             else if(id==67||id==68){selectMainPage(1,id==68?1:0);}
             else if(id==70){modeTab=0;openPage(editorProc,L"ModeSwitchProfiles",2);}
@@ -1464,7 +1544,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         else if(lp==NIN_BALLOONUSERCLICK&&balloonAdminAt&&GetTickCount64()-balloonAdminAt<60000){balloonAdminAt=0;elevateWithPrompt(true);}
         else if(lp==NIN_BALLOONUSERCLICK&&priceWatch.balloonOcrAt&&GetTickCount64()-priceWatch.balloonOcrAt<60000){priceWatch.balloonOcrAt=0;priceWatch.installOcr();}
         else if(lp==NIN_BALLOONUSERCLICK&&balloonUpdateAt&&GetTickCount64()-balloonUpdateAt<60000){balloonUpdateAt=0;openPage(updateProc,L"ModeSwitchUpdate",4);}
-        else if(lp==NIN_BALLOONUSERCLICK&&balloonReplyAt&&GetTickCount64()-balloonReplyAt<120000){balloonReplyAt=0;showWindow();if(!maintenanceMenu)SendMessageW(win,WM_COMMAND,87,0);}
+        else if(lp==NIN_BALLOONUSERCLICK&&balloonReplyAt&&GetTickCount64()-balloonReplyAt<120000){balloonReplyAt=0;openChat();}
         else if(lp==NIN_BALLOONUSERCLICK&&balloonStabilityAt&&GetTickCount64()-balloonStabilityAt<120000){balloonStabilityAt=0;ShowWindow(win,SW_SHOW);SetForegroundWindow(win);openPage(stabui::proc,L"BlueAshStability",17);}
         else if(lp==WM_RBUTTONUP||lp==WM_CONTEXTMENU)trayMenu();
         return 0;
@@ -1472,6 +1552,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     // Stability Guard: a power loss / blue screen found at start (230) or a crash Windows just recorded (232) -> the warning window.
     case WM_APP+230:{std::unique_ptr<stability::Incident> c((stability::Incident*)lp);stabui::showAlert(*c);return 0;}
     case WM_APP+233:gameart::arrived((int)wp);return 0; // a game cover finished downloading
+    case WM_APP+254:if(wp)problem(i18n::text(L"최적화 모드가 바꾼 설정을 되돌리지 못했습니다."));else if(lp>0)problem(i18n::text(L"최적화 모드의 일부 설정을 바꾸지 못했습니다."));return 0; // dlssui::optStart
+    case WM_APP+253:{std::unique_ptr<gpulink::Link> l((gpulink::Link*)lp);gpucard::answer(*l);return 0;}
     case WM_APP+252:for(int id:{65,274})InvalidateRect(GetDlgItem(h,id),nullptr,FALSE);return 0; // phone link / 30-day problems known: their tiles
     case WM_APP+251:phoneGame.afkResult(wp!=0);return 0; // Tarkov closed while the PC was idle: crash or idle disconnect (phone_game.h)
     case WM_APP+240:ownerstat::arrived();return 0; // the owner PC's user count / report number arrived
@@ -1481,12 +1563,14 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_APP+183:donateWatch.remember(wp);return 0;
     case WM_APP+184:maintenanceDone((int)(wp&255)-1,(int)lp,(int)(wp>>8)-1);return 0;
     case WM_APP+187:{std::unique_ptr<std::wstring> t((std::wstring*)lp);replyArrived(*t);return 0;}
-    case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;gameswitch::scanned=true;gameswitch::scanning=false;gameswitch::setDirs();
+    case WM_APP+185:{std::unique_ptr<std::vector<gameswitch::Row>> r((std::vector<gameswitch::Row>*)lp);gameswitch::rows=*r;std::atomic_store(&gameswitch::published,std::make_shared<const std::vector<gameswitch::Row>>(*r));gameswitch::scanned=true;gameswitch::scanning=false;gameswitch::setDirs();
         if(IsWindow(gameswitch::notify)&&GetDlgItem(gameswitch::notify,60)){addGameRows(gameswitch::notify);}return 0;}
     case WM_APP+186:{std::unique_ptr<std::wstring> id((std::wstring*)lp);gameswitch::changed(*id);return 0;}
-    case WM_TIMER:if(wp==0xB1F){if(IsWindowVisible(h)&&!IsIconic(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)&&!pubggame::foreground(pubggame::gamePid())&&!(tarkovPid&&pubggame::foreground(tarkovPid))){ /* no steam behind a game */InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB22){KillTimer(h,0xB22);if(nv.generic&&fps&&screenChanged){try{nv.apply(activeDisplay,appliedProfile);}catch(const std::wstring& e){problem(e);}}return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();upask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();tarkovSetup.poll();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);gameCheck.poll();refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
+    case WM_TIMER:if(wp==0xB2D){KillTimer(h,wp);displaysChanged();gpucard::look();return 0;}if(wp==0xB2E){KillTimer(h,wp);settleScreen();return 0;}if(wp==0xB1F){if(IsWindowVisible(h)&&!IsIconic(h))InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB21){if(IsWindowVisible(h)&&!IsIconic(h)&&!pubggame::foreground(pubggame::gamePid())&&!(tarkovPid&&pubggame::foreground(tarkovPid))){ /* no steam behind a game */InvalidateRect(GetDlgItem(h,81),nullptr,FALSE);if(updateReady)InvalidateRect(GetDlgItem(h,38),nullptr,FALSE);}return 0;}if(wp==0xB1E){if(GetTickCount64()-noticeBellAt>=1050){KillTimer(h,0xB1E);noticeBellAt=0;}InvalidateRect(GetDlgItem(h,87),nullptr,FALSE);return 0;}if(wp==0xB22){KillTimer(h,0xB22);if(nv.generic&&fps&&screenChanged){try{nv.apply(activeDisplay,appliedProfile);}catch(const std::wstring& e){problem(e);}}return 0;}if(wp==77){pubgMap.fast();return 0;}if(wp==76){if(raidWatch.context.phase=="loading")raidWatch.poll();else KillTimer(h,76);return 0;}if(wp==0xB1C){switchTick();return 0;}if(wp==0xB1D){motionTick();return 0;}if(wp==80){if(embedSeen||(mainPage!=5&&mainPage!=8)){KillTimer(h,80);}else{RECT sk=skeletonArea();InvalidateRect(h,&sk,FALSE);}return 0;}if(wp==79){updateWatch.tick();return 0;}if(wp==78){if(mainPage==5||mainPage==8){HWND d=embeddedWindow(mainPage);if(d&&IsWindowVisible(d)){embedSeen=true;if(GetParent(d)==embedHost){RECT hc;(GetClientRect)(embedHost,&hc);(SetWindowPos)(d,nullptr,0,0,hc.right,hc.bottom,SWP_NOZORDER|SWP_NOACTIVATE);}else{moveChild(d,embedBox(mainPage),win);}}else if(embedSeen)selectMainPage(mainPage==8?1:0);}return 0;}pollCompanion();recoilcap::poll(h);livecap::poll();updateWatch.poll();ownerstat::poll();srcask::poll();upask::poll();maintenancePoll();tarkovScreen.poll();tarkovKeys.poll();priceWatch.poll();pollAdmin();tarkovSetup.poll();pubgJoin.poll();boardWatch.poll();phoneGame.poll();reportGames();donateWatch.poll();pubgMap.poll();soundboost::poll();raidWatch.poll();if(raidWatch.context.phase=="loading")SetTimer(h,76,150,nullptr); /* raid loading: read the log every 0.15 s so GameStarted (and the exit-list read it starts) is not up to 1 s late */serverBadge.poll(raidWatch.context);gameCheck.poll();refreshStatus();{static unsigned tick=0;if(++tick%3==0&&!aiStarted()){seedNormalVolume();audioUpdate();} /* a test build or an AI-started copy reads another registry: it must not touch the user's browser volume */}if(!trayPresent)trayUpdate(true);return 0;
     case WM_CLOSE:if(closeToTray)hideToTray();else quit();return 0;
     // Minimize goes to the taskbar like any window; only X (WM_CLOSE) hides to the tray.
+    case WM_MOVE:chatFollow(false);break;
+    case WM_SHOWWINDOW:if(!wp)chatFollow(true);break;
     case WM_SIZE:if(wp!=SIZE_MINIMIZED){roundCorners(h);placeContent();if(HWND m=GetDlgItem(h,85))InvalidateRect(m,nullptr,FALSE);}return 0;
     case WM_GETMINMAXINFO:((MINMAXINFO*)lp)->ptMinTrackSize={1160,780};((MINMAXINFO*)lp)->ptMaxTrackSize={1160,780};return 0; // fixed design size (resizing and maximize removed: more bugs than use)
     // No Windows title bar: the client covers the whole window (the frame style stays for the taskbar, Snap and the shadow).
@@ -1498,10 +1582,12 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(p.y>=0&&(p.y<50||(p.x<220&&p.y<104))){return HTCAPTION;}return HTCLIENT;}
     // Without an NVIDIA driver the values live only in the Windows gamma ramp, which Windows resets when the display changes
     // or wakes up: put game mode's values on again once it has settled.
-    case WM_DISPLAYCHANGE:case WM_POWERBROADCAST:if(nv.generic&&fps&&screenChanged&&(msg==WM_DISPLAYCHANGE||wp==PBT_APMRESUMEAUTOMATIC))SetTimer(h,0xB22,1500,nullptr);break;
+    case WM_DISPLAYCHANGE:case WM_POWERBROADCAST:if(msg==WM_DISPLAYCHANGE)SetTimer(h,0xB2D,3000,nullptr); /* a cable was moved */ if(nv.generic&&fps&&screenChanged&&(msg==WM_DISPLAYCHANGE||wp==PBT_APMRESUMEAUTOMATIC))SetTimer(h,0xB22,1500,nullptr);break;
     case WM_QUERYENDSESSION:
         if(fps&&gammaTouched)changeMode(false);
         return TRUE;
+    // Windows is shutting down: no WM_DESTROY comes. PUBG's own volume back now, or Windows keeps the ducked one for its next start.
+    case WM_ENDSESSION:if(wp)soundboost::shutdown();return 0;
     case WM_DESTROY:{soundboost::shutdown(); /* fade out, PUBG unmuted */stabui::unwatch();stabcollect::recorder.stop();dlssui::optQuit(); /* 최적화 모드: every changed Windows setting goes back when BlueAsh closes */
         if(recoilcap::state==recoilcap::Recording){recoilcap::finish();}livecap::stop();raidWatch.capture.stop();stopCompanion();priceWatch.stop();UnregisterHotKey(h,2);boardWatch.capture.stop();pubgMap.close();pubgMap.overlay.destroy();KillTimer(h,77);KillTimer(h,78);KillTimer(h,79);PlaySoundW(nullptr,nullptr,0);KillTimer(h,1);UnregisterHotKey(h,1);NOTIFYICONDATAW data={};data.cbSize=sizeof(data);data.hWnd=h;data.uID=1;Shell_NotifyIconW(NIM_DELETE,&data);
         if(updaterProcess){CloseHandle(updaterProcess);updaterProcess=nullptr;}PostQuitMessage(0);return 0;
@@ -1570,14 +1656,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     // with a message box: the updater then saw no new window and rolled the update back. Ask it to close, then take over.
     if(GetLastError()==ERROR_ALREADY_EXISTS){HWND older=FindWindowW(L"ModeSwitch",nullptr);wchar_t t[128]={};if(older)GetWindowTextW(older,t,128);
         auto ver=[](const wchar_t* x){unsigned a=0,b=0,c=0;swscanf(x,L"BlueAsh %u.%u.%u",&a,&b,&c);return (a<<20)|(b<<10)|c;};
-        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.38.2")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
+        if(older&&ver(t)&&ver(t)<ver(L"BlueAsh 2.38.3")){DWORD pid=0;GetWindowThreadProcessId(older,&pid);PostMessageW(older,WM_APP+177,0,0);
             if(HANDLE p=pid?OpenProcess(SYNCHRONIZE,FALSE,pid):nullptr){WaitForSingleObject(p,15000);CloseHandle(p);}
             DWORD w=WaitForSingleObject(mutex,5000);if(w==WAIT_OBJECT_0||w==WAIT_ABANDONED)SetLastError(0);else SetLastError(ERROR_ALREADY_EXISTS);}}
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND existing=FindWindowW(L"ModeSwitch",nullptr);
         if(existing&&!startHidden){
             wchar_t title[128]={};GetWindowTextW(existing,title,128);
-            if(std::wstring(title)!=L"BlueAsh 2.38.2")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
+            if(std::wstring(title)!=L"BlueAsh 2.38.3")MessageBoxW(nullptr,i18n::text(L"이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요."),i18n::text(L"BlueAsh · 이전 버전 실행 중"),MB_OK|MB_ICONINFORMATION);
             else{ShowWindow(existing,SW_RESTORE);SetForegroundWindow(existing);}
         }
         CloseHandle(mutex);return 0;
@@ -1592,7 +1678,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     RegisterClassW(&wc);
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_THICKFRAME|WS_CLIPCHILDREN;
     RECT bounds={0,0,1160,780}; // the client is the whole window (WM_NCCALCSIZE)
-    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.38.2",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
+    HWND h=CreateWindowW(wc.lpszClassName,L"BlueAsh 2.38.3",style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if(!h){painting::shutdown();CoUninitialize();CloseHandle(mutex);return 1;}
     ChangeWindowMessageFilterEx(h,WM_APP+177,MSGFLT_ALLOW,nullptr); // the updater runs as the normal user even when BlueAsh is elevated: let its "please close" through
     {MARGINS shadow={0,0,0,1};DwmExtendFrameIntoClientArea(h,&shadow);SetWindowPos(h,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);} // keep the shadow without a frame
@@ -1601,7 +1687,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR command,int show){dpi::i
     if(selfElevated()){
         if(takeover){balloon::show(i18n::text(L"관리자 권한으로 전환했습니다"),i18n::text(L"타르코프가 관리자 권한으로 실행 중이라 BlueAsh도 관리자 권한으로 바꿨습니다. 지도와 시세를 그대로 쓰면 됩니다."),L"");}}
     if(!startHidden||!trayPresent||!ready)ShowWindow(h,show);
-    MSG m;while(GetMessageW(&m,nullptr,0,0)>0){if(capturePriceKey(m))continue;
+    MSG m;while(GetMessageW(&m,nullptr,0,0)>0){SLOW("msg",m.message,(unsigned)m.wParam);if(capturePriceKey(m))continue;
         // Esc and Enter on the main window itself must not reach IsDialogMessage: it turns them into IDCANCEL (2) and
         // IDOK (1), which are the 게임 모드 / 일반 모드 cards, so Esc switched to game mode. Enter presses the focused button;
         // both keys still reach drop-downs and other controls normally. (Pages handle their own Esc/Enter first.)

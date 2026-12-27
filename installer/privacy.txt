@@ -13,6 +13,8 @@ BlueAsh 서버로 보내는 것
     (번호 없는 "통계 끔" 신호만 하루 한 번)
 - 문제·건의 보내기, 휴대폰 알림: 직접 보내거나 연결한 경우에만.
 
+다른 곳으로 보내는 것
+
 BlueAsh가 받아 오기만 하는 것 (보내는 정보 없음)
 - 타르코프 시세·퀘스트·지도 데이터(tarkov.dev, Fandom 위키), 지도 그림·배그 지도 데이터·글자 인식 모델(BlueAsh 서버)
 
@@ -30,6 +32,8 @@ Sent to the BlueAsh server
   -> None of it is sent when you untick "Send anonymous usage statistics" during setup, or turn it off later on the Update page
      (only a "stats off" signal without the number, once a day).
 - Report a problem and phone alerts: only when you send them or connect a phone.
+
+Sent elsewhere
 
 Only downloaded (nothing sent)
 - Tarkov prices, quests and map data (tarkov.dev, Fandom wiki); map pictures, PUBG map data and text-recognition models (BlueAsh server)

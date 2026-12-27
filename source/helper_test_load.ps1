@@ -15,7 +15,7 @@ function Convert-EftKey([string]$Name){[ModePulse.EftControl]::ConvertKey($Name)
 function Read-EftExitBinding([string]$Json){[ModePulse.EftControl]::ReadExitBinding($Json)}
 # The trigger state lives in the caller's hashtable, as before.
 function Update-EftTrigger($State,[bool]$Down,[double]$Now,$Binding){if(!$State.ContainsKey('ts')){$State.ts=New-Object ModePulse.TriggerState};[ModePulse.EftControl]::UpdateTrigger($State.ts,$Down,$Now,$Binding)}
-function New-RaidExitSchedule($State,[long]$Tick,[string]$Previous){$s=[ModePulse.RaidExits]::Schedule([string[]]@($State),$Tick,$Previous);if($s){return @{key=$s.Key;until=$s.Until;next=$s.Next}}}
+function New-RaidExitSchedule($State,[long]$Tick,[string]$Previous){$s=[ModePulse.RaidExits]::Schedule([string[]]@($State),$Tick,$Previous);if($s){return @{key=$s.Key;until=$s.Until;next=$s.Next;legacy=$s.Legacy}}}
 function Get-LogMode([string]$Text){[ModeSwitchPrice.PriceLog]::LogMode($Text)}
 function Read-LogMode([string]$Root){[ModeSwitchPrice.PriceLog]::ReadLogMode($Root)}
 function Read-RaidPhase([string]$Path,[int]$ParentId){[ModeSwitchPrice.PriceLog]::RaidPhase($Path,$ParentId)}

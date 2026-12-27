@@ -1,4 +1,5 @@
 #pragma once
+#include "bench/slow_mark.h"
 // Opaque parent surfaces plus antialiasing keep rounded controls free of black rectangular corners.
 namespace painting {
 inline ULONG_PTR token=0;inline Gdiplus::Bitmap* logo=nullptr;inline IStream* logoStream=nullptr;
@@ -24,7 +25,7 @@ inline void path(Gdiplus::GraphicsPath& p,RECT r,int diameter){
  float x=(float)r.left+.5f,y=(float)r.top+.5f,w=(float)(r.right-r.left)-1,h=(float)(r.bottom-r.top)-1,d=(float)std::min(diameter,(int)std::min(w,h));
  if(d<=1){p.AddRectangle(Gdiplus::RectF(x,y,w,h));return;}p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();
 }
-inline bool box(HDC dc,RECT r,COLORREF fill,COLORREF edge,int diameter){
+inline bool box(HDC dc,RECT r,COLORREF fill,COLORREF edge,int diameter){SLOWSUM("box");
  if(!token){return false;}
  // A big box (a whole page panel): the plain middle is a GDI fill and GDI+ only draws the band along the edges - its
  // anti-aliased fill costs about 23 ns a pixel, 70 ms for a full-screen panel.
@@ -46,7 +47,7 @@ inline bool card(HDC dc,RECT r,COLORREF fill,COLORREF edge,bool selected){
 inline void outline(HDC dc,RECT r,COLORREF edge,int diameter){
  if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::GraphicsPath p;path(p,r,diameter);Gdiplus::Pen pen(color(edge),1.5f);g.DrawPath(&pen,&p);
 }
-inline bool circle(HDC dc,RECT r,COLORREF fill,COLORREF edge,float width=1.f){
+inline bool circle(HDC dc,RECT r,COLORREF fill,COLORREF edge,float width=1.f){SLOWSUM("circle");
  if(!token){return false;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::RectF area((float)r.left+.5f,(float)r.top+.5f,(float)(r.right-r.left)-1,(float)(r.bottom-r.top)-1);
  if(fill!=CLR_NONE){Gdiplus::SolidBrush b(color(fill));g.FillEllipse(&b,area);}if(edge!=CLR_NONE){Gdiplus::Pen p(color(edge),width);g.DrawEllipse(&p,area);}return true;
 }
@@ -73,7 +74,7 @@ inline void coffee(HDC dc,RECT r,COLORREF ink,double t=-1){
   for(int k=0;k<n;k++){double s=(k+.5)/n,a=std::min(1.0,s*5)*std::pow(1-s,.85)*(.66+.34*std::sin(tau*(s*.8-now*.30)+turn[i]*1.7));Gdiplus::Pen w(Gdiplus::Color((BYTE)std::clamp(245*a,0.0,255.0),GetRValue(ink),GetGValue(ink),GetBValue(ink)),(float)(1.75-.75*s));roundCaps(w);g.DrawLine(&w,pt[k],pt[k+1]);}}
 }
 // A soft light behind an icon: the colour fades from the middle to nothing at the edge of r.
-inline void glow(HDC dc,RECT r,COLORREF c,BYTE strength){
+inline void glow(HDC dc,RECT r,COLORREF c,BYTE strength){SLOWSUM("glow");
  // Drawn in memory and copied (see art(): gradient brushes straight onto a captured window's DC are not safe).
  int w=r.right-r.left,h=r.bottom-r.top;if(!token||w<2||h<2){return;}Gdiplus::Bitmap light(w,h,PixelFormat32bppPARGB);
  {Gdiplus::Graphics o(&light);o.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);o.Clear(Gdiplus::Color(0,0,0,0));Gdiplus::GraphicsPath p;p.AddEllipse(0.f,0.f,(float)w,(float)h);
@@ -184,6 +185,11 @@ inline bool pulse(HDC dc,RECT r,COLORREF c,float stroke){
  Gdiplus::PointF pts[]={{x,y},{x+w*.28f,y},{x+w*.40f,y-h},{x+w*.56f,y+h},{x+w*.68f,y},{x+w,y}};
  Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen pen(color(c),stroke);roundCaps(pen);g.DrawLines(&pen,pts,6);return true;
 }
+// An open-end wrench (server maintenance) in the square x, y, s: a round head with a notch towards the top left and a handle.
+inline void wrench(Gdiplus::Graphics& g,float x,float y,float s,Gdiplus::Color c){
+ auto state=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(s/24,s/24);Gdiplus::SolidBrush b(c);Gdiplus::Pen p(c,5.6f);roundCaps(p);
+ g.DrawLine(&p,10.f,10.f,19.4f,19.4f);const float r=6.6f,m=8.4f,k=.70711f,half=2.3f,deep=.6f;Gdiplus::GraphicsPath h;h.AddArc(m-r,m-r,2*r,2*r,-114.6f,319.2f);
+ h.AddLine(m+deep*k-half*k,m+deep*k+half*k,m+deep*k+half*k,m+deep*k-half*k);h.CloseFigure();g.FillPath(&b,&h);g.Restore(state);}
 // An icon (with its alpha) as a GDI+ bitmap, for art(). nullptr when the icon has no 32-bit colour plane.
 inline Gdiplus::Bitmap* iconBitmap(HICON icon){
  ICONINFO ii={};if(!icon||!GetIconInfo(icon,&ii)){return nullptr;}BITMAP bm={};Gdiplus::Bitmap* out=nullptr;
@@ -196,7 +202,7 @@ inline Gdiplus::Bitmap* iconBitmap(HICON icon){
 // Skeleton (a loading placeholder instead of "불러오는 중…"): a rounded block in a quiet colour with a soft light band
 // sweeping left to right across the group [left, right] every 1.4 s, so the blocks of one placeholder shimmer together.
 // The caller repaints it about every 30 ms while it loads.
-inline void skeleton(HDC dc,RECT r,int diameter,int left,int right,COLORREF base,COLORREF light){
+inline void skeleton(HDC dc,RECT r,int diameter,int left,int right,COLORREF base,COLORREF light){SLOWSUM("skeleton");
  if(!token){return;}Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
  Gdiplus::GraphicsPath p;path(p,r,diameter);Gdiplus::SolidBrush b(color(base));g.FillPath(&b,&p);
  const float band=200.f;float t=(float)(GetTickCount64()%1400)/1400.f,cx=left-band+(right-left+2*band)*t;g.SetClip(&p);
@@ -226,6 +232,7 @@ inline void feature(HDC dc,RECT tile,int kind,COLORREF ink,COLORREF row){
  else if(kind==3){Gdiplus::PointF roof[]={{3.5f,11.5f},{12.f,4.5f},{20.5f,11.5f}};g.DrawLines(&pen,roof,3);Gdiplus::PointF body[]={{5.8f,9.6f},{5.8f,19.5f},{18.2f,19.5f},{18.2f,9.6f}};g.DrawLines(&pen,body,4);
   Gdiplus::GraphicsPath d;path(d,RECT{10,14,14,20},3);g.DrawPath(&pen,&d);}
  else if(kind==5){Gdiplus::PointF sp[]={{3.5f,9.5f},{7.5f,9.5f},{12.f,5.5f},{12.f,18.5f},{7.5f,14.5f},{3.5f,14.5f}};g.DrawPolygon(&pen,sp,6);g.DrawArc(&pen,11.f,8.5f,7.f,7.f,-55.f,110.f);g.DrawArc(&pen,10.f,5.f,11.5f,14.f,-55.f,110.f);} // 5 speaker
+ else if(kind==6){Gdiplus::GraphicsPath tk;tk.StartFigure();tk.AddLine(3.5f,6.5f,20.5f,6.5f);tk.AddLine(20.5f,9.6f,20.5f,9.6f);tk.AddArc(18.1f,9.6f,4.8f,4.8f,-90.f,-180.f);tk.AddLine(20.5f,17.5f,3.5f,17.5f);tk.AddArc(1.1f,9.6f,4.8f,4.8f,90.f,-180.f);tk.CloseFigure();g.DrawPath(&pen,&tk);g.DrawLine(&pen,14.5f,9.2f,14.5f,10.6f);g.DrawLine(&pen,14.5f,13.4f,14.5f,14.8f);} // 6 coupon
  else{g.DrawEllipse(&pen,4.5f,4.5f,15.f,15.f);g.DrawLine(&pen,12.f,2.f,12.f,7.5f);g.DrawLine(&pen,12.f,16.5f,12.f,22.f);g.DrawLine(&pen,2.f,12.f,7.5f,12.f);g.DrawLine(&pen,16.5f,12.f,22.f,12.f);g.FillEllipse(&fillInk,10.8f,10.8f,2.4f,2.4f);}
 }
 }

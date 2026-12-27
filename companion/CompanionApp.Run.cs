@@ -133,7 +133,59 @@ namespace ModePulse {
   sealed class ExitRead{public Task<byte[]> Capture;public Task<OcrText> Recognize;public byte[] Png;public int Generation;public string Map;public DateTime Until;public bool Discard;}
   ExitRead exitRead;
   // The capture itself runs on a pool thread, so the map key is answered while the list is read.
+  // Row by row (ExitList) once the recognizer is loaded; Windows OCR of the whole corner until then, and now and then when
+  // no list is found by its layout (washed-out HDR pictures).
+  Task<PaddleRec> exitOcr;DateTime exitOcrRetry=DateTime.MinValue;
+  PaddleRec ExitOcr(){try{
+   if(exitOcr!=null&&exitOcr.IsFaulted){exitOcr=null;exitOcrRetry=DateTime.UtcNow.AddMinutes(5);}
+   if(exitOcr==null&&DateTime.UtcNow>=exitOcrRetry){var ini=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Battlestate Games","Escape from Tarkov","Settings","Game.ini");
+    var model=OcrModels.ModelFor(GameLanguage.Api(ini))??"en_PP-OCRv5_mobile_rec";var from=OcrModels.Ready(store,model);if(string.IsNullOrEmpty(from))return null;exitOcr=PaddleRec.LoadAsync(from,model);}
+   return exitOcr!=null&&exitOcr.Status==TaskStatus.RanToCompletion?exitOcr.Result:null;}catch{return null;}}
+  sealed class ExitCheck{public Dictionary<int,string> Done=new Dictionary<int,string>(),Maybe=new Dictionary<int,string>();public Dictionary<int,ExitRow> Last=new Dictionary<int,ExitRow>();public Dictionary<int,int> Tries=new Dictionary<int,int>();public bool Seen;public int Count=-1,Same,Gone,Empty;public DateTime Since;}
+  static int exitSettleMs=700; /* rows still slide in: done only when their number has not changed for this long */
+  ExitCheck exitCheck=new ExitCheck();Task<ExitFrame> rowRead;int rowGeneration;string rowMap="";
+  // Exits the game knows but the map's own markers lack (tarkov.dev), in the map's frame: shown only once the game lists them.
+  // One that sits on a marker of another name is that exit (the wiki and the game name it differently).
+  readonly List<Pin> extraShown=new List<Pin>();string extraMap="";
+  List<Pin> ExtraExits(){var list=new List<Pin>();try{var data=FandomMarkers.Parsed(Quests.CachePath(store,CurrentMode()));if(data==null||!data.Contains("exits"))return list;var all=data["exits"] as System.Collections.IDictionary;var id=map.MapId;if(all==null||!all.Contains(id))return list;var role=MapRole().ToLowerInvariant();
+   foreach(System.Collections.IDictionary e in (System.Collections.IEnumerable)all[id]){var faction=Convert.ToString(e["faction"]);if(faction!="shared"&&faction!=role)continue;var at=FandomMarkers.ToImage(id,markerShipped,Convert.ToDouble(e["x"]),Convert.ToDouble(e["y"]),Convert.ToDouble(e["z"]));if(at==null||at[0]<0||at[0]>1||at[1]<0||at[1]>1)continue;
+    list.Add(new Pin{Name=Convert.ToString(e["name"]),Kind="exit",X=(float)at[0],Y=(float)at[1],Condition=""});}}catch{}return list;}
+  void ReadRows(IntPtr game,PaddleRec ocr){var skip=new HashSet<int>(exitCheck.Done.Keys);var pins=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit").Concat(ExtraExits()).ToList();int screen=Desktop.Bounds(game).Height;
+   rowGeneration=exitGeneration;rowMap=mapId;rowRead=Task.Run(()=>{using(var b=ExitList.Grab(game))return ExitList.Read(b,screen,ocr,skip,pins);});}
+  void PollRowRead(){
+   var t=rowRead;if(t==null||!t.IsCompleted)return;rowRead=null;
+   if(rowGeneration!=exitGeneration||rowMap!=mapId||!mapsOn||(map.Visible&&!map.Detached))return;
+   if(t.IsFaulted){autoExits=null;captures=0;Status(Message(t.Exception));return;}
+   ApplyExitFrame(t.Result);}
+  void ApplyExitFrame(ExitFrame f){
+   var c=exitCheck;if(!f.Seen){c.Empty++;if(c.Seen&&++c.Gone>=3)EndExitCheck();return;}
+   c.Seen=true;c.Gone=0;
+   // The list slides in, and a transit zone shows a list of its own: rows read from another list are read again.
+   if(f.Count!=c.Count){bool first=c.Count<0;c.Same=0;c.Since=DateTime.UtcNow;c.Count=f.Count;if(!first){c.Done.Clear();c.Maybe.Clear();c.Tries.Clear();c.Last.Clear();}}else c.Same++;
+   foreach(var r in f.Rows){c.Last[r.Index]=r;int n;c.Tries.TryGetValue(r.Index,out n);c.Tries[r.Index]=n+1;}
+   if(CheckRole(c.Last.Values.Select(r=>r.Text).ToList())){c.Done.Clear();c.Maybe.Clear();c.Tries.Clear();return;}
+   var own=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit").ToList();List<Pin> extra=null;
+   foreach(var r in f.Rows){if(!ExitList.Real(r))continue;var hit=ExitMatch.Match(new[]{r.Text},own);
+    if(hit.Count==0&&!r.Red){if(extra==null)extra=ExtraExits();hit=ExitMatch.Match(new[]{r.Text},extra);if(hit.Count>0)hit=new List<string>{ShowExtra(extra.First(p=>p.Name==hit[0]),own)};}
+    if(hit.Count==0)continue;var name=hit[0];string before;bool sure=(r.Red||ExitList.Exact(r.Text,name))&&r.Confidence>=.8;
+    if(sure||c.Maybe.TryGetValue(r.Index,out before)&&before==name){c.Done[r.Index]=name;if(r.Unsure)map.Canvas.Unsure.Add(name);else map.Canvas.Unsure.Remove(name);if(!map.Canvas.Available.Contains(name))map.Canvas.Available.Add(name);}else c.Maybe[r.Index]=name;}
+   RememberExits(f.Rows.Select(r=>r.Text));UpdateTaxiStates(f.Taxi);
+   if(c.Count>=3&&c.Same>=1&&(DateTime.UtcNow-c.Since).TotalMilliseconds>=exitSettleMs&&!c.Last.Values.Any(r=>r.Index<c.Count&&Open(c,r)))EndExitCheck();
+   map.Canvas.ExitsPartial=autoExits!=null||captures>0;map.Canvas.Invalidate();
+   map.State.Text=T("확인된 탈출구: ")+string.Join(", ",map.Canvas.Available.Select(n=>map.Canvas.Unsure.Contains(n)?n+" (?)":n));Status(map.State.Text);}
+  // Still worth another look: an exit row without a match that was not read clearly (a clear name the map lacks is settled), a transit row up to three times.
+  static bool Open(ExitCheck c,ExitRow r){if(c.Done.ContainsKey(r.Index)||!ExitList.Real(r))return false;return r.Red?c.Tries[r.Index]<3:c.Maybe.ContainsKey(r.Index)||r.Confidence<.85||c.Tries[r.Index]<3;}
+  // The list was read (or closed): with every exit row settled the map shows exactly what the game lists; otherwise the exits not
+  // read stay in their normal colour instead of grey.
+  void EndExitCheck(){
+   autoExits=null;captures=0;var c=exitCheck;if(!c.Seen)return;bool partial=!c.Last.Values.Any(r=>!r.Red&&ExitList.Real(r)) /* only a transit zone's own line was on screen */||c.Last.Values.Any(r=>r.Index<c.Count&&!r.Red&&ExitList.Real(r)&&!c.Done.ContainsKey(r.Index)&&(c.Maybe.ContainsKey(r.Index)||r.Confidence<.85));
+   if(!partial&&c.Count>=3&&c.Done.Count>0){var now=new HashSet<string>(c.Done.Values);foreach(var n in map.Canvas.Available.ToList())if(!now.Contains(n))map.Canvas.Available.Remove(n);foreach(var s in map.Canvas.TaxiStates)if(s.Value==TaxiState.Gone)map.Canvas.Available.Remove(s.Key);}
+   map.Canvas.ExitsPartial=partial;map.Canvas.Invalidate();}
+  string ShowExtra(Pin p,List<Pin> own){
+   var near=own.Where(o=>o.Kind=="exit").OrderBy(o=>(o.X-p.X)*(o.X-p.X)+(o.Y-p.Y)*(o.Y-p.Y)).FirstOrDefault();if(near!=null&&Math.Abs(near.X-p.X)<.015&&Math.Abs(near.Y-p.Y)<.015)return near.Name;
+   if(extraMap!=mapId){extraShown.Clear();extraMap=mapId;}if(!extraShown.Any(x=>x.Name==p.Name)){extraShown.Add(p);map.Canvas.Pins.Add(p);own.Add(p);}return p.Name;}
   void ReadExits(IntPtr game){
+   var ocr=ExitOcr();if(ocr!=null&&(exitCheck.Seen||exitCheck.Empty<8||exitCheck.Empty%4!=0)){ReadRows(game,ocr);return;}exitCheck.Empty++;
    InitOcr();exitRead=new ExitRead{Capture=Desktop.ExitListPngAsync(game),Generation=exitGeneration,Map=mapId,Until=DateTime.UtcNow.AddSeconds(8)};
   }
   void PollExitRead(){
@@ -154,9 +206,12 @@ namespace ModePulse {
   Dictionary<string,string> TaxiObservations(OcrText result,byte[] png){return map==null?new Dictionary<string,string>():TaxiRead.Observe(result,png,map.Canvas.AllPins);}
   void UpdateTaxiStates(Dictionary<string,string> observations){taxiLastFrame=TaxiRead.Update(map.Canvas.TaxiStates,map.Canvas.Available,map.Canvas.AllPins,observations,taxiLastFrame);}
   HashSet<string> otherRoleFrame;
-  void ClearExitEvidence(){lastFrame.Clear();otherRoleFrame=null;}
+  void ClearExitEvidence(){lastFrame.Clear();otherRoleFrame=null;exitCheck=new ExitCheck();}
   void ApplyExitLines(List<string> lines,Dictionary<string,string> taxiEvidence){
-   var hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
+   bool swapped=CheckRole(lines);var hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));if(swapped)lastFrame=new HashSet<string>(hits);
+   ApplyExitHits(lines,hits,taxiEvidence);}
+  // PMC or Scav, when the raid log did not say: true when the map changed sides.
+  bool CheckRole(List<string> lines){
    // Never override a role from the raid log. Infer an unknown side only from two independent frames.
    var previous=otherRoleFrame;otherRoleFrame=null;
    if(mapId.Length>0&&!raidRoleKnown){var id=map.MapId;var cur=MapRole();var other=cur=="SCAV"?"PMC":"SCAV";
@@ -165,11 +220,12 @@ namespace ModePulse {
      var now1=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"));
      if(alt.Count>=2&&alt.Count>now1.Count+1){
       if(previous!=null&&alt.Count(n=>previous.Contains(n))>=2){
-       map.Role.SelectedItem=other;hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));
-       lastFrame=new HashSet<string>(previous);
+       map.Role.SelectedItem=other;return true;
       }else otherRoleFrame=new HashSet<string>(alt);
      }
     }}
+   return false;}
+  void ApplyExitHits(List<string> lines,List<string> hits,Dictionary<string,string> taxiEvidence){
    RememberExits(lines);
    // Shown once a name is read in two frames of the same check (any two of them: a misread frame in between no longer
    // resets it); a new check (exit key, raid start) starts over.
@@ -196,25 +252,32 @@ namespace ModePulse {
   static bool TarkovFullscreen(){try{var f=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Battlestate Games\Escape from Tarkov\Settings\Graphics.ini");
    if(!File.Exists(f))return false;string text;using(var s=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))using(var r=new StreamReader(s))text=r.ReadToEnd();
    var m=Regex.Match(text,@"""FullScreenMode""\s*:\s*(\d+)");return m.Success&&m.Groups[1].Value=="0";}catch{return false;}}
+  // The last few map key presses and what came of them (map-key.txt), for the diagnostics of "the map does not open" reports.
+  readonly List<string> mapNotes=new List<string>();
+  void MapNote(string what){mapNotes.Add(DateTime.Now.ToString("HH:mm:ss",CultureInfo.InvariantCulture)+" "+what);if(mapNotes.Count>6)mapNotes.RemoveAt(0);try{File.WriteAllLines(Path.Combine(store,"map-key.txt"),mapNotes.ToArray());}catch{}}
+  void OpenMap(IntPtr game,string why){LoadMap();map.ShowOver(game);MapNote("opened ("+why+") · "+(map.Canvas.Visible?mapId:"no map picture yet")+(map.Detached?" · separate window at "+map.Bounds:""));}
   void RequestMapOpen(IntPtr game){
    if(map.Visible){if(!map.Detached)map.HideMap();return;}
    map.Canvas.FullscreenWarn=TarkovFullscreen();map.Canvas.FullscreenAuto=Reg("TarkovBorderless")!="0";
-   if(mapRead!=null){mapRead.Discard=true;return;}
-   if(raidPhase=="started"&&!ClickTrigger.CursorShown()){LoadMap();map.ShowOver(game);return;}
+   if(mapRead!=null){mapRead.Discard=true;MapNote("cancelled: pressed again while the screen was being checked");return;}
+   if(raidPhase=="started"&&!ClickTrigger.CursorShown()){OpenMap(game,"raid");return;}
    Bitmap frame=null;
    try{
-    frame=Desktop.Grab(game);InitMapOcr();var job=new MapRead{Game=game,Until=DateTime.UtcNow.AddSeconds(2)};
+    InitMapOcr();frame=Desktop.Grab(game);var job=new MapRead{Game=game,Until=DateTime.UtcNow.AddSeconds(2)};
     try{
      int w,h;var px=Desktop.Sample(frame,1600,out w,out h);var bars=Core.TitleBars(px,w,h,0).Select(b=>new Rectangle(b.X,b.Y,b.W,b.H)).ToArray();
      int nav;job.Image=MapSearch.Sheet(frame,bars,out nav);job.Nav=nav;byte[] bytes;
      using(var memory=new MemoryStream()){job.Image.Save(memory,System.Drawing.Imaging.ImageFormat.Png);bytes=memory.ToArray();}
      var e=mapEngine;job.Task=Task.Run(()=>WinOcr.Read(e,bytes));mapRead=job;
     }catch{DisposeMapRead(job);throw;}
-   }catch(Exception ex){Status(Message(ex));}finally{if(frame!=null)frame.Dispose();}
+   // The check only keeps a letter typed into a search box from opening the map. No text recognition on this Windows, or a failed
+   // capture: the map opens (it used to stay closed without a word).
+   }catch(Exception ex){Status(Message(ex));OpenMap(game,"screen not checked: "+ex.Message);}finally{if(frame!=null)frame.Dispose();}
   }
   void PollMapRead(IntPtr foreground){
    var job=mapRead;if(job==null)return;
-   if(!mapsOn||foreground!=job.Game||map.Visible||DateTime.UtcNow>job.Until)job.Discard=true;
+   if(!mapsOn||foreground!=job.Game||map.Visible)job.Discard=true;
+   if(!job.Discard&&!job.Task.IsCompleted&&DateTime.UtcNow>job.Until){job.Discard=true;OpenMap(foreground,"screen check took too long");} /* a PC at full load: open rather than nothing */
    if(!job.Task.IsCompleted)return;
    mapRead=null;
    try{
@@ -222,8 +285,9 @@ namespace ModePulse {
     var result=job.Task.GetAwaiter().GetResult();var text=new List<string>();var boxes=new List<RectangleF>();
     foreach(var line in result.Lines)foreach(var word in line.Words){text.Add(word.Text);boxes.Add(word.Box);}
     bool blocked=MapSearch.Blocked(job.Image,job.Nav,text.ToArray(),boxes.ToArray());
-    if(!blocked&&mapsOn&&!map.Visible&&foreground==job.Game&&foreground!=IntPtr.Zero){LoadMap();map.ShowOver(foreground);}
-   }catch(Exception ex){Status(Message(ex));}finally{DisposeMapRead(job);}
+    if(blocked)MapNote("not opened: a search box is on the screen");
+    else if(mapsOn&&!map.Visible&&foreground==job.Game&&foreground!=IntPtr.Zero)OpenMap(foreground,"menu");
+   }catch(Exception ex){Status(Message(ex));if(!job.Discard&&!map.Visible&&foreground!=IntPtr.Zero)OpenMap(foreground,"screen check failed: "+ex.Message);}finally{DisposeMapRead(job);}
   }
  }
  // Vehicle (taxi) extracts: the car row in the exit list read for its identifier colour and countdown.
@@ -234,7 +298,7 @@ namespace ModePulse {
    var taxi=pins.Where(p=>TaxiMarker.IsTaxi(p)).ToList();if(taxi.Count==0)return observations;
    foreach(var line in result.Lines){
     if(line.Words.Count==0)continue;var names=ExitMatch.Match(new[]{line.Text},taxi);if(names.Count==0)continue;
-    var r=line.Words[0].Box;bool identifier=Regex.IsMatch(line.Words[0].Text,@"d{1,2}$");var colour=TaxiVision.Colour(png,r,identifier);var band=new List<string>();
+    var r=line.Words[0].Box;bool identifier=Regex.IsMatch(line.Words[0].Text,@"\d{1,2}$");var colour=TaxiVision.Colour(png,r,identifier);var band=new List<string>();
     foreach(var other in result.Lines)foreach(var word in other.Words){var b=word.Box;if(Math.Abs((b.Y+b.Height/2)-(r.Y+r.Height/2))<=Math.Max(r.Height,b.Height)*0.6)band.Add(word.Text);}
     bool countdown=TaxiVision.Countdown(string.Join(" ",band));
     var state=colour=="red"?"Gone":colour=="green"&&countdown?"Using":colour=="white"?"Normal":"Unknown";

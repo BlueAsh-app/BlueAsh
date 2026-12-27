@@ -21,6 +21,7 @@ namespace ModePulse {
   readonly List<FleaSales.Sale> fleaPending=new List<FleaSales.Sale>();
   Task<HttpResponseMessage> noticeTask;DateTime noticeNext=DateTime.MinValue;bool noticeInitialized;HashSet<string> noticeSeen=new HashSet<string>();
 
+  readonly HashSet<string> loggedErrors=new HashSet<string>();
   public int Run(bool hidden,string page){
    BuildPages();BuildMapWindow();InitTransport();Theme.Apply(map);
    sentFile=Path.Combine(store,"discord-raids.json");
@@ -36,7 +37,8 @@ namespace ModePulse {
      try{Iteration();}
      // One bad iteration (game focus change, OCR error...) must not kill the helper: report it and keep going.
      catch(ParentExit){throw;}
-     catch(Exception ex){var m=T("도우미 오류 (계속 실행 중): ")+Message(ex);Status(m);DStatus(m);}
+     // (written to companion-error.log once per kind, so a report's diagnostics say what keeps failing)
+     catch(Exception ex){var m=T("도우미 오류 (계속 실행 중): ")+Message(ex);Status(m);DStatus(m);if(loggedErrors.Count<20&&loggedErrors.Add(ex.GetType().Name+ex.Message))try{Console.Error.WriteLine(ex);}catch{}}
     }
    }catch(ParentExit){return 0;}
    finally{map.Dispose();mapForm.Dispose();discordForm.Dispose();http.Dispose();handler.Dispose();}
@@ -78,7 +80,7 @@ namespace ModePulse {
    // The map switch lives in BlueAsh (게임별 기능 > 타르코프, registry MapEnabled), read every 2 s.
    if(DateTime.UtcNow>=mapsCheck){mapsCheck=DateTime.UtcNow.AddSeconds(2);mapsOn=Reg("MapEnabled")!="0";if(!map.Visible)mapByHand=false;if(!mapsOn&&map.Visible&&!mapByHand)map.HideMap();}
    var codes=new List<int>();if(mapsOn){codes.Add(config.mapKey);if(binding!=null)foreach(var v in binding.Variants)codes.AddRange(v.Codes);}
-   double waitMs=250;if(captures>0&&exitRead==null)waitMs=Math.Max(15,Math.Min(250,(pendingAt-DateTime.UtcNow).TotalMilliseconds));if(exitRead!=null||autoExits!=null||mapRead!=null||raidPhase=="loading")waitMs=Math.Min(waitMs,50); /* loading: catch GameStarted in raid-state.txt within 0.1 s */if(PrepBusy)waitMs=Math.Min(waitMs,20);if(claimState!=null||sendTask!=null)waitMs=Math.Min(waitMs,100);
+   double waitMs=250;if(captures>0&&exitRead==null)waitMs=Math.Max(15,Math.Min(250,(pendingAt-DateTime.UtcNow).TotalMilliseconds));if(exitRead!=null||rowRead!=null||autoExits!=null||mapRead!=null||raidPhase=="loading")waitMs=Math.Min(waitMs,50); /* loading: catch GameStarted in raid-state.txt within 0.1 s */if(PrepBusy)waitMs=Math.Min(waitMs,20);if(claimState!=null||sendTask!=null)waitMs=Math.Min(waitMs,100);
    Input.WaitKeys(codes.ToArray(),(int)waitMs);
    var now=DateTime.UtcNow;var game=Desktop.Game();
    if(now>=dualNext){dualNext=now.AddSeconds(5);try{DualCheck(game);}catch{}}
@@ -104,6 +106,8 @@ namespace ModePulse {
     // Presses come from a background key watcher: a tap while this loop reads the exit list is not lost.
     int key=config.mapKey;Input.Watch(new[]{key});bool edge=Input.TakePress(key);if(edge)mapKeyAt=now;
     bool conflict=binding!=null&&binding.Variants.Any(v=>v.Codes.Contains(key));
+    if(Input.TakeHeldPress(key)&&game!=IntPtr.Zero)MapNote("not opened: Shift, Ctrl or Alt was held");
+    if(edge&&conflict&&game!=IntPtr.Zero)MapNote("not opened: the key is the game's exit list key");
     // Detached map: the press only takes the game's screenshot (the position updates by itself); it never closes the window.
     if(edge&&!conflict){if(map.Visible){if(!map.Detached&&!map.Typing&&(game!=IntPtr.Zero||!mapByHand||Form.ActiveForm==map))map.HideMap(); /* opened outside the game: an M typed in another program does not close it */}else if(game!=IntPtr.Zero)RequestMapOpen(game);}
     if(game==IntPtr.Zero)triggerStates.Clear();else if(binding!=null){
@@ -114,14 +118,14 @@ namespace ModePulse {
       if(EftControl.UpdateTrigger(st,held,now.Ticks/10000.0,binding))triggered=true;
      }
      // The exit list fades in after the key: read 0.6 s later, then 4 more times 0.4 s apart (an exit shows after two matching reads).
-     if(triggered){pendingAt=now.AddMilliseconds(600);captures=5;ClearExitEvidence();taxiLastFrame=new Dictionary<string,string>();}
+     if(triggered){pendingAt=now.AddMilliseconds(ExitOcr()!=null?250:600);captures=ExitOcr()!=null?20:5;ClearExitEvidence();taxiLastFrame=new Dictionary<string,string>();}
     }
     long tick=(long)Input.GetTickCount64();
-    if(autoExits!=null&&tick>=autoExits.Until)autoExits=null;
+    if(autoExits!=null&&tick>=(ExitOcr()!=null?autoExits.Until:autoExits.Legacy)){autoExits=null;if(captures==0)EndExitCheck();}
     bool autoDue=autoExits!=null&&tick>=autoExits.Next,manualDue=captures>0&&now>=pendingAt;
-    if((autoDue||manualDue)&&exitRead==null&&game!=IntPtr.Zero&&(!map.Visible||map.Detached)&&!ocrBlocked){
-     if(manualDue){captures--;pendingAt=now.AddMilliseconds(400);}
-     if(autoDue)autoExits.Next=tick+150; /* the next read starts as soon as this one is done (one read takes about 0.1-0.25 s) */
+    if((autoDue||manualDue)&&exitRead==null&&rowRead==null&&game!=IntPtr.Zero&&(!map.Visible||map.Detached)&&!ocrBlocked){
+     if(manualDue){captures--;pendingAt=now.AddMilliseconds(ExitOcr()!=null?200:400);}
+     if(autoDue)autoExits.Next=tick+(exitCheck.Seen||ExitOcr()==null?150:250); /* the next read starts as soon as this one is done (one read takes about 0.1-0.25 s) */
      try{ReadExits(game);}catch(Exception ex){Status(Message(ex));captures=0;autoExits=null;}
     }
    }else Input.Watch(new int[0]);
@@ -136,7 +140,7 @@ namespace ModePulse {
      if(sent){fleaPending.Clear();fleaSince=null;fleaSentAt=now;}}}
    try{PollRestock(game,now);}catch{}
    try{PollPrep(game,now);}catch{}
-   PollExitRead();
+   PollExitRead();PollRowRead();if(captures==0&&autoExits==null&&rowRead==null&&map.Canvas.ExitsPartial&&!exitCheckEnded){exitCheckEnded=true;EndExitCheck();}else if(captures>0||autoExits!=null)exitCheckEnded=false;
    PollMapRead(game);
    // A key added or removed from an inspect window (price helper, my-keys.json): redraw the map and its key list.
    if(now>=nextKeysCheck){nextKeysCheck=now.AddSeconds(1);var kf=Path.Combine(store,"my-keys.json");long ks=File.Exists(kf)?File.GetLastWriteTimeUtc(kf).Ticks:0;
@@ -155,7 +159,7 @@ namespace ModePulse {
     }}catch(Exception ex){DStatus(Message(ex));}noticeTask=null;}
   }
   // raid-state.txt from BlueAsh.exe: pid, map, role, raid id, phase, serial, tick, entered tick.
-  string boardSent="",raidMap="";bool raidRoleKnown;
+  bool exitCheckEnded;string boardSent="",raidMap="";bool raidRoleKnown;
   void RaidState(string[] state,DateTime now){
    if(state.Length<7||state[0]!=parentId.ToString(CultureInfo.InvariantCulture))return;
    var serial=state[0]+":"+state[5];var raid=state[3];var phase=state[4];raidPhase=phase;
@@ -169,6 +173,7 @@ namespace ModePulse {
    if(boardPhase+"|"+boardMap!=boardSent){boardSent=boardPhase+"|"+boardMap;long entered=0;if(state.Length>7)long.TryParse(state[7],out entered);
     long since=boardPhase=="started"?DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-(entered>0?Math.Max(0,(long)Input.GetTickCount64()-entered):0):0;
     PhoneBoard("raid",new Dictionary<string,object>{{"phase",boardPhase},{"map",boardPhase=="none"?"":boardMap},{"since",since}});}
+   if(phase=="loading"||phase=="started")ExitOcr(); /* the recognizer is loaded before the list appears */
    if(raidRoleKnown)map.Role.SelectedItem=state[2];else map.State.Text=T("역할 미확정 · PMC/SCAV 직접 선택 필요");
    var schedule=RaidExits.Schedule(state,(long)Input.GetTickCount64(),autoExitKey);
    if(schedule!=null){autoExitKey=schedule.Key;if(mapsOn){autoExits=schedule;autoQuiet=0;ClearExitEvidence();}}

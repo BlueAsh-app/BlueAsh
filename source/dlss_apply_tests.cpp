@@ -34,5 +34,11 @@ int main(){
     assert(apply(rec,deep,nullptr).empty()&&get(game+L"\\Sub\\Inner\\c.dll")=="new C");
     assert(restore(rec,nullptr).empty()&&!exists(game+L"\\Sub\\Inner\\c.dll")&&!exists(game+L"\\Sub"));
     failAfter=0;assert(!apply(rec,deep,nullptr).empty());failAfter=-1;assert(!exists(game+L"\\Sub"));
+    // Uninstalled game: nothing to put back, the record goes away. A drive that is not connected: the record stays.
+    std::wstring gone=root+L"\\gone";CreateDirectoryW(gone.c_str(),nullptr);put(gone+L"\\a.dll","original A");
+    std::vector<Change> lone={{gone+L"\\a.dll",src+L"\\a.dll",sha256(src+L"\\a.dll")}};assert(apply(rec,lone,nullptr).empty());DeleteFileW((gone+L"\\a.dll").c_str());RemoveDirectoryW(gone.c_str());
+    assert(restore(rec,nullptr).empty()&&!exists(rec+L"\\applied.txt"));
+    wchar_t free=0;for(wchar_t c=L'Z';c>L'C'&&!free;c--)if(GetDriveTypeW((std::wstring(1,c)+L":\\").c_str())==DRIVE_NO_ROOT_DIR)free=c;
+    if(free){assert(writeJournal(rec+L"\\applied.txt",{{std::wstring(1,free)+L":\\game\\a.dll",L"-"}}));assert(!restore(rec,nullptr).empty()&&exists(rec+L"\\applied.txt"));DeleteFileW((rec+L"\\applied.txt").c_str());}
     puts("DLSS apply tests passed");
 }

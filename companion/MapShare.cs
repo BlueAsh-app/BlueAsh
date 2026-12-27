@@ -288,7 +288,7 @@ namespace ModePulse {
   int Gap{get{return (int)(10*SK);}}int Edge{get{return (int)(10*SK);}}
   int ClampX(int x,int w){return Math.Max(Edge,Math.Min(x,Width-w-Edge));}
   void CheckMapRect(){var r=MapRect;if(r==lastMapRect)return;lastMapRect=r;var h=MapRectChanged;if(h!=null)h(this,EventArgs.Empty);}
-  public Point BarSpot(Size s){var m=MapRect;if(!m.IsEmpty&&Height-m.Bottom-Edge>=s.Height+Gap)return new Point(ClampX(m.X+(m.Width-s.Width)/2,s.Width),m.Bottom+Gap);return new Point(Math.Max(0,(Width-s.Width)/2),Math.Max(0,Height-s.Height-(int)(16*SK)));}
+  public Point BarSpot(Size s){var m=MapRect;int low=LowerBars<Height?(int)LowerBars-Gap:Height-(int)(16*SK);if(!m.IsEmpty&&low-m.Bottom>=s.Height+Gap)return new Point(ClampX(m.X+(m.Width-s.Width)/2,s.Width),m.Bottom+Gap);return new Point(Math.Max(0,(Width-s.Width)/2),Math.Max(0,low-s.Height));}
   bool BarBelowMap{get{var m=MapRect;return !BarRect.IsEmpty&&!m.IsEmpty&&BarRect.Top>=m.Bottom;}}
   Point RosterSpot(Size s){var m=MapRect;if(!m.IsEmpty){if(m.Top-Edge>=s.Height+Gap)return new Point(ClampX(m.Right-s.Width,s.Width),m.Top-Gap-s.Height);if(Width-m.Right-Edge>=s.Width+Gap)return new Point(m.Right+Gap,Math.Max(Edge,m.Top));}return new Point(Width-s.Width-(int)(12*SK),(int)(12*SK));}
   Point GuideSpot(Size s){var m=MapRect;if(!m.IsEmpty){int y0=BarBelowMap?BarRect.Bottom+Gap:m.Bottom+Gap;if(Height-y0-Edge>=s.Height)return new Point(ClampX(m.X,s.Width),y0);if(m.X-Edge>=s.Width+Gap)return new Point(m.X-Gap-s.Width,Math.Max(Edge,m.Bottom-s.Height));}
@@ -296,7 +296,11 @@ namespace ModePulse {
   Point BannerSpot(Size s){var m=MapRect;if(!m.IsEmpty&&m.Top-Edge>=s.Height+Gap){int y=m.Top-Gap-s.Height,x=ClampX(m.X+(m.Width-s.Width)/2,s.Width);
     // keep clear of the team list when it sits above the map too
     if(!rosterRect.IsEmpty&&rosterRect.Bottom>y&&rosterRect.Top<y+s.Height&&x+s.Width>rosterRect.X-Gap)x=ClampX(rosterRect.X-Gap-s.Width,s.Width);return new Point(x,y);}
-   int bottom=BarRect.IsEmpty||BarBelowMap?Height:BarRect.Top;return new Point(Math.Max(0,(Width-s.Width)/2),bottom-s.Height-(int)(20*SK));}
+   int bottom=(int)LowerBars;if(!BarRect.IsEmpty)bottom=Math.Min(bottom,BarRect.Top);return new Point(Math.Max(0,(Width-s.Width)/2),bottom-s.Height-(int)(12*SK));}
+  // Top of the button rows at the bottom edge (kinds, floors): a banner sits above them, never on them.
+  float LowerBars{get{float y=KindBarTop;return Floors.Count>1?(kindTop>0?kindTop:Height-24*KindK)-44*KindK:y;}}
+  // The next banner after the ones already drawn this frame: below them over the map, above them at the bottom.
+  Point Stacked(Size s){var at=BannerSpot(s);foreach(var r in new[]{bannerRect,fsBox})if(!r.IsEmpty)at.Y=r.Top<Height/2?Math.Max(at.Y,r.Bottom+(int)(8*SK)):Math.Min(at.Y,r.Top-(int)(8*SK)-s.Height);return at;}
   public bool RosterHidden;public event EventHandler RosterClicked;Rectangle rosterRect;readonly List<KeyValuePair<Rectangle,string>> eyes=new List<KeyValuePair<Rectangle,string>>();string eyeHot="";Font rosterBold,rosterSmall;
   // Top right while in a room: one row per member (colour dot, nickname, where they are); a friend who just joined glows in their colour.
   void DrawRoster(Graphics g){rosterRect=Rectangle.Empty;eyes.Clear();if(Share==null||!Share.InRoom||RosterHidden||Share.Members.Count==0)return;float k=SK;
@@ -338,19 +342,13 @@ namespace ModePulse {
   // Tarkov in true fullscreen: this window cannot appear over the game, so the map says why (seen after Alt+Tab) and
   // offers the fix: the main window switches Graphics.ini to borderless once the game closes (전체창모드 자동 맞춤).
   // Why my spot cannot show (a map without position data, or the screenshot key not in the game yet): one quiet line under the banners.
-  public string PositionNote="";
-  // A two-line note "title\ttime\nhow to refresh" is a status card: a location mark, the title in bold with the time in
-  // the accent colour, the hint below in muted text. One-line notes keep the plain banner.
+  // A two-line note "title\ttime\nhow to refresh" is the detached map's position status: MapWindow shows it at the right end of its
+  // status bar, clear of the map and its buttons (report #70). A one-line note (no position on this map) goes there too.
+  string positionNote="";public event EventHandler PositionNoteChanged;
+  public string PositionNote{get{return positionNote;}set{value=value??"";if(positionNote==value)return;positionNote=value;var h=PositionNoteChanged;if(h!=null)h(this,EventArgs.Empty);}}
   Font noteSub;
   void DrawPositionNote(Graphics g){alertBox=alertX=Rectangle.Empty;if(string.IsNullOrEmpty(PositionNote)||MapImage==null)return;float k=SK;
-   if(PositionNote[0]=='!'){if(PositionNote!=alertClosed)DrawAlertCard(g,k);return;}
-   if(PositionNote.IndexOf('\n')>=0){DrawPositionCard(g,k);return;}
-   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
-   int h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k),w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+TextRenderer.MeasureText(g,PositionNote,bannerFont).Width+pad);
-   var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
-   var box=new Rectangle(at,new Size(w,h));var blue=Color.FromArgb(110,160,255);
-   Theme.Round(g,box,h/2f,Color.FromArgb(238,15,25,54),Color.FromArgb(200,blue),1.5f);using(var b=new SolidBrush(blue))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
-   TextRenderer.DrawText(g,PositionNote,bannerFont,new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,box.Width-pad*2-dot-(int)(10*k),h),Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);}
+   if(PositionNote[0]=='!'&&PositionNote!=alertClosed)DrawAlertCard(g,k);}
   // "!title\nbody": my spot cannot show yet (the game's screenshot key has no map key): an amber card in the top right
   // with a "!" mark, the reason and what happens next, closable with its x (until the note changes).
   Rectangle alertBox,alertX;string alertClosed="";bool alertXHot;
@@ -383,37 +381,19 @@ namespace ModePulse {
     if(line.Length>0&&fits(word)){lines.Add(line);line=word;continue;}
     var rest=line.Length>0?line+" "+word:word;line="";foreach(var ch in rest){if(line.Length>0&&!fits(line+ch)){lines.Add(line.TrimEnd());line="";}line+=ch;}}
    if(line.Length>0)lines.Add(line);return lines;}
-  void DrawPositionCard(Graphics g,float k){
-   var parts=PositionNote.Split('\n');var head=parts[0].Split('\t');string title=head[0],time=head.Length>1?head[1]:"",hint=parts[1];bool live=time.Length>0;
-   if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);if(noteSub==null)noteSub=BlueAshUi.UiFont.New(I18n.FontName,9.5f);
-   int icon=(int)(34*k),pad=(int)(14*k),gap=(int)(12*k),h=(int)(62*k);
-   int tw=TextRenderer.MeasureText(g,title,bannerFont,Size.Empty,TextFormatFlags.NoPadding).Width,timeW=live?TextRenderer.MeasureText(g,time,bannerFont,Size.Empty,TextFormatFlags.NoPadding).Width+(int)(8*k):0;
-   int text=Math.Max(tw+timeW,TextRenderer.MeasureText(g,hint,noteSub,Size.Empty,TextFormatFlags.NoPadding).Width);
-   int w=Math.Min(Width-(int)(24*k),pad+icon+gap+text+pad+(int)(6*k));
-   var at=BannerSpot(new Size(w,h));int below=Math.Max(bannerRect.IsEmpty?0:bannerRect.Bottom,fsBox.IsEmpty?0:fsBox.Bottom);if(below>0)at.Y=below+(int)(8*k);
-   var box=new Rectangle(at,new Size(w,h));var accent=live?Color.FromArgb(72,214,150):Color.FromArgb(110,160,255);
-   Theme.Round(g,box,12*k,Color.FromArgb(240,14,23,50),Color.FromArgb(90,accent),1.2f);
-   // the mark: a soft disc, a ring and a solid centre (a "position" target)
-   var c=new RectangleF(box.X+pad,box.Y+(h-icon)/2f,icon,icon);
-   using(var b=new SolidBrush(Color.FromArgb(40,accent)))g.FillEllipse(b,c);
-   float r=icon*.28f;using(var p=new Pen(accent,2f*k))g.DrawEllipse(p,c.X+icon/2f-r,c.Y+icon/2f-r,r*2,r*2);
-   float d=icon*.12f;using(var b=new SolidBrush(accent))g.FillEllipse(b,c.X+icon/2f-d,c.Y+icon/2f-d,d*2,d*2);
-   int tx=box.X+pad+icon+gap,top=box.Y+(int)(11*k);var flags=TextFormatFlags.Left|TextFormatFlags.Top|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding;
-   TextRenderer.DrawText(g,title,bannerFont,new Rectangle(tx,top,box.Right-pad-tx,(int)(22*k)),Theme.Ink,flags);
-   if(live)TextRenderer.DrawText(g,time,bannerFont,new Rectangle(tx+tw+(int)(8*k),top,box.Right-pad-tx-tw,(int)(22*k)),accent,flags);
-   TextRenderer.DrawText(g,hint,noteSub,new Rectangle(tx,top+(int)(23*k),box.Right-pad-tx,(int)(20*k)),Theme.Muted,flags);}
-  public bool FullscreenWarn,FullscreenAuto;public event EventHandler FullscreenFix;Rectangle fsBox,fsBtn;
-  void DrawFullscreen(Graphics g){fsBox=fsBtn=Rectangle.Empty;if(!FullscreenWarn)return;float k=SK;
+  public bool FullscreenWarn,FullscreenAuto;public event EventHandler FullscreenFix;Rectangle fsBox,fsBtn,fsX;bool fsClosed;
+  void DrawFullscreen(Graphics g){fsBox=fsBtn=fsX=Rectangle.Empty;if(!FullscreenWarn||fsClosed)return;float k=SK;
    var text=I18n.Text("전체화면이라 지도가 게임 위에 안 보입니다");var btn=FullscreenAuto?"":I18n.Text("게임을 끄면 전체창모드로 바꾸기");var after=FullscreenAuto?I18n.Text("게임을 끄면 전체창모드로 바뀝니다"):"";
    if(bannerFont==null)bannerFont=BlueAshUi.UiFont.New(I18n.FontName,11f,FontStyle.Bold);
    int tw=TextRenderer.MeasureText(g,text+(after.Length>0?" · "+after:""),bannerFont).Width,bw=btn.Length>0?TextRenderer.MeasureText(g,btn,bannerFont).Width+(int)(26*k):0,h=(int)(44*k),pad=(int)(18*k),dot=(int)(12*k);
-   int w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+tw+(bw>0?(int)(12*k)+bw:0)+(int)(6*k)+pad/2);var at=BannerSpot(new Size(w,h));if(!bannerRect.IsEmpty)at.Y=bannerRect.Bottom+(int)(8*k);
+   int w=Math.Min(Width-(int)(24*k),pad+dot+(int)(10*k)+tw+(bw>0?(int)(12*k)+bw:0)+(int)(6*k)+pad/2+(int)(30*k));var at=Stacked(new Size(w,h));
    var box=new Rectangle(at,new Size(w,h));var amber=Color.FromArgb(255,176,64);
    Theme.Round(g,box,h/2f,Color.FromArgb(238,15,25,54),Color.FromArgb(220,amber),1.5f);using(var b=new SolidBrush(amber))g.FillEllipse(b,box.X+pad,box.Y+(h-dot)/2f,dot,dot);
-   var textBox=new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,Math.Max(10,box.Width-pad-dot-(int)(10*k)-(bw>0?bw+(int)(12*k):0)-pad/2),h);
+   var textBox=new Rectangle(box.X+pad+dot+(int)(10*k),box.Y,Math.Max(10,box.Width-pad-dot-(int)(10*k)-(bw>0?bw+(int)(12*k):0)-pad/2-(int)(30*k)),h);
    TextRenderer.DrawText(g,text+(after.Length>0?" · "+after:""),bannerFont,textBox,Theme.Ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-   if(bw>0){fsBtn=new Rectangle(box.Right-bw-(int)(6*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,fsBtn,fsBtn.Height/2f,Theme.Accent,Theme.Accent,1f);
+   if(bw>0){fsBtn=new Rectangle(box.Right-bw-(int)(38*k),box.Y+(int)(5*k),bw,h-(int)(10*k));Theme.Round(g,fsBtn,fsBtn.Height/2f,Theme.Accent,Theme.Accent,1f);
     TextRenderer.DrawText(g,btn,bannerFont,fsBtn,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);}
+   fsX=new Rectangle(box.Right-(int)(34*k),box.Y,(int)(30*k),h);{float cx=fsX.X+fsX.Width/2f-1*k,cy=box.Y+h/2f,m=4.5f*k;using(var p=new Pen(Theme.Muted,1.6f*k)){p.StartCap=p.EndCap=LineCap.Round;g.DrawLine(p,cx-m,cy-m,cx+m,cy+m);g.DrawLine(p,cx+m,cy-m,cx-m,cy+m);}}
    fsBox=box;}
   // Whether the banner would read differently now (the 20-second window ran out, someone else started): the window repaints.
   public bool ShareBannerStale(){var who=Share==null||!Share.InRoom?null:Share.Drawer(ShareMapId);var key=who==null?"":who.Id+"|"+who.DrawMap+"|"+who.Name;if(key==bannerKey)return false;bannerKey=key;return true;}
@@ -421,7 +401,7 @@ namespace ModePulse {
   string ActiveTool{get{return DrawMode?Tool:"auto";}}
   bool ShareDown(MouseEventArgs e){
    if(e.Button==MouseButtons.Left&&alertBox.Contains(e.Location)){if(alertX.Contains(e.Location)){alertClosed=PositionNote;alertXHot=false;Invalidate();}return true;}
-   if(e.Button==MouseButtons.Left&&fsBox.Contains(e.Location)){if(fsBtn.Contains(e.Location)){FullscreenAuto=true;var h=FullscreenFix;if(h!=null)h(this,EventArgs.Empty);Invalidate();}return true;}
+   if(e.Button==MouseButtons.Left&&fsBox.Contains(e.Location)){if(fsX.Contains(e.Location)){fsClosed=true;Invalidate();}else if(fsBtn.Contains(e.Location)){FullscreenAuto=true;var h=FullscreenFix;if(h!=null)h(this,EventArgs.Empty);Invalidate();}return true;}
    if(e.Button==MouseButtons.Left&&bannerMap.Length>0&&bannerRect.Contains(e.Location)){var h=ShareBannerClicked;if(h!=null)h(this,new KeyLocationEventArgs("",bannerMap));return true;}
    if(e.Button==MouseButtons.Left)foreach(var ey in eyes)if(ey.Key.Contains(e.Location)){Share.ToggleHidden(ey.Value);Invalidate();return true;}
    if(e.Button==MouseButtons.Left&&rosterRect.Contains(e.Location)){var h=RosterClicked;if(h!=null)h(this,EventArgs.Empty);return true;}
@@ -432,7 +412,7 @@ namespace ModePulse {
    var n=Norm(e.Location);if(n.X<0||n.X>1||n.Y<0||n.Y>1)return true;ink=new List<PointF>{n};inkLast=e.Location;Capture=true;Invalidate();return true;}
   bool ShareMove(MouseEventArgs e){
    {bool hot=!alertX.IsEmpty&&alertX.Contains(e.Location);if(hot!=alertXHot){alertXHot=hot;Invalidate(alertBox);}if(!drag&&ink==null&&!erasing&&alertBox.Contains(e.Location)){Cursor=hot?Cursors.Hand:Cursors.Default;return true;}}
-   if(!drag&&ink==null&&!erasing&&fsBox.Contains(e.Location)){Cursor=fsBtn.Contains(e.Location)?Cursors.Hand:Cursors.Default;return true;}
+   if(!drag&&ink==null&&!erasing&&fsBox.Contains(e.Location)){Cursor=fsBtn.Contains(e.Location)||fsX.Contains(e.Location)?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&bannerRect.Contains(e.Location)){Cursor=bannerMap.Length>0?Cursors.Hand:Cursors.Default;return true;}
    if(!drag&&ink==null&&!erasing&&rosterRect.Contains(e.Location)){Cursor=Cursors.Hand;var hot="";foreach(var ey in eyes)if(ey.Key.Contains(e.Location))hot=ey.Value;if(hot!=eyeHot){eyeHot=hot;Invalidate(rosterRect);}return true;}
    if(eyeHot.Length>0){eyeHot="";Invalidate(rosterRect);}
@@ -471,14 +451,18 @@ namespace ModePulse {
    disarm.Tick+=delegate{disarm.Stop();allArmed=false;Rebuild();};}
   protected override void Dispose(bool d){if(d){disarm.Dispose();tip.Dispose();foreach(var f in new[]{font,small,glyph})if(f!=null)f.Dispose();}base.Dispose(d);}
   void Fonts(){if(font!=null)return;font=BlueAshUi.UiFont.New(I18n.FontName,9.5f);small=BlueAshUi.UiFont.New(I18n.FontName,8.5f);glyph=new Font("Segoe MDL2 Assets",11f);}
-  public void Rebuild(){if(Share==null)return;Fonts();items.Clear();float k=K,h=34*k,x=8*k;bool team=Share.InRoom&&Share.Members.Count>0;teamH=team?24*k:0;teamTop=8*k;float top=teamTop+teamH+(team?4*k:0);
+  // A window too narrow for the words: the tools show their icons only (words in the tooltip), then the how-to goes.
+  bool compact,noHelp;
+  public void Rebuild(){compact=false;noHelp=Story.SketchHelpOff;Build();int room=Canvas==null||Canvas.Width<200?int.MaxValue:Canvas.Width-(int)(8*K);if(rowW>room){compact=true;Build();}if(Width>room&&!noHelp){noHelp=true;Build();}}
+  float rowW;
+  void Build(){if(Share==null)return;Fonts();items.Clear();float k=K,h=34*k,x=8*k;bool team=Share.InRoom&&Share.Members.Count>0;teamH=team?24*k:0;teamTop=8*k;float top=teamTop+teamH+(team?4*k:0);
    using(var g=CreateGraphics()){
-    Func<string,string,string,Item> add=(id,gl,text)=>{var it=new Item{Id=id,Glyph=gl,Text=text};float w=(gl.Length>0?20*k:0)+(text.Length>0?TextRenderer.MeasureText(g,text,font).Width+(gl.Length>0?6*k:0):0)+20*k;it.Box=new RectangleF(x,top,w,h);x+=w+4*k;items.Add(it);return it;};
-    add("auto","",I18n.Text("자동")).Tip=I18n.Text("선은 화살표 · 동그라미는 적 주의 · 별은 중요 지역");add("pen","",I18n.Text("펜"));add("arrow","",I18n.Text("화살표"));add("erase","",I18n.Text("지우개")).Tip=I18n.Text("내 그림만 지워집니다");x+=10*k;
-    for(int i=0;i<ShareColors.All.Length;i++){items.Add(new Item{Id="color",Color=i,Box=new RectangleF(x,top,28*k,h)});x+=28*k;}x+=12*k;
-    add("undo","","").Tip=I18n.Text("되돌리기 (Ctrl+Z)");add("mine","",I18n.Text("내 그림 지우기"));add("all","",I18n.Text(allArmed?"한 번 더 누르면 모두 지움":"모두 지우기")).Tip=I18n.Text("친구들이 그린 것도 함께 지워집니다");x+=8*k;add("done","",I18n.Text("완료"));}
+    Func<string,string,string,Item> add=(id,gl,text)=>{var it=new Item{Id=id,Glyph=gl,Text=text};if(compact&&(gl.Length>0||id=="mine"||id=="all"&&!allArmed)){it.Tip=text;it.Text=text="";if(gl.Length==0)it.Glyph=gl=id=="mine"?"\uE894":"\uE74D";}float w=(gl.Length>0?20*k:0)+(text.Length>0?TextRenderer.MeasureText(g,text,font).Width+(gl.Length>0?6*k:0):0)+(compact?12:20)*k;it.Box=new RectangleF(x,top,w,h);x+=w+(compact?2:4)*k;items.Add(it);return it;};
+    add("auto","",I18n.Text("자동")).Tip=I18n.Text("선은 화살표 · 동그라미는 적 주의 · 별은 중요 지역");add("pen","",I18n.Text("펜"));add("arrow","",I18n.Text("화살표"));add("erase","",I18n.Text("지우개")).Tip=I18n.Text("내 그림만 지워집니다");x+=(compact?4:10)*k;
+    float swatch=(compact?24:28)*k;for(int i=0;i<ShareColors.All.Length;i++){items.Add(new Item{Id="color",Color=i,Box=new RectangleF(x,top,swatch,h)});x+=swatch;}x+=(compact?4:12)*k;
+    if(!compact)add("help","","").Tip=I18n.Text("사용법");add("undo","","").Tip=I18n.Text("되돌리기 (Ctrl+Z)");add("mine","",I18n.Text("내 그림 지우기"));add("all","",I18n.Text(allArmed?"한 번 더 누르면 모두 지움":"모두 지우기")).Tip=I18n.Text("친구들이 그린 것도 함께 지워집니다");x+=(compact?4:8)*k;add("done","",I18n.Text("완료"));}
    hintY=top+h+8*k;int hw;using(var g=CreateGraphics()){hw=0;foreach(var p in HowTo())hw+=(int)(16*k+6*k)+TextRenderer.MeasureText(g,p[1],small).Width+(int)(4*k)+TextRenderer.MeasureText(g,p[2],small).Width+(int)(20*k);hw=Math.Max(hw,TextRenderer.MeasureText(g,I18n.Text("선은 화살표 · 동그라미는 적 주의 · 별은 중요 지역"),small).Width)+(int)(32*k);}
-   var size=new Size((int)Math.Ceiling(Math.Max(x+4*k,hw)),(int)Math.Ceiling(hintY+52*k));if(Size!=size)Size=size;
+   var size=new Size((int)Math.Ceiling(Math.Max(rowW=x+4*k,noHelp?0:hw)),(int)Math.Ceiling(noHelp?hintY:hintY+52*k));if(Size!=size)Size=size;
    using(var path=RoundPath(new RectangleF(0,0,Width,Height),14*k)){var old=Region;Region=new Region(path);if(old!=null)old.Dispose();}
    Invalidate();}
   static GraphicsPath RoundPath(RectangleF r,float rad){var p=new GraphicsPath();float d=rad*2;p.AddArc(r.Left,r.Top,d,d,180,90);p.AddArc(r.Right-d,r.Top,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}
@@ -487,7 +471,7 @@ namespace ModePulse {
    if(teamH>0){float x=14*k,cy=teamTop+teamH/2;foreach(var m in Share.Members){bool me=m.Id==Share.Member;var name=MapShareClient.Shown(m,me);if(!me&&m.Online&&m.Map.Length>0&&Canvas!=null&&m.Map!=Canvas.ShareMapId&&MapName!=null)name+=" · "+MapName(m.Map);
      int tw=TextRenderer.MeasureText(g,name,small).Width;if(x+14*k+tw>Width-10*k)break;float d=9*k;using(var b=new SolidBrush(m.Online||me?ShareColors.Of(m.Color):Color.FromArgb(110,ShareColors.Of(m.Color))))g.FillEllipse(b,x,cy-d/2,d,d);
      TextRenderer.DrawText(g,name,small,new Point((int)(x+d+5*k),(int)(cy-small.Height/2f)),m.Online||me?Theme.Ink:Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);x+=d+5*k+tw+14*k;}}
-   {var parts=HowTo();int tw=0;foreach(var p in parts)tw+=(int)(22*k)+TextRenderer.MeasureText(g,p[1],small).Width+(int)(4*k)+TextRenderer.MeasureText(g,p[2],small).Width+(int)(20*k);tw-=(int)(20*k);
+   if(!noHelp){var parts=HowTo();int tw=0;foreach(var p in parts)tw+=(int)(22*k)+TextRenderer.MeasureText(g,p[1],small).Width+(int)(4*k)+TextRenderer.MeasureText(g,p[2],small).Width+(int)(20*k);tw-=(int)(20*k);
     int hx=Math.Max((int)(12*k),(Width-tw)/2),hy=(int)hintY,lh=(int)(22*k);
     foreach(var p in parts){MapCanvas.DrawMouse(g,new Rectangle(hx,hy+(int)(2*k),(int)(13*k),(int)(18*k)),p[0]=="R");hx+=(int)(22*k);
      int w1=TextRenderer.MeasureText(g,p[1],small).Width;TextRenderer.DrawText(g,p[1],small,new Rectangle(hx,hy,w1+2,lh),Theme.Ink,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);hx+=w1+(int)(4*k);
@@ -501,7 +485,7 @@ namespace ModePulse {
     bool selected=(it.Id=="auto"||it.Id=="pen"||it.Id=="arrow"||it.Id=="erase")&&Canvas!=null&&Canvas.Tool==it.Id,primary=it.Id=="done",danger=it.Id=="all"&&allArmed;
     var fill=selected||primary?(on?Theme.AccentHover:Theme.Accent):danger?Color.FromArgb(190,40,64):on?Theme.Hover:Theme.Panel;
     if(fill!=Theme.Panel)Theme.Round(g,RectangleF.Inflate(box,-1,-1),9*k,fill,fill,1f);
-    var ink=it.Id=="all"&&!allArmed?Color.FromArgb(255,130,150):Theme.Ink;float x=box.X+10*k;
+    var ink=it.Id=="all"&&!allArmed?Color.FromArgb(255,130,150):Theme.Ink;float x=box.X+(compact?6:10)*k;
     if(it.Glyph.Length>0){TextRenderer.DrawText(g,it.Glyph,glyph,new Rectangle((int)x,(int)box.Y,(int)(20*k),(int)box.Height),ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);x+=26*k;}
     if(it.Text.Length>0)TextRenderer.DrawText(g,it.Text,font,new Rectangle((int)x,(int)box.Y,(int)(box.Right-x),(int)box.Height),ink,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);}}
   static string[][] HowTo(){return new[]{new[]{"R",I18n.Text("우클릭 누른 채 끌기"),I18n.Text("동선 그리기")},new[]{"M",I18n.Text("가운데 버튼 짧게"),I18n.Text("누른 선 지우기")},new[]{"M",I18n.Text("가운데 버튼 꾹 (1초)"),I18n.Text("내 동선 모두 지우기")}};}
@@ -514,6 +498,7 @@ namespace ModePulse {
    switch(it.Id){
     case "auto":case "pen":case "arrow":case "erase":Canvas.Tool=it.Id;Canvas.CancelInk();Invalidate();break;
     case "color":Share.SetColor(it.Color);break;
+    case "help":Story.SketchHelpOff=!Story.SketchHelpOff;Story.Save();hot=-1;Rebuild();break;
     case "undo":Share.Undo(map);break;
     case "mine":Share.Clear(map,false);break;
     case "all":if(!allArmed){allArmed=true;disarm.Stop();disarm.Start();Rebuild();}else{allArmed=false;disarm.Stop();Share.Clear(map,true);Rebuild();}break;
@@ -630,7 +615,7 @@ namespace ModePulse {
   void InitShare(){
    Share=new MapShareClient{Ui=new System.Windows.Forms.WindowsFormsSynchronizationContext()};Canvas.Share=Share;Canvas.ShareMapName=MapName;
    sketchBar=new SketchBar{Share=Share,Canvas=Canvas,MapName=MapName,Visible=false};sharePanel=new SharePanel(this){Visible=false};Canvas.Controls.Add(sketchBar);Canvas.Controls.Add(sharePanel);
-   sketchBar.Done+=delegate{SetDraw(false);};sharePanel.Placed+=delegate{PlaceShare();};
+   sketchBar.Done+=delegate{SetDraw(false);};sketchBar.SizeChanged+=delegate{PlaceShare();};Canvas.Resize+=delegate{if(sketchBar.Visible)sketchBar.Rebuild();};sharePanel.Placed+=delegate{PlaceShare();};
    Share.Changed+=delegate{ShareRefresh();};Canvas.Resize+=delegate{PlaceShare();};
    Canvas.RosterClicked+=delegate{ShowSharePanel(true);};Canvas.MapRectChanged+=delegate{PlaceShare();};Canvas.ShareBannerClicked+=(s,e)=>{var h=ShareMapRequested;if(h!=null)h(this,e);};
    VisibleChanged+=delegate{if(Visible){Share.Open(MapId);shareTick.Start();if(!Share.TipsDone)SetDraw(true);}else{Share.Hidden();SetDraw(false);shareTick.Stop();}};

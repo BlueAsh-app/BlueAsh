@@ -20,6 +20,31 @@ inline std::wstring guidText(const GUID& g){wchar_t b[64];StringFromGUID2(g,b,64
 inline bool guidOf(const std::wstring& t,GUID& g){return !t.empty()&&IIDFromString(t.c_str(),&g)==S_OK;}
 inline bool active(GUID& g){GUID* a=nullptr;if(PowerGetActiveScheme(nullptr,&a)!=ERROR_SUCCESS||!a)return false;g=*a;LocalFree(a);return true;}
 inline bool exists(const GUID& want){for(ULONG i=0;;i++){GUID g;DWORD n=sizeof(g);if(PowerEnumerate(nullptr,nullptr,nullptr,ACCESS_SCHEME,i,(UCHAR*)&g,&n)!=ERROR_SUCCESS)return false;if(IsEqualGUID(g,want))return true;}}
+// 최적화 모드's own plan, "BlueAsh Game": a copy of the plan in use (its screen, sleep, lid and battery settings stay) whose
+// plugged-in values are set for games: no parked cores, no clock ramp-up, turbo at once, PCIe and USB links never doze, disks
+// keep spinning. No administrator rights needed; the person's own plans are never edited, and the copy is deleted afterwards.
+const wchar_t* const ownName=L"BlueAsh Game";
+struct Tune {GUID group,setting;DWORD value;bool cores;}; // cores: also about which cores run (see splitCache)
+const GUID gCpu={0x54533251,0x82be,0x4824,{0x96,0xc1,0x47,0xb6,0x0b,0x74,0x0d,0x00}};
+const Tune tunes[]={
+    {gCpu,{0x893dee8e,0x2bef,0x41e0,{0x89,0xc6,0xb5,0x5d,0x09,0x29,0x96,0x4c}},100,true},  // minimum processor state
+    {gCpu,{0xbc5038f7,0x23e0,0x4960,{0x96,0xda,0x33,0xab,0xaf,0x59,0x35,0xec}},100,false}, // maximum processor state
+    {gCpu,{0x0cc5b647,0xc1df,0x4637,{0x89,0x1a,0xde,0xc3,0x5c,0x31,0x85,0x83}},100,true},  // cores kept awake
+    {gCpu,{0xbe337238,0x0d82,0x4146,{0xa9,0x60,0x4f,0x37,0x49,0xd4,0x70,0xc7}},2,false},   // boost: aggressive
+    {gCpu,{0x36687f9e,0xe3a5,0x4dbf,{0xb1,0xdc,0x15,0xeb,0x38,0x1c,0x68,0x63}},0,true},    // energy preference: performance
+    {{0x501a4d13,0x42af,0x4429,{0x9f,0xd1,0xa8,0x21,0x8c,0x26,0x8e,0x20}},{0xee12f906,0xd277,0x404b,{0xb6,0xda,0xe5,0xfa,0x1a,0x57,0x6d,0xf5}},0,false}, // PCIe link power saving off
+    {{0x2a737441,0x1930,0x4402,{0x8d,0x77,0xb2,0xbe,0xbb,0xa3,0x08,0xa3}},{0x48e6b7a6,0x50f5,0x4782,{0xa5,0xd4,0x53,0xbb,0x8f,0x07,0xe2,0x26}},0,false}, // USB selective suspend off
+    {{0x0012ee47,0x9041,0x4b5d,{0x9b,0x77,0x53,0x5f,0xba,0x8b,0x14,0x42}},{0x6738e2c4,0xe8a5,0x4a42,{0xb1,0x6a,0xe0,0x40,0xe7,0x69,0x75,0x6e}},0,false}}; // disks never off
+// Ryzen X3D with two chiplets (7900X3D, 7950X3D, 9900X3D, 9950X3D): Windows parks the chiplet without the big cache during
+// games. Waking every core would cost frames there, so those values stay as they are.
+inline bool splitCache(const std::wstring& cpu){for(const wchar_t* n:{L"7900X3D",L"7945HX3D",L"7950X3D",L"9900X3D",L"9950X3D",L"9955HX3D"})if(cpu.find(n)!=std::wstring::npos)return true;return false;}
+inline std::wstring cpuName(){wchar_t b[128]={};DWORD n=sizeof(b);RegGetValueW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString",RRF_RT_REG_SZ,nullptr,b,&n);return b;}
+inline std::wstring planName(const GUID& g){DWORD n=0;if(PowerReadFriendlyName(nullptr,&g,nullptr,nullptr,nullptr,&n)!=ERROR_SUCCESS||n<2)return L"";std::vector<UCHAR> b(n+2,0);return PowerReadFriendlyName(nullptr,&g,nullptr,nullptr,b.data(),&n)==ERROR_SUCCESS?std::wstring((wchar_t*)b.data()):L"";}
+inline std::vector<GUID> ownPlans(){std::vector<GUID> v;for(ULONG i=0;;i++){GUID g;DWORD n=sizeof(g);if(PowerEnumerate(nullptr,nullptr,nullptr,ACCESS_SCHEME,i,(UCHAR*)&g,&n)!=ERROR_SUCCESS)break;if(planName(g)==ownName)v.push_back(g);}return v;}
+inline void dropOwn(){GUID now={};active(now);for(auto& g:ownPlans())if(!IsEqualGUID(g,now))PowerDeleteScheme(nullptr,&g);}
+inline bool makeOwn(const GUID& from,GUID& made){GUID* n=nullptr;if(PowerDuplicateScheme(nullptr,&from,&n)!=ERROR_SUCCESS||!n)return false;made=*n;LocalFree(n);
+    if(PowerWriteFriendlyName(nullptr,&made,nullptr,nullptr,(UCHAR*)ownName,(DWORD)((wcslen(ownName)+1)*sizeof(wchar_t)))!=ERROR_SUCCESS){PowerDeleteScheme(nullptr,&made);return false;}
+    bool split=splitCache(cpuName());for(auto& t:tunes)if(!(t.cores&&split))PowerWriteACValueIndex(nullptr,&made,&t.group,&t.setting,t.value);return true;} // a value this PC does not have is simply not taken
 // The plan to switch to: Ultimate if present, else High performance; none = the PC offers neither (common on laptops).
 inline bool gamePlan(GUID& g){if(exists(ultimate)){g=ultimate;return true;}if(exists(highPerf)){g=highPerf;return true;}return false;}
 inline bool isGamePlan(const GUID& g){return IsEqualGUID(g,ultimate)||IsEqualGUID(g,highPerf);}
@@ -57,10 +82,12 @@ inline int closeWindows(DWORD pid){struct F{DWORD pid;int n;} f{pid,0};EnumWindo
 }
 // 최적화 모드: Windows settings switched together for games, all per-user and all the same switches Windows Settings
 // offers (no admin rights, no services, nothing hidden):
-//  - power plan: the High / Ultimate performance plan already on this PC (not created when missing)
+//  - power plan: BlueAsh's own copy of the plan in use, tuned for games (perfboost::makeOwn), deleted again on restore
 //  - Game Mode on (HKCU\Software\Microsoft\GameBar AutoGameModeEnabled = 1)
 //  - Xbox Game Bar background recording off (HKCU\System\GameConfigStore GameDVR_Enabled = 0,
 //    HKCU\...\CurrentVersion\GameDVR AppCaptureEnabled = 0)
+//  - the sticky / filter keys question (Shift five times, Shift held) that jumps in front of a game: its shortcut off
+//  - background programs step back while a game runs (bg_yield.h)
 // Every original value goes to the journal (opt-mode.txt) before the first change; a value that did not exist is
 // recorded as absent and removed again on restore. Turning the mode off, quitting BlueAsh, or the next start after a
 // crash puts everything back. Applying twice keeps the first recorded originals.
@@ -77,16 +104,23 @@ inline bool removeValue(const wchar_t* path,const wchar_t* name){LONG r=RegDelet
 // to the user profile; the originals go in the journal as one bit per entry ("anim"), the minimize/maximize animation as bit 15.
 const UINT animGet[]={SPI_GETCLIENTAREAANIMATION,SPI_GETMENUANIMATION,SPI_GETCOMBOBOXANIMATION,SPI_GETLISTBOXSMOOTHSCROLLING,SPI_GETTOOLTIPANIMATION,SPI_GETCURSORSHADOW,SPI_GETDROPSHADOW,SPI_GETSELECTIONFADE,SPI_GETUIEFFECTS};
 inline int animNow(){int bits=0;for(int i=0;i<9;i++){BOOL b=FALSE;if(SystemParametersInfoW(animGet[i],0,&b,0)&&b)bits|=1<<i;}ANIMATIONINFO a={sizeof(a),0};if(SystemParametersInfoW(SPI_GETANIMATION,sizeof(a),&a,0)&&a.iMinAnimate)bits|=1<<15;return bits;}
-inline bool animSet(int bits){bool ok=true;for(int i=0;i<9;i++){ok=SystemParametersInfoW(animGet[i]+1,0,(PVOID)(INT_PTR)((bits>>i)&1),SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)&&ok;}
+// Only what differs: each change is announced to every open window, and a window that hangs holds the caller for seconds.
+inline bool animSet(int bits){bool ok=true;int had=animNow();for(int i=0;i<9;i++){if(!(((had^bits)>>i)&1)){continue;}ok=SystemParametersInfoW(animGet[i]+1,0,(PVOID)(INT_PTR)((bits>>i)&1),SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)&&ok;}
+    if(!(((had^bits)>>15)&1))return ok;
     ANIMATIONINFO a={sizeof(a),(bits>>15)&1};return SystemParametersInfoW(SPI_SETANIMATION,sizeof(a),&a,SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)&&ok;}
 // Transparency: DWM picks it up from the "ImmersiveColorSet" broadcast.
 inline void themeChanged(){DWORD_PTR r=0;SendMessageTimeoutW(HWND_BROADCAST,WM_SETTINGCHANGE,0,(LPARAM)L"ImmersiveColorSet",SMTO_ABORTIFHUNG,200,&r);}
 // Mouse acceleration ("enhance pointer precision") = the third SPI_GETMOUSE value; the two thresholds stay.
 inline bool mouseGet(int m[3]){return SystemParametersInfoW(SPI_GETMOUSE,0,m,0)!=0;}
 inline bool mouseSet(const int m[3]){int v[3]={m[0],m[1],m[2]};return SystemParametersInfoW(SPI_SETMOUSE,0,v,SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)!=0;}
+// The shortcuts that open the sticky keys (Shift x5) and filter keys (right Shift held) question. Someone who uses the feature keeps it.
+inline bool keysGet(DWORD& sticky,DWORD& filter){STICKYKEYS s={sizeof(s),0};FILTERKEYS f={};f.cbSize=sizeof(f);if(!SystemParametersInfoW(SPI_GETSTICKYKEYS,sizeof(s),&s,0)||!SystemParametersInfoW(SPI_GETFILTERKEYS,sizeof(f),&f,0))return false;sticky=s.dwFlags;filter=f.dwFlags;return true;}
+inline bool keysSet(DWORD sticky,DWORD filter){STICKYKEYS s={sizeof(s),sticky};FILTERKEYS f={};f.cbSize=sizeof(f);DWORD a=0,b=0;if(!SystemParametersInfoW(SPI_GETFILTERKEYS,sizeof(f),&f,0)||!keysGet(a,b))return false;f.dwFlags=filter;bool ok=true;
+    if(a!=sticky){ok=SystemParametersInfoW(SPI_SETSTICKYKEYS,sizeof(s),&s,SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)!=0;}if(b!=filter)ok=SystemParametersInfoW(SPI_SETFILTERKEYS,sizeof(f),&f,SPIF_UPDATEINIFILE|SPIF_SENDCHANGE)!=0&&ok;return ok;}
+inline DWORD keysQuiet(DWORD flags){return flags&1?flags:flags&~(DWORD)(SKF_HOTKEYACTIVE|SKF_CONFIRMHOTKEY);} // bit 0: the feature itself is on; same bits for both
 // What is in place now (for the page): true = the game-friendly value.
-struct Now {bool power=false,gameMode=false,dvr=false,windowed=false,visual=false,bar=false;std::wstring plan;};
-inline Now now(){Now n;GUID g={};if(perfboost::active(g)){n.power=perfboost::isGamePlan(g);}long gm=readDword(gameBar,L"AutoGameModeEnabled");n.gameMode=gm!=0;
+struct Now {bool power=false,gameMode=false,dvr=false,windowed=false,visual=false,bar=false,keys=false;std::wstring plan;};
+inline Now now(){Now n;GUID g={};if(perfboost::active(g)){n.power=perfboost::isGamePlan(g)||perfboost::planName(g)==perfboost::ownName;}{DWORD a=0,b=0;n.keys=keysGet(a,b)&&keysQuiet(a)==a&&keysQuiet(b)==b;}long gm=readDword(gameBar,L"AutoGameModeEnabled");n.gameMode=gm!=0;
     n.dvr=readDword(gameConfig,L"GameDVR_Enabled")==0&&readDword(gameDvr,L"AppCaptureEnabled")!=1;std::wstring dx;n.windowed=readText(directX,L"DirectXUserGlobalSettings",dx)&&dx.find(L"SwapEffectUpgradeEnable=1")!=std::wstring::npos;
     n.visual=animNow()==0&&readDword(personalize,L"EnableTransparency")==0;n.bar=readDword(gameBar,L"UseNexusForGameBarEnabled")==0;return n;}
 // Journal: one "key=value" per line (UTF-8). Values: a GUID, a number, "-" = did not exist, or the original text.
@@ -115,19 +149,27 @@ inline int apply(Journal& j){j.load();
     // 마우스 가속 끄기 is no longer part of the mode: it gives no FPS and changed how the mouse feels. An older version's change goes back.
     {auto it=j.v.find("mouse");int m[3]={};if(it!=j.v.end()&&swscanf(it->second.c_str(),L"%d,%d,%d",&m[0],&m[1],&m[2])==3&&mouseSet(m))j.v.erase(it);}
     if(!j.v.count("bar"))j.v["bar"]=dwordText(readDword(gameBar,L"UseNexusForGameBarEnabled"));
+    if(!j.v.count("keys")){DWORD a=0,b=0;if(keysGet(a,b))j.v["keys"]=std::to_wstring(a)+L","+std::to_wstring(b);}
     if(!j.save()){return 5;}int failed=0;
-    GUID want={},cur={};if(perfboost::gamePlan(want)&&perfboost::active(cur)&&!IsEqualGUID(cur,want)&&PowerSetActiveScheme(nullptr,&want)!=ERROR_SUCCESS)failed++;
+    // Our own plan: made once from the person's plan and kept while the mode is on. If Windows refuses it, High / Ultimate performance as before.
+    {GUID want={},cur={};perfboost::active(cur);bool ours=perfboost::planName(cur)==perfboost::ownName;if(!ours){perfboost::dropOwn();GUID from={};bool made=perfboost::makeOwn(perfboost::guidOf(j.v["power"],from)&&perfboost::exists(from)?from:cur,want);
+        if(!made){made=perfboost::gamePlan(want);}if(made&&!IsEqualGUID(cur,want)&&PowerSetActiveScheme(nullptr,&want)!=ERROR_SUCCESS)failed++;}}
+    {DWORD a=0,b=0;if(keysGet(a,b)&&!keysSet(keysQuiet(a),keysQuiet(b)))failed++;}
     if(!writeDword(gameBar,L"AutoGameModeEnabled",1))failed++;
     if(!writeDword(gameConfig,L"GameDVR_Enabled",0))failed++;
     if(!writeDword(gameDvr,L"AppCaptureEnabled",0))failed++;
     if(!animSet(0))failed++;
-    if(writeDword(personalize,L"EnableTransparency",0)){themeChanged();}else failed++;
+    if(readDword(personalize,L"EnableTransparency")!=0){if(writeDword(personalize,L"EnableTransparency",0)){themeChanged();}else failed++;}
     if(!writeDword(gameBar,L"UseNexusForGameBarEnabled",0))failed++; /* the Xbox Game Bar overlay (Win+G) */
     return failed;}
 // Puts every recorded value back. True when all are back (the journal is then removed); false keeps it for another try.
 inline bool restore(Journal& j){if(!j.load())return true;bool ok=true;
     auto dword=[&](const char* key,const wchar_t* path,const wchar_t* name){auto it=j.v.find(key);if(it==j.v.end())return;if(it->second==L"-"){ok=removeValue(path,name)&&ok;}else{ok=writeDword(path,name,(DWORD)_wtol(it->second.c_str()))&&ok;}};
-    {auto it=j.v.find("power");GUID g={},cur={};if(it!=j.v.end()&&perfboost::guidOf(it->second,g)&&!(perfboost::active(cur)&&IsEqualGUID(cur,g))){ok=PowerSetActiveScheme(nullptr,&g)==ERROR_SUCCESS&&ok;}}
+    {auto it=j.v.find("power");GUID g={},cur={};if(it!=j.v.end()&&perfboost::guidOf(it->second,g)&&!(perfboost::active(cur)&&IsEqualGUID(cur,g))){DWORD r=PowerSetActiveScheme(nullptr,&g);ok=(r==ERROR_SUCCESS||r==ERROR_FILE_NOT_FOUND)&&ok;} /* not found: that plan was deleted meanwhile */
+        // Still on our copy (the person's plan is gone): Windows' own balanced plan, so the copy can go.
+        if(perfboost::active(cur)&&perfboost::planName(cur)==perfboost::ownName){GUID bal={0x381b4222,0xf694,0x41f0,{0x96,0x85,0xff,0x5b,0xb2,0x60,0xdf,0x2e}};PowerSetActiveScheme(nullptr,&bal);}
+        perfboost::dropOwn();}
+    {auto it=j.v.find("keys");unsigned a=0,b=0;if(it!=j.v.end()&&swscanf(it->second.c_str(),L"%u,%u",&a,&b)==2){ok=keysSet(a,b)&&ok;}}
     dword("gamemode",gameBar,L"AutoGameModeEnabled");dword("bar",gameBar,L"UseNexusForGameBarEnabled");dword("dvr",gameConfig,L"GameDVR_Enabled");dword("capture",gameDvr,L"AppCaptureEnabled");
     {auto it=j.v.find("windowed");if(it!=j.v.end()){if(it->second==L"-"){ok=removeValue(directX,L"DirectXUserGlobalSettings")&&ok;}else{ok=writeText(directX,L"DirectXUserGlobalSettings",it->second.substr(1))&&ok;}}}
     {auto it=j.v.find("anim");if(it!=j.v.end()){ok=animSet(_wtoi(it->second.c_str()))&&ok;}}

@@ -5,7 +5,7 @@
 // Updates come from the BlueAsh relay (relay/worker.js): /update/check answers in plain text (version, date, size,
 // one "note=" line per change) and counts installs by a random id; the updater (updater/Update.ps1) downloads
 // /update/manifest.json's ZIP, checks its SHA-256 and swaps the files.
-const wchar_t* appVersion=L"2.38.2";
+const wchar_t* appVersion=L"2.38.3";
 const wchar_t* updateHost=L"modepulse-relay.modepulse.workers.dev";
 HANDLE updaterProcess=nullptr;
 struct UpdateInfo{std::wstring version,date,error;std::vector<std::wstring> notes;long long size=0;};
@@ -21,6 +21,8 @@ std::wstring installId(){
 // Release channel: "beta" (registry UpdateChannel, the developer's PC) gets a build first through /update/beta.json;
 // everyone else follows /update/manifest.json once source/release.ps1 -Promote moves the build there.
 bool betaChannel(){return regString(configPath,L"UpdateChannel")==L"beta";}
+// Coupons are a Korean-only trial: the row shows on the developer's PC until the other languages are in.
+bool couponsOn(){static const bool on=betaChannel();return on;}
 // Not counted: test builds, and a BlueAsh started by an AI coding session (Claude Code sets CLAUDECODE, Codex sets CODEX_*):
 // those run with their own copy of the registry, so every session would look like a new install.
 inline bool aiStarted(){static int v=-1;if(v<0){v=0;
@@ -419,19 +421,20 @@ LRESULT CALLBACK updateProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
 void updateOnShow(){updateWatch.soon();}
 // The developer PC's own numbers in the sidebar (beta channel + %LOCALAPPDATA%\BlueAsh\owner-key.txt, which only that PC has):
 // today's users and new bug reports / questions, from the relay's /owner/summary every 5 minutes, so the dashboard need not be opened.
-// A new report also shows a tray notice once. owner-seen.txt keeps the last report number already looked at.
+// A new report also shows a tray notice once. owner-seen.txt keeps the last report number already looked at; a report answered or
+// finished on the dashboard (from any device) stops counting too: the relay's "waiting" lists the ones still open.
 namespace ownerstat {
-inline std::atomic<int> today{-1},lastReport{0};inline std::atomic<bool> busy{false};inline ULONGLONG nextAt=3000;inline int notified=0;
+inline std::atomic<int> today{-1},lastReport{0};inline std::atomic<bool> busy{false};inline ULONGLONG nextAt=3000;inline int notified=0;inline std::mutex openLock;inline std::vector<int> openReports;inline bool listed=false;
 inline std::wstring file(const wchar_t* name){wchar_t local[MAX_PATH]={};if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,local)))return L"";return std::wstring(local)+dataSub()+L"\\"+name;}
 inline std::string readSmall(const std::wstring& p){std::string s;if(FILE* f=_wfopen(p.c_str(),L"rb")){char b[256];size_t n=fread(b,1,sizeof b,f);fclose(f);s.assign(b,n);}while(!s.empty()&&(unsigned char)s.back()<=' ')s.pop_back();while(!s.empty()&&(unsigned char)s.front()<=' ')s.erase(0,1);return s;}
 inline std::string key(){std::string k=readSmall(file(L"owner-key.txt"));for(char c:k)if(!isalnum((unsigned char)c)&&c!='-'&&c!='_')return "";return k;}
 inline bool on(){return betaChannel()&&!key().empty();}
 inline int seen(){return atoi(readSmall(file(L"owner-seen.txt")).c_str());}
-inline int unseen(){int n=lastReport-seen();return n>0?n:0;}
+inline int unseen(){int s=seen();std::lock_guard<std::mutex> g(openLock);if(listed){int c=0;for(int n:openReports)c+=n>s;return c;}int n=lastReport-s;return n>0?n:0;}
 inline int num(const std::string& j,const char* name){auto at=j.find(std::string("\"")+name+"\":");return at==std::string::npos?-1:atoi(j.c_str()+at+strlen(name)+3);}
 inline void poll(){if(GetTickCount64()<nextAt||busy||!on())return;nextAt=GetTickCount64()+300000;busy=true;std::string k=key();
     std::thread([k]{std::string body;DWORD st=relayRequest(L"GET",L"/owner/summary?key="+std::wstring(k.begin(),k.end()),std::string(),&body);
-        if(st==200){int t=num(body,"today"),r=num(body,"lastReport");if(t>=0)today=t;if(r>=0)lastReport=r;}busy=false;if(st==200&&IsWindow(win))PostMessageW(win,WM_APP+240,0,0);}).detach();}
+        if(st==200){int t=num(body,"today"),r=num(body,"lastReport");if(t>=0)today=t;if(r>=0)lastReport=r;auto at=body.find("\"waiting\":[");if(at!=std::string::npos){std::vector<int> v;const char* p=body.c_str()+at+11;while(*p>='0'&&*p<='9'){char* e=nullptr;v.push_back((int)strtol(p,&e,10));p=*e==','?e+1:e;}std::lock_guard<std::mutex> g(openLock);openReports=v;listed=true;}}busy=false;if(st==200&&IsWindow(win))PostMessageW(win,WM_APP+240,0,0);}).detach();}
 // The numbers arrived: redraw the card, and tell once about a report that came in since the last look.
 inline void arrived(){RECT card={16,592,204,708};InvalidateRect(win,&card,FALSE);int r=lastReport;if(notified==0){notified=r;if(unseen()==0)return;}
     if(r>notified){notified=r;balloon::show(i18n::text(L"새 버그·문의가 왔습니다"),i18n::text(L"사이드바의 개발자용 카드를 누르면 운영 화면이 열립니다."),L"");}}

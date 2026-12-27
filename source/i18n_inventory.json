@@ -643,7 +643,6 @@
       "aim_ui-attachment-isolated.h",
       "aim_ui.h",
       "game_check.h",
-      "maintenance_ui.h",
       "sound_page.h"
     ],
     "localized": true,
@@ -3788,6 +3787,139 @@
     "exclusion": ""
   },
   {
+    "key": "답장이 오면 알려 드립니다",
+    "files": [
+      "chat_window.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "개발자가 직접 읽고 답합니다. 보통 1~2일 걸립니다.",
+    "files": [
+      "chat_window.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "진단 정보",
+    "files": [
+      "chat_window.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "메시지를 쓰세요. Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
+    "files": [
+      "chat_window.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보낼 내용을 적어 주세요.",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "너무 자주 보냈습니다. 한 시간쯤 뒤에 다시 보내 주세요.",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사진이 너무 큽니다. 사진을 빼고 다시 보내 주세요.",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사진 추가",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "캡처 붙여넣기",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "진단 정보 같이 보내기",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h",
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "보내기",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h",
+      "source_ask.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "대화 열기",
+    "files": [
+      "chat_window.h",
+      "feedback_ui.h",
+      "maintenance_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "BlueAsh와 대화",
+    "files": [
+      "chat_window.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "내장 도우미 파일을 찾지 못했습니다.",
     "files": [
       "companion_ui.h"
@@ -3809,6 +3941,269 @@
       "companion_ui.h"
     ],
     "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "받음 표시 취소",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "받았음으로 표시",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "다시 넣기",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "안 되는 쿠폰",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "M월 d일",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "받을 수 있는 쿠폰 %d개",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "받음 %d개",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "%ls 확인",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "공개된 목록 여러 곳을 비교했습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "아이템 %d종",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "내용이 공개되지 않음",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "확인 필요",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "받았음",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "안 됨",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "미적용",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "쿠폰을 불러오는 중…",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "왼쪽에서 쿠폰을 누르면 주는 아이템이 나옵니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "선착순이라 이미 끝났을 수 있습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "목록마다 달라서 안 될 수도 있습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "계정마다 한 번 받을 수 있습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "어떤 아이템을 주는지 공개된 정보가 없습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프 쿠폰 · %d개 남음",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "모두 확인했습니다",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "다시 복사",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "받은 아이템은 게임 안 메신저에서 꺼내세요.",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "복사했습니다. 쿠폰 페이지에서 Ctrl+V로 붙여넣고 활성화를 누르세요.",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "닫기",
+    "files": [
+      "coupon_page.h",
+      "dlss_ui.h",
+      "donate_ui.h",
+      "feedback_ui.h",
+      "game_check.h",
+      "gpu_link_card.h",
+      "perf_ui.h",
+      "price_ui.h",
+      "pubg_map_page.h",
+      "pubg_page.h",
+      "raid_alert.h",
+      "settings_ui.h",
+      "sound_page.h",
+      "stability_ui.h",
+      "tune_ui.h",
+      "update_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "받았음 · 다음 쿠폰",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "안 됨 · 건너뛰기",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "안 받은 쿠폰 차례로 받기",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
+    "key": "복사하고 받기",
+    "files": [
+      "coupon_page.h"
+    ],
+    "localized": false,
     "exclusion": ""
   },
   {
@@ -4942,14 +5337,6 @@
     "exclusion": ""
   },
   {
-    "key": "실시간 변경 미지원 · 재시작 후 적용",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "모델",
     "files": [
       "dlss_ui.h"
@@ -4958,7 +5345,47 @@
     "exclusion": ""
   },
   {
-    "key": "막대에 마우스를 올리면 설명이 나옵니다. 세로 눈금은 기본값입니다. 값은 이 게임에만 저장됩니다.",
+    "key": "얼마나 바꿀지",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "무엇을 바꿀지",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "밝기와 속도",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "항목에 마우스를 올리면 설명이 나옵니다",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "− 와 + 또는 휠로 조금씩, 막대를 끌면 크게 바뀝니다. 세로 눈금이 기본값이고, 값은 이 게임에만 저장됩니다.",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "실시간 변경 미지원 · 재시작 후 적용",
     "files": [
       "dlss_ui.h"
     ],
@@ -5228,7 +5655,210 @@
     "exclusion": ""
   },
   {
+    "key": "작동 중",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "켤 준비가 됐습니다",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임이 직접 지원",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "아직 적용하지 않음",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "DLSS 5는 게임 메뉴에서 켜고 끕니다. 세부 조절 항목은 이 게임이 제공하지 않습니다.",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽카드",
+    "files": [
+      "dlss_ui.h",
+      "perf_ui.h",
+      "stability_core.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "RTX 50 필요",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "DLSS 5 파일",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 폴더에 있음",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "적용할 때 찾습니다",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임에 설치",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "완료",
+    "files": [
+      "dlss_ui.h",
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "적용하기를 누르세요",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "작동 확인",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "처리 기록 확인됨",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 다시 켜세요",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 설정에서 DLSS를 켜세요",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 켜면 확인",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "그래픽 프리셋",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 화면 그대로",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 색은 두고 디테일만 살짝",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "빛과 표면을 자연스럽게",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "얼굴과 조명이 뚜렷하게 바뀜",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "내가 정한 값",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이 게임에서는 쓸 수 없음",
+    "files": [
+      "dlss_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 기본",
     "files": [
       "dlss_ui.h"
     ],
@@ -5245,62 +5875,6 @@
   },
   {
     "key": "미지원",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "게임 기본",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "적용 상태",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "미적용",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "적용 안 됨",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "세부 조절 항목은 이 게임이 제공하지 않습니다.",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "현재 시스템 정보",
-    "files": [
-      "dlss_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "표시 FPS",
     "files": [
       "dlss_ui.h"
     ],
@@ -5944,28 +6518,6 @@
     "exclusion": ""
   },
   {
-    "key": "닫기",
-    "files": [
-      "dlss_ui.h",
-      "donate_ui.h",
-      "feedback_ui.h",
-      "game_check.h",
-      "maintenance_ui.h",
-      "perf_ui.h",
-      "price_ui.h",
-      "pubg_map_page.h",
-      "pubg_page.h",
-      "raid_alert.h",
-      "settings_ui.h",
-      "sound_page.h",
-      "stability_ui.h",
-      "tune_ui.h",
-      "update_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "적용했습니다. 게임을 켜고, 멈추거나 이상하면 '원본 복구'를 누르세요.",
     "files": [
       "dlss_ui.h"
@@ -6094,6 +6646,15 @@
     "exclusion": ""
   },
   {
+    "key": "보내는 중…",
+    "files": [
+      "feedback_chat.h",
+      "feedback_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "사진을 읽지 못했습니다.",
     "files": [
       "feedback_ui.h"
@@ -6158,15 +6719,6 @@
     "exclusion": ""
   },
   {
-    "key": "진단 정보 같이 보내기",
-    "files": [
-      "feedback_ui.h",
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "진단 정보: BlueAsh 버전, Windows 버전, 관리자 권한 여부, 타르코프 화면 모드·지도 키, 도우미 오류 기록. 사용자 폴더 경로는 가려서 보냅니다.",
     "files": [
       "feedback_ui.h"
@@ -6178,31 +6730,6 @@
     "key": "언제, 어느 화면에서, 어떻게 됐는지 적어 주시면 더 빨리 고칠 수 있습니다.",
     "files": [
       "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "캡처 붙여넣기",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "사진 추가",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "보내기",
-    "files": [
-      "feedback_ui.h",
-      "source_ask.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -6225,30 +6752,6 @@
     "exclusion": ""
   },
   {
-    "key": "보낼 내용을 적어 주세요.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "보내는 중…",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "사진과 함께 보내는 중…",
     "files": [
       "feedback_ui.h"
@@ -6258,30 +6761,6 @@
   },
   {
     "key": "보냈습니다. 고맙습니다! 확인해서 다음 업데이트에 반영할게요.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "너무 자주 보냈습니다. 한 시간쯤 뒤에 다시 보내 주세요.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "사진이 너무 큽니다. 사진을 빼고 다시 보내 주세요.",
-    "files": [
-      "feedback_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요.",
     "files": [
       "feedback_ui.h"
     ],
@@ -6578,6 +7057,54 @@
     "exclusion": ""
   },
   {
+    "key": "모니터가 내장 그래픽에 연결되어 있습니다",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "그래픽카드가 있는데 화면이 내장 그래픽에서 나와 게임이 느려질 수 있습니다.",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지금 연결된 곳 · 메인보드 단자",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "옮겨 꽂을 곳 · 그래픽카드 단자",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "PC 뒷면에서 모니터 케이블을 빼서 그래픽카드 단자에 꽂아 주세요.",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "다시 보지 않기",
+    "files": [
+      "gpu_link_card.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "화면과 소리",
     "files": [
       "help_ui.h",
@@ -6712,8 +7239,7 @@
   {
     "key": "타르코프 점검 시작",
     "files": [
-      "maintenance_ui.h",
-      "tray_menu.h"
+      "maintenance_ui.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -6743,39 +7269,7 @@
     "exclusion": ""
   },
   {
-    "key": "%ls에 보낸 문의의 답장이 도착했습니다.",
-    "files": [
-      "maintenance_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "보내신 문의의 답장이 도착했습니다.",
-    "files": [
-      "maintenance_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "문의 답장 도착",
-    "files": [
-      "maintenance_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "보낸 문의",
-    "files": [
-      "maintenance_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "BlueAsh 답변",
+    "key": "BlueAsh 답장",
     "files": [
       "maintenance_ui.h"
     ],
@@ -6817,6 +7311,14 @@
   },
   {
     "key": "Windows 오디오 오류: ",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "모니터가 NVIDIA 그래픽카드에 연결되어 있지 않습니다.",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -7096,6 +7598,31 @@
     "exclusion": ""
   },
   {
+    "key": "타르코프 점검 중",
+    "files": [
+      "ModeSwitch.cpp",
+      "tray_menu.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "모니터 ",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": " (주 화면)",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "설정을 저장하지 못했습니다. 다음 실행에 유지되지 않을 수 있습니다.",
     "files": [
       "ModeSwitch.cpp"
@@ -7301,6 +7828,14 @@
     "exclusion": ""
   },
   {
+    "key": "쿠폰 받기",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
     "key": "Windows 시작 시 자동 실행",
     "files": [
       "ModeSwitch.cpp"
@@ -7387,6 +7922,14 @@
       "ModeSwitch.cpp"
     ],
     "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지금 되는 쿠폰과 주는 아이템을 보고, 받은 쿠폰을 표시해 둡니다",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": false,
     "exclusion": ""
   },
   {
@@ -7587,8 +8130,7 @@
   {
     "key": "게임 도우미",
     "files": [
-      "ModeSwitch.cpp",
-      "tray_menu.h"
+      "ModeSwitch.cpp"
     ],
     "localized": true,
     "exclusion": ""
@@ -7655,6 +8197,14 @@
       "ModeSwitch.cpp"
     ],
     "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "타르코프 쿠폰",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": false,
     "exclusion": ""
   },
   {
@@ -7770,6 +8320,14 @@
     "exclusion": ""
   },
   {
+    "key": "타르코프 · 쿠폰마다 주는 아이템을 보고 공식 페이지에서 바로 받습니다.",
+    "files": [
+      "ModeSwitch.cpp"
+    ],
+    "localized": false,
+    "exclusion": ""
+  },
+  {
     "key": "배그 · 배그 소리만 프리셋으로 조절합니다. 다른 앱 소리는 그대로입니다.",
     "files": [
       "ModeSwitch.cpp"
@@ -7844,22 +8402,6 @@
   },
   {
     "key": "브라우저 볼륨",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "모니터 ",
-    "files": [
-      "ModeSwitch.cpp"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": " (주 화면)",
     "files": [
       "ModeSwitch.cpp"
     ],
@@ -8168,6 +8710,24 @@
     "exclusion": ""
   },
   {
+    "key": "최적화 모드가 바꾼 설정을 되돌리지 못했습니다.",
+    "files": [
+      "ModeSwitch.cpp",
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "최적화 모드의 일부 설정을 바꾸지 못했습니다.",
+    "files": [
+      "ModeSwitch.cpp",
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "이전 버전이 트레이에서 실행 중입니다. 이전 프로그램을 완전 종료한 뒤 BlueAsh.exe를 다시 실행하세요.",
     "files": [
       "ModeSwitch.cpp"
@@ -8216,7 +8776,7 @@
     "exclusion": ""
   },
   {
-    "key": "게임",
+    "key": "그림·텍스처",
     "files": [
       "mod_page.h"
     ],
@@ -8224,7 +8784,79 @@
     "exclusion": ""
   },
   {
-    "key": "모드가 있는 게임 %d개",
+    "key": "3D 모델",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 동작",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "소리·음성",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "메뉴·대사 글",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "설정 파일",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 데이터",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "모드를 누르면 어떤 모드인지 보여 드립니다",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "이 모드가 바꾸는 것",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "모드 파일에서 설명을 찾지 못했습니다.",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "만든 사람 %ls",
     "files": [
       "mod_page.h"
     ],
@@ -8240,23 +8872,7 @@
     "exclusion": ""
   },
   {
-    "key": "모드 %d개 · 번역할 모드 %d개",
-    "files": [
-      "mod_page.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "모드 %d개",
-    "files": [
-      "mod_page.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "모드",
     "files": [
       "mod_page.h"
     ],
@@ -8321,6 +8937,14 @@
   },
   {
     "key": "모드 자동번역",
+    "files": [
+      "mod_page.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "Nexus Mods에서 보기",
     "files": [
       "mod_page.h"
     ],
@@ -8842,8 +9466,7 @@
   {
     "key": "고성능 전원 계획",
     "files": [
-      "perf_core.h",
-      "perf_ui.h"
+      "perf_core.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -9811,14 +10434,6 @@
     "exclusion": ""
   },
   {
-    "key": "최적화 모드의 일부 설정을 바꾸지 못했습니다.",
-    "files": [
-      "perf_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "비교를 마쳤습니다. 유지하거나 복원하세요.",
     "files": [
       "perf_ui.h"
@@ -9939,14 +10554,6 @@
     "exclusion": ""
   },
   {
-    "key": "최적화 모드가 바꾼 설정을 되돌리지 못했습니다.",
-    "files": [
-      "perf_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
     "key": "다시 체크",
     "files": [
       "perf_ui.h"
@@ -9990,15 +10597,6 @@
     "key": "확인 불가",
     "files": [
       "perf_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "그래픽카드",
-    "files": [
-      "perf_ui.h",
-      "stability_core.h"
     ],
     "localized": true,
     "exclusion": ""
@@ -10095,7 +10693,7 @@
     "exclusion": ""
   },
   {
-    "key": "백그라운드 녹화 끄기",
+    "key": "게임 전용 전원 계획",
     "files": [
       "perf_ui.h"
     ],
@@ -10103,7 +10701,39 @@
     "exclusion": ""
   },
   {
-    "key": "애니메이션·투명 효과 끄기",
+    "key": "CPU 코어·USB·PCIe 절전을 끔",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 중 · 프로그램 %d개가 양보하는 중",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 중에는 브라우저·업데이트가 CPU를 양보합니다",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "백그라운드 양보",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "백그라운드 녹화 끄기",
     "files": [
       "perf_ui.h"
     ],
@@ -10119,7 +10749,23 @@
     "exclusion": ""
   },
   {
-    "key": "시작 프로그램·백그라운드·정리 같은 나머지 점검은 위 탭에 있습니다.",
+    "key": "고정 키 창 막기",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "Shift를 여러 번 눌러도 게임이 끊기지 않습니다",
+    "files": [
+      "perf_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "애니메이션·투명 효과 끄기",
     "files": [
       "perf_ui.h"
     ],
@@ -11148,7 +11794,7 @@
     "exclusion": ""
   },
   {
-    "key": "BlueAsh 2.38.2\r\n알림: ",
+    "key": "BlueAsh 2.38.3\r\n알림: ",
     "files": [
       "raid_alert.h"
     ],
@@ -14426,6 +15072,14 @@
     "exclusion": ""
   },
   {
+    "key": "이 달에는 찾은 문제가 없습니다",
+    "files": [
+      "stability_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "가장 의심되는 곳",
     "files": [
       "stability_ui.h"
@@ -14834,6 +15488,14 @@
     "exclusion": ""
   },
   {
+    "key": "BlueAsh는 정상 작동 중입니다",
+    "files": [
+      "tray_menu.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "게임 모드      ",
     "files": [
       "tray_menu.h"
@@ -14843,14 +15505,6 @@
   },
   {
     "key": "지도 열기",
-    "files": [
-      "tray_menu.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "업데이트 · 새 버전 ",
     "files": [
       "tray_menu.h"
     ],
@@ -14955,6 +15609,22 @@
   },
   {
     "key": "자세히",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%d개를 손보면 더 좋아집니다",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임하기 좋은 상태입니다",
     "files": [
       "tune_ui.h"
     ],
@@ -15282,6 +15952,22 @@
     "exclusion": ""
   },
   {
+    "key": "그래픽 드라이버 설치 파일",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "휴지통",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "프로그램 충돌 덤프",
     "files": [
       "tune_ui.h"
@@ -15306,6 +15992,22 @@
     "exclusion": ""
   },
   {
+    "key": "드라이버를 설치할 때 풀어 두고 남은 파일",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "휴지통에 있는 파일을 완전히 지움",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "Windows가 모아 둔 프로그램 오류 보고서",
     "files": [
       "tune_ui.h"
@@ -15314,7 +16016,63 @@
     "exclusion": ""
   },
   {
-    "key": "하루 넘게 지난 파일만 지웁니다. 사용 중인 파일은 건너뜁니다. 지운 파일은 되돌릴 수 없습니다.",
+    "key": "프로그램이 남아 있음 · 직접 넣은 게임이면 지우지 마세요",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지운 게임의 Steam 캐시·창작마당",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 로그·셰이더 캐시",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임 폴더",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "세이브·설정 %ls",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "지운 게임 %d개",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "빠른 정리",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "하루 넘게 지난 파일만 지웁니다",
     "files": [
       "tune_ui.h"
     ],
@@ -15323,22 +16081,6 @@
   },
   {
     "key": "관리자 권한으로 실행했을 때만 정리합니다",
-    "files": [
-      "tune_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "GPU 셰이더 캐시는 지우지 않습니다 — 지우면 게임이 처음 한동안 셰이더를 다시 만들며 오히려 끊깁니다.",
-    "files": [
-      "tune_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "선택한 항목 %ls",
     "files": [
       "tune_ui.h"
     ],
@@ -15362,6 +16104,54 @@
     "exclusion": ""
   },
   {
+    "key": "삭제한 게임의 찌꺼기",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "게임을 지운 뒤에도 남아 있는 파일입니다. 휴지통으로 옮깁니다.",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "세이브·설정은 남기기",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "삭제한 게임의 찌꺼기가 없습니다",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "세이브·설정만 남은 게임 %d개는 뺐습니다",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "휴지통으로 옮기기",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "되돌림",
     "files": [
       "tune_ui.h"
@@ -15371,14 +16161,6 @@
   },
   {
     "key": "진행 중",
-    "files": [
-      "tune_ui.h"
-    ],
-    "localized": true,
-    "exclusion": ""
-  },
-  {
-    "key": "완료",
     "files": [
       "tune_ui.h"
     ],
@@ -15514,6 +16296,22 @@
     "exclusion": ""
   },
   {
+    "key": "%d개 항목 (%ls)을 휴지통으로 옮길까요? 휴지통에 들어가지 않을 만큼 큰 파일은 바로 지워집니다.",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "세이브·설정도 함께 지워집니다.",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
     "key": "'%ls'을(를) 이전 값으로 되돌릴까요?",
     "files": [
       "tune_ui.h"
@@ -15539,6 +16337,22 @@
   },
   {
     "key": "파일 %d개 (%ls)를 정리했습니다. 사용 중인 %d개는 건너뛰었습니다.",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "%ls를 휴지통으로 옮겼습니다. 휴지통을 비우면 공간이 생깁니다.",
+    "files": [
+      "tune_ui.h"
+    ],
+    "localized": true,
+    "exclusion": ""
+  },
+  {
+    "key": "사용 중인 파일은 남겼습니다.",
     "files": [
       "tune_ui.h"
     ],

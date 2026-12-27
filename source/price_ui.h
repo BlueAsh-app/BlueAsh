@@ -98,7 +98,7 @@ LRESULT CALLBACK priceProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
   addSetting(h,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP,24,244,320,44,198);
   pageLabel(h,i18n::text(L"전체화면에서는 시세가 게임 위에 보이지 않아, 게임이 꺼져 있을 때 전체창모드로 바꿔 둡니다."),360,244,352,60,1);
   pageLabel(h,i18n::text(L"알아 두기"),24,322,688,28,2);
-  pageLabel(h,i18n::text(L"조사 창 오른쪽에 플리마켓 시세, 왼쪽에 필요한 퀘스트, 가운데에 은신처 재료가 나옵니다.\n내구도·잔량·개조 상태에 따라 실제 판매가는 다를 수 있습니다. 화면은 이 PC 안에서만 읽습니다."),24,354,688,48,1);
+  pageLabel(h,i18n::text(L"조사 창 오른쪽에 플리마켓 시세, 왼쪽에 필요한 퀘스트, 가운데에 은신처 재료가 나옵니다.\n내구도·잔량·개조 상태에 따라 실제 판매가는 다를 수 있습니다. 화면은 이 PC 안에서만 읽습니다."),24,354,688,96,1);
   pageButton(h,i18n::text(L"글자 인식 언어 설치"),24,556,260,196);ShowWindow(GetDlgItem(h,196),priceWatch.ocrMissing.empty()?SW_HIDE:SW_SHOW);
   pageButton(h,i18n::text(L"닫기"),592,556,120,193);
   priceWatch.render();return 0;

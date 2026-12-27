@@ -18,7 +18,7 @@ inline void paint(HDC dc,RECT r){
  RECT logo={20,22,66,68};if(picture){DrawIconEx(dc,logo.left,logo.top,picture,46,46,0,nullptr,DI_NORMAL);}
  else if(!painting::drawLogo(dc,logo)){glyph(dc,0xE7BA,logo,iconBig,blue);}
  RECT badge={50,50,74,74};painting::circle(dc,{badge.left-2,badge.top-2,badge.right+2,badge.bottom+2},panel,CLR_NONE); /* a ring of the panel colour lifts the badge off the mark */
- painting::circle(dc,badge,RGB(255,176,64),CLR_NONE);mark(dc,{badge.left,badge.top+2,badge.right,badge.bottom-2},RGB(24,18,8));
+ painting::circle(dc,badge,RGB(255,176,64),CLR_NONE);if(picture&&painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);painting::wrench(g,badge.left+4.5f,badge.top+4.5f,15.f,Gdiplus::Color(255,44,26,4));}else mark(dc,{badge.left,badge.top+2,badge.right,badge.bottom-2},RGB(24,18,8));
  textAt(dc,title,{86,18,W-44,40},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
  textAt(dc,text,{86,42,W-22,H-16},captionFont,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
  RECT x=closeBox();if(hover==2)roundBox(dc,x,well,well,8);glyph(dc,0xE711,x,iconFont,hover==2?ink:muted);}

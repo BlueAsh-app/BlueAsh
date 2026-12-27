@@ -22,6 +22,12 @@ namespace ModePulse {
  public static class ExitMatch {
   // Exit names are English in the game's Korean locale, read by the Korean OCR engine: fold look-alike characters.
   public static string Normalize(string text){var t=Regex.Replace((text??"").ToLowerInvariant(),@"[\s\p{P}\p{S}]","");return t.Replace('0','o').Replace('1','l').Replace('i','l').Replace('|','l');}
+  // Exits the Korean game lists under another name than the map's marker (tarkov.dev maps_ko against maps_en and the wiki, 2026-12-27;
+  // report #69: a scav's "Factory Far Corner" is ZB-1011). Role "" = both.
+  static readonly string[,] gameNames={{"ZB-1011","SCAV","Factory Far Corner"},{"Gate Near Medblock","SCAV","Warehouse 17"},{"Lighthouse","SCAV","등대"},{"The Way Up","","지상으로 향하는 길"},{"Ariadne's Path","","아리아드네의 길"},{"Helicopter","","헬리콥터"}};
+  public static string GameName(string name,string role){for(int i=0;i<gameNames.GetLength(0);i++)if(gameNames[i,0]==name&&(gameNames[i,1]==""||gameNames[i,1]==role))return gameNames[i,2];return "";}
+  // The row shows the other name of this marker.
+  public static bool Renamed(string line,string name){for(int i=0;i<gameNames.GetLength(0);i++)if(gameNames[i,0]==name&&Normalize(line).Contains(Normalize(gameNames[i,2])))return true;return false;}
   // Fewest edits to turn name into some substring of line (approximate substring match).
   public static int Distance(string line,string name){
    int n=name.Length;var prev=new int[n+1];for(int j=0;j<=n;j++)prev[j]=j;int best=n;
@@ -62,6 +68,7 @@ namespace ModePulse {
       bool exactCode=row&&code.Success&&folded.Exists(f=>f==code.Value||f=="7"+code.Value);
       if(name=="d2"){if(!Regex.IsMatch(text,@"(?i)(?<![a-z])d[\s-]*2(?!\d)"))continue;}
       else if(name.Length<3)continue;
+      else if(Renamed(text,raw)){}
       else if(!exactCode&&!(Regex.IsMatch(raw,@"\d\s*$")?Regex.IsMatch(key,Regex.Escape(name)+@"(?![\dol])"):key.Contains(name))){
        if(name.Length<7||Regex.IsMatch(name,@"\d"))continue;
        errors=Distance(key,name);if(errors>name.Length/4)continue;
@@ -96,7 +103,7 @@ namespace ModePulse {
   static readonly Dictionary<string,int> table=new Dictionary<string,int>{{"Mouse0",1},{"Mouse1",2},{"Mouse2",4},{"Mouse3",5},{"Mouse4",6},{"LeftShift",160},{"RightShift",161},{"LeftControl",162},{"RightControl",163},{"LeftAlt",164},{"RightAlt",165},{"Space",32},{"Tab",9},{"Return",13},{"Escape",27},{"Backspace",8},{"Insert",45},{"Delete",46},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{"UpArrow",38},{"DownArrow",40},{"LeftArrow",37},{"RightArrow",39},{"KeypadPlus",107},{"KeypadMinus",109},{"KeypadMultiply",106},{"KeypadDivide",111},{"KeypadPeriod",110},{"CapsLock",20},{"Numlock",144},{"ScrollLock",145},{"BackQuote",192},{"Comma",188},{"Period",190},{"Slash",191},{"Semicolon",186},{"Quote",222},{"LeftBracket",219},{"RightBracket",221},{"Backslash",220}};
   // Map keys: A-Z plus symbol keys (a user opens the map with ` in other tools). vk <-> Control.ini name <-> label on screen.
   public static readonly int[] MapKeys=Enumerable.Range(65,26).Concat(new[]{192,188,190,191,186,222,219,221,220}).ToArray();
-  static readonly Dictionary<int,string> labels=new Dictionary<int,string>{{192,"`"},{188,","},{190,"."},{191,"/"},{186,";"},{222,"'"},{219,"["},{221,"]"},{220,"\\"}};
+  static readonly Dictionary<int,string> labels=new Dictionary<int,string>{{192,"`(~)"},{188,","},{190,"."},{191,"/"},{186,";"},{222,"'"},{219,"["},{221,"]"},{220,"\\"}};
   public static string GameName(int vk){if(vk>=65&&vk<=90)return ((char)vk).ToString();foreach(var p in table)if(p.Value==vk)return p.Key;return ((char)vk).ToString();}
   public static string KeyLabel(int vk){string l;return labels.TryGetValue(vk,out l)?l:((char)vk).ToString();}
   public static int ConvertKey(string name){
@@ -149,14 +156,14 @@ namespace ModePulse {
   }
  }
  // The automatic exit-list read right after a raid starts (was ExitCapture.ps1 New-RaidExitSchedule).
- public sealed class ExitSchedule{public string Key;public long Until,Next;}
+ public sealed class ExitSchedule{public string Key;public long Until,Next,Legacy;}
  public static class RaidExits {
   public static ExitSchedule Schedule(string[] state,long tick,string previous){
    if(state==null||state.Length<8||state[4]!="started")return null;
    long start;if(!long.TryParse(state[7],out start)||start<=0)return null;
    var key=state[0]+":"+state[5]+":"+start;
    if(key==previous||tick<start||tick-start>2500)return null;
-   return new ExitSchedule{Key=key,Until=tick+4500,Next=tick+60};
+   return new ExitSchedule{Key=key,Until=tick+12000,Legacy=tick+4500,Next=tick+60} /* Legacy: Windows OCR, heavier per look, stops earlier */;
   }
  }
 }

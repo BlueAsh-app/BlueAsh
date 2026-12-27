@@ -13,13 +13,13 @@ namespace dlssnr {
 // One adjustable value: its OptiScaler.ini key, the BlueAsh label, the allowed range and the build's default.
 struct Knob {const char* key;const wchar_t* name;const wchar_t* help;double lo,hi,def,step;};
 inline const std::vector<Knob>& knobs(){static const std::vector<Knob> k={
-    {"TransferStrength",L"적용 강도",L"화면이 모델의 그림 쪽으로 얼마나 옮겨 갈지. 0은 원래 화면 그대로, 1은 모델의 그림입니다.",0,3,1.0,0.05},
-    {"ColourStrength",L"색 반영",L"모델이 바꾼 색까지 가져올지. 0은 게임의 색을 그대로 두고 밝기만, 1은 모델의 색까지 씁니다.",0,2,1.0,0.05},
-    {"Intensity",L"모델 강도",L"모델 효과의 전체 세기입니다.",0,2,1.0,0.05},
-    {"LocalStructure",L"구조 강도",L"표면 디테일, 그림자 접촉, 반사처럼 잘게 바뀌는 부분의 세기입니다.",0,2,1.0,0.05},
-    {"LocalTone",L"톤 강도",L"조명과 색 반응처럼 넓게 바뀌는 부분의 세기입니다.",0,2,1.0,0.05},
+    {"TransferStrength",L"적용 강도",L"화면이 모델의 그림 쪽으로 얼마나 옮겨 갈지. 0은 원래 화면 그대로, 1은 모델의 그림입니다.",0,3,1.0,0.01},
+    {"ColourStrength",L"색 반영",L"모델이 바꾼 색까지 가져올지. 0은 게임의 색을 그대로 두고 밝기만, 1은 모델의 색까지 씁니다.",0,2,1.0,0.01},
+    {"Intensity",L"모델 강도",L"모델 효과의 전체 세기입니다.",0,2,1.0,0.01},
+    {"LocalStructure",L"구조 강도",L"표면 디테일, 그림자 접촉, 반사처럼 잘게 바뀌는 부분의 세기입니다.",0,2,1.0,0.01},
+    {"LocalTone",L"톤 강도",L"조명과 색 반응처럼 넓게 바뀌는 부분의 세기입니다.",0,2,1.0,0.01},
     {"MaxRatio",L"최대 밝기 배율",L"한 픽셀을 최대 몇 배까지 밝게 할 수 있는지. 밝은 빛이 번지는 것을 막습니다.",1,8,2.0,0.1},
-    {"WorkingScale",L"작업 해상도",L"모델이 일하는 해상도 비율. 낮추면 빨라지고(비용은 제곱으로 줄어듦) 화면 자체는 줄지 않습니다. BlueAsh는 1.0까지만 허용합니다.",0.5,1.0,1.0,0.05}};return k;}
+    {"WorkingScale",L"작업 해상도",L"모델이 일하는 해상도 비율. 낮추면 빨라지고(비용은 제곱으로 줄어듦) 화면 자체는 줄지 않습니다. BlueAsh는 1.0까지만 허용합니다.",0.5,1.0,1.0,0.01}};return k;}
 struct Settings {int preset=2;double v[7]={1.0,1.0,1.0,1.0,1.0,2.0,1.0};bool autoMask=true;}; // preset 1 = model A, 2 = model B
 inline double clampTo(const Knob& k,double x){if(!(x==x))return k.def;x=std::round(x/k.step)*k.step;return x<k.lo?k.lo:x>k.hi?k.hi:x;}
 inline Settings defaults(){Settings s;for(size_t i=0;i<knobs().size();i++)s.v[i]=knobs()[i].def;return s;}

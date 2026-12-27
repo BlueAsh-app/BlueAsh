@@ -204,7 +204,7 @@ inline std::string w3write(const W3File& f,const std::wstring& lang){
 inline bool mostlyEnglish(const std::vector<std::wstring>& v){int en=0,other=0;for(auto& s:v){bool f=false;for(wchar_t c:s)if(foreignScript(c)){f=true;break;}if(f)other++;else if(translatable(s))en++;}return en>0&&en>=other*4;}
 // --- mods ----------------------------------------------------------------------------------------------------------------
 struct Job {std::wstring src,dst;Fmt fmt;bool create;}; // create: dst is a new file (no original to keep)
-struct Mod {std::wstring name,root;std::vector<std::wstring> files;std::vector<Job> jobs;int strings=0,done=0;bool native=false;};
+struct Mod {std::wstring name,root,source,store;std::vector<std::wstring> files;std::vector<Job> jobs;int strings=0,done=0;bool native=false;};
 inline bool isDir(const std::wstring& p){DWORD a=GetFileAttributesW(p.c_str());return a!=INVALID_FILE_ATTRIBUTES&&(a&FILE_ATTRIBUTE_DIRECTORY);}
 inline bool exists(const std::wstring& p){return GetFileAttributesW(p.c_str())!=INVALID_FILE_ATTRIBUTES;}
 inline void listFiles(const std::wstring& dir,std::vector<std::wstring>& out,int depth=6,size_t cap=4000){if(depth<0||out.size()>=cap)return;WIN32_FIND_DATAW d;HANDLE h=FindFirstFileW((dir+L"\\*").c_str(),&d);if(h==INVALID_HANDLE_VALUE)return;
@@ -238,13 +238,14 @@ inline std::vector<Mod> find(const std::wstring& game){
     // make mods of their own.
     auto covering=[&](const std::wstring& p){std::wstring l=lower(p);for(size_t i=0;i<mods.size();i++){std::wstring r=lower(mods[i].root);if(l==r||l.rfind(r+L"\\",0)==0){return (int)i;}}return -1;};
     std::vector<std::pair<std::wstring,std::wstring>> placed; // file, Vortex mod
-    for(auto& mf:manifests){std::string b;std::wstring t;int enc;if(!readBytes(mf,b,16u<<20)||!decodeText(b,t,enc)){continue;}std::wstring target=jsonField(t,0,L"targetPath");std::wstring base=!target.empty()&&isDir(target)?target:mf.substr(0,mf.find_last_of(L'\\'));
-        for(size_t at=t.find(L"\"files\"");at!=std::wstring::npos;){size_t e=0;std::wstring rel=jsonField(t,at,L"relPath",&e);if(rel.empty()){break;}std::wstring src=jsonField(t,e,L"source",&at);if(src.empty()){break;}placed.push_back({base+L"\\"+rel,src});}}
+    std::map<std::wstring,std::wstring> storeOf; // Vortex mod -> the game id of the record that names it (mod_about.h)
+    for(auto& mf:manifests){std::string b;std::wstring t;int enc;if(!readBytes(mf,b,16u<<20)||!decodeText(b,t,enc)){continue;}std::wstring target=jsonField(t,0,L"targetPath"),gameId=jsonField(t,0,L"gameId");std::wstring base=!target.empty()&&isDir(target)?target:mf.substr(0,mf.find_last_of(L'\\'));
+        for(size_t at=t.find(L"\"files\"");at!=std::wstring::npos;){size_t e=0;std::wstring rel=jsonField(t,at,L"relPath",&e);if(rel.empty()){break;}std::wstring src=jsonField(t,e,L"source",&at);if(src.empty()){break;}placed.push_back({base+L"\\"+rel,src});storeOf[src]=gameId;}}
     std::map<std::wstring,int> alias;std::set<int> named;
-    for(auto& [p,src]:placed){int i=covering(p);if(i>=0&&!alias.count(src)){alias[src]=i;if(named.insert(i).second){mods[i].name=niceName(src);}}}
+    for(auto& [p,src]:placed){int i=covering(p);if(i>=0&&!alias.count(src)){alias[src]=i;if(named.insert(i).second){mods[i].name=niceName(src);mods[i].source=src;mods[i].store=storeOf[src];}}}
     std::map<std::wstring,Mod> extra;
     for(auto& [p,src]:placed){if(covering(p)>=0){continue;}auto a=alias.find(src);if(a!=alias.end()){mods[a->second].files.push_back(p);continue;}
-        auto& m=extra[src];m.name=niceName(src);m.files.push_back(p);} // root stays empty: its files are all it has
+        auto& m=extra[src];m.name=niceName(src);m.source=src;m.store=storeOf[src];m.files.push_back(p);} // root stays empty: its files are all it has
     for(auto& [k,m]:extra)mods.push_back(m);
     std::sort(mods.begin(),mods.end(),[](const Mod& a,const Mod& b){return _wcsicmp(a.name.c_str(),b.name.c_str())<0;});return mods;}
 // Mod-relative path hints that a file holds text a player reads.

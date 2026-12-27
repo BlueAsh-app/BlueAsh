@@ -13,6 +13,9 @@ inline bool same(const settings::Profile& a,const settings::Profile& b){settings
 inline bool touched(int i){return !same(profiles[i],settings::defaults()[i]);}
 struct Row {std::wstring dir,name;std::string platform,id;};
 std::vector<Row> rows;bool scanned=false,scanning=false;HWND notify=nullptr; // the list, scanned once per run on a thread
+// The same list for other threads (owner stats, the phone's game): the vector above is replaced on the window's thread.
+std::shared_ptr<const std::vector<Row>> published=std::make_shared<const std::vector<Row>>();
+inline std::shared_ptr<const std::vector<Row>> shared(){return std::atomic_load(&published);}
 std::mutex lock;std::vector<std::wstring> dirs;  // saved games the watcher looks for
 std::wstring autoFor;int autoIdx=-1;             // the game that switched BlueAsh into 게임 모드, and the profile it got
 // 프로필 > 추가 옵션 > 톱니바퀴: ② AutoSetOnly (default on) = only games whose profile was set switch by themselves;

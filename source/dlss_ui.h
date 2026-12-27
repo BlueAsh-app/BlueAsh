@@ -42,7 +42,7 @@ std::atomic<bool> shotJob{false};
 const int maxPics=6;int picIdx=0,picCount=0;void showPic(int i); // 미리보기(예상): which of the pictures (apxLoad)
 bool bigView=false; // the picture enlarged over the page (the viewer's corner button), with big preset buttons under it
 int tab=0,carIdx=0,dragX=0;bool gridMode=false,carDrag=false,dragMoved=false;double carPos=0,carTarget=0,dragPos=0;std::map<std::wstring,Gdiplus::Bitmap*> cards,thumbs;
-std::vector<dlsslib::Game> games;bool scanning=false,showHidden=false,working=false;int view=0,pick=-1,hoverKnob=-1,dragKnob=-1;dlss::Preset preset=dlss::Preset::Original;
+std::vector<dlsslib::Game> games;bool scanning=false,showHidden=false,working=false;int view=0,pick=-1,hoverKnob=-1,dragKnob=-1,hoverPart=-1;dlss::Preset preset=dlss::Preset::Original;
 std::wstring status,gpu;bool statusBad=false;HWND page=nullptr,viewer=nullptr;std::map<std::wstring,Gdiplus::Bitmap*> covers;
 int applyProgress=-1;
 dlssgpu::Nvml nvml;dlssgpu::Reading live;dlssnr::Settings edit;dlssrt::Info runtimeInfo;
@@ -398,13 +398,13 @@ void showPic(int i){if(picCount<2)return;picIdx=(i%picCount+picCount)%picCount;c
 // settings right), 2 = preset editor (optiscaler route).
 // One game: the viewer across the top, its toolbar below. Editor: the viewer on the left (about 65 %), settings on the right.
 const RECT stageRect={24,76,828,452}; // the carousel window (view 0)
-const RECT viewerRect={36,82,490,392},editorView={36,62,540,346},firstView={36,422,418,582};const int panelL=560,panelR=816;
+const RECT viewerRect={36,82,490,392},editorView={36,62,484,314},firstView={36,422,418,582};const int panelL=500,panelR=828;
 // The page can be larger than its 852 x 622 design (a bigger or maximized window: EX, EY extra). Design coordinates map
 // to the page piecewise: x from sx on moves right by EX; y from the split of its column (syL left of sx, syR right of it)
 // moves down by EY. What crosses a split stretches (the picture views, panels, wide text boxes, the carousel); the rest
 // keeps its size. Splits sit in gaps, so no button or tile is cut.
 int EX=0,EY=0;struct Warp {int sx,syL,syR,a=0,b=0;}; // a < b: x stretches evenly between a and b instead of splitting at sx
-Warp warp(){if(view>=3)return {100000,100000,100000}; /* laid out from the page size itself (hubCover) */if(view==1)return {489,384,540};if(view==2)return {539,340,550};if(gridMode)return {620,530,530};return {417,300,300};} // carousel: the stage grows both ways, the name and button below move down // 프레임 설정 / 성능 분석: the one wide panel and its rows stretch evenly
+Warp warp(){if(view>=3)return {100000,100000,100000}; /* laid out from the page size itself (hubCover) */if(view==1)return {489,384,540};if(view==2)return {492,310,550};if(gridMode)return {620,530,530};return {417,300,300};} // carousel: the stage grows both ways, the name and button below move down // 프레임 설정 / 성능 분석: the one wide panel and its rows stretch evenly
 RECT W(RECT r){Warp w=warp();bool right=w.b<=w.a&&r.left>=w.sx;int sy=right?w.syR:w.syL;auto X=[&](LONG x)->LONG{if(w.b>w.a){return x+(LONG)std::lround(EX*std::clamp((x-w.a)/(double)(w.b-w.a),0.0,1.0));}return x<w.sx?x:x+EX;};auto Y=[&](LONG y){return y<sy?y:y+EY;};
     return {X(r.left),Y(r.top),X(r.right-1)+1,Y(r.bottom-1)+1};}
 POINT unW(POINT p){Warp w=warp();LONG x=w.b>w.a?(p.x<w.a?p.x:p.x>w.b+EX?p.x-EX:w.a+(LONG)std::lround((p.x-w.a)*(w.b-w.a)/(double)(w.b-w.a+EX))):p.x<w.sx?p.x:p.x<w.sx+EX?w.sx-1:p.x-EX;int sy=w.b<=w.a&&x>=w.sx?w.syR:w.syL;LONG y=p.y<sy?p.y:p.y<sy+EY?sy-1:p.y-EY;return {x,y};}
@@ -419,8 +419,8 @@ void warpAll(){for(HWND c=GetWindow(page,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT))
     if(it==home.end()){it=home.emplace(c,now).first;}RECT m=W(it->second);bool sized=m.right-m.left==now.right-now.left&&m.bottom-m.top==now.bottom-now.top;
     wchar_t cls[16]={};GetClassNameW(c,cls,16);int h=_wcsicmp(cls,L"ComboBox")?m.bottom-m.top:200; // a drop-down's height is its open list (both are made 200 high)
     if(m.left!=now.left||m.top!=now.top||!sized){SetWindowPos(c,nullptr,m.left,m.top,m.right-m.left,h,SWP_NOZORDER|SWP_NOACTIVATE|(sized?SWP_NOSIZE:0));}}}
-RECT presetRect(int p){if(view==0)return {452+p*74,402,452+p*74+70,452};if(p==4){return {522,196,812,226};}return {522+(p%2)*150,124+(p/2)*36,522+(p%2)*150+140,154+(p/2)*36};} // first screen: small cards in the right panel
-const int trackL=panelL,trackR=panelR-8;
+RECT presetRect(int p){if(view==0)return {452+p*74,402,452+p*74+70,452};return {516,300+p*44,818,300+p*44+40};} // first screen: small cards in the right panel
+const int trackL=panelL+16,trackR=panelR-16;
 // Views 3-5, in page pixels: the cover on the left (2:3, as tall as the page allows, at most 40 % of its width); on the
 // right the game's name and labels at the top, then the three choices (view 3) or the settings panel (views 4, 5).
 int hubHover=-1;
@@ -438,8 +438,11 @@ RECT hubCover(){RECT pr={0,0,852,622};if(page)GetClientRect(page,&pr);int avail=
 RECT hubRight(){RECT pr={0,0,852,622};if(page)GetClientRect(page,&pr);RECT c=hubCover();return {c.right+36,c.top+92,pr.right-36,c.bottom};}
 RECT hubCard(int i){RECT R=hubRight();int h=(R.bottom-R.top-28)/3;return {R.left,R.top+i*(h+14),R.right,R.top+i*(h+14)+h};}
 int hubAt(POINT p){if(view!=3)return -1;for(int i=0;i<3;i++){RECT r=hubCard(i);if(PtInRect(&r,p))return i;}return -1;}
-// Editor setting rows on the right: name and value on one line, the slider under it.
-RECT knobRow(int i){return {panelL,104+i*46,panelR,104+i*46+44};}
+// Editor setting rows on the right, in three cards (how strongly / what / brightness and speed): the name, then ↺ (only when changed),
+// − value + on one line, the slider under it.
+int knobGroup(int i){return i<3?0:i<5?1:2;}
+RECT knobRow(int i){int y=88+i*42+knobGroup(i)*36;return {panelL+8,y,panelR-8,y+42};}
+RECT knobPart(int i,int part){RECT r=knobRow(i);int x=part==0?r.right-136:part==1?r.right-108:r.right-32;return {x,r.top+2,x+24,r.top+24};} // 0 = ↺, 1 = −, 2 = +
 const wchar_t* presetName(dlss::Preset p){const wchar_t* n[]={L"원본",L"균형",L"사실적",L"영화적",L"사용자 지정"};return i18n::text(n[(int)p]);}
 void setStatus(const std::wstring& s,bool bad=false){status=s;statusBad=bad;if(page)InvalidateRect(page,nullptr,TRUE);}
 const dlsslib::Game* current(){return pick>=0&&pick<(int)games.size()?&games[pick]:nullptr;} // view 0: the carousel's chosen game (selectChosen)
@@ -448,7 +451,7 @@ const dlsslib::Game* chosen();int loadLimit(const dlsslib::Game& g);int chipValu
 // (carousel <-> 전체 보기, tabs) used to repaint each control on its own, which looked like stutter.
 void layoutNow();void perfLayoutNow();
 std::map<std::wstring,std::vector<std::pair<std::wstring,COLORREF>>> pillMemo; // labels under the carousel per game: they read files
-void layout(){pillMemo.clear();bool hold=page&&IsWindowVisible(page);if(hold)SendMessageW(page,WM_SETREDRAW,FALSE,0);layoutNow();
+void layout(){SLOW("layout");pillMemo.clear();bool hold=page&&IsWindowVisible(page);if(hold)SendMessageW(page,WM_SETREDRAW,FALSE,0);layoutNow();
     if(hold){SendMessageW(page,WM_SETREDRAW,TRUE,0);RedrawWindow(page,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);}}
 // The enlarged picture: the viewer over the whole page, five big preset buttons (painted, bigPreset) under it.
 RECT bigPreset(int p){RECT pr;GetClientRect(page,&pr);int w=(pr.right-56-4*14)/5,x=28+p*(w+14),y=pr.bottom-28-68;return {x,y,x+w,y+68};}
@@ -489,7 +492,7 @@ void layoutNow(){auto* g=current();bool o=g&&opti(*g);
         int x=36;for(int id:{316,317,313,315}){HWND c=GetDlgItem(page,id);if((id==316||id==317)&&!o)continue;int w=id==316?180:id==317?128:id==313?128:116;put(c,x,546,w,40);x+=w+8;} /* 프리셋 만들기 ends before the split (489) so it keeps its size */
         put(GetDlgItem(page,314),666,546,150,40);put(GetDlgItem(page,301),676,28,140,38);
         HWND run=GetDlgItem(page,312);putRaw(run,(V.left+V.right)/2-70,(V.top+V.bottom)/2+52,140,40,HWND_TOP);ShowWindow(run,gameUp||mode!=0?SW_HIDE:SW_SHOW);}
-    else {int y=vr.bottom+6;const int ids[6]={345,340,341,342,343,344},w1[6]={130,100,150,110,130,100},w2[6]={79,79,79,79,79,79};const int* wd=view==2?w2:w1;int gap=6,x=vr.left,right=vr.right-wd[4]-wd[5]-gap;
+    else {int y=vr.bottom+6;const int ids[6]={345,340,341,342,343,344},w1[6]={130,100,150,110,130,100},w2[6]={69,69,70,70,70,70};const int* wd=view==2?w2:w1;int gap=6,x=vr.left,right=vr.right-wd[4]-wd[5]-gap;
         for(int i=0;i<6;i++){HWND c=GetDlgItem(page,ids[i]);int at=view==2||i<4?x:(i==4?right:right+wd[4]+gap);put(c,at,y,wd[i],40);x+=wd[i]+gap;
             ShowWindow(c,view>=1?SW_SHOW:SW_HIDE);if(i<4)SetWindowLongPtrW(c,GWLP_USERDATA,mode==modeOf(ids[i])?4:0);}
         SetDlgItemTextW(page,344,paused?i18n::text(L"재개"):i18n::text(L"일시정지"));SetPropW(GetDlgItem(page,344),L"BlueAsh.Icon",(HANDLE)(UINT_PTR)(paused?0xE768:0xE769));EnableWindow(GetDlgItem(page,342),o||(g&&renoAvailable(*g))||(cmp.a&&cmp.b));}
@@ -534,26 +537,26 @@ std::wstring runtimeLine(){if(runtimeInfo.error==L"-")return i18n::text(L"DLSS 5
 void textW(HDC dc,const std::wstring& t,RECT r,HFONT f,COLORREF c,UINT fl=DT_LEFT|DT_VCENTER|DT_SINGLELINE){::textAt(dc,t,W(r),f,c,fl);}
 void boxW(HDC dc,RECT r,COLORREF fill,COLORREF edge,int radius){::roundBox(dc,W(r),fill,edge,radius);}
 void glyphW(HDC dc,wchar_t g,RECT r,HFONT f,COLORREF c){::glyph(dc,g,W(r),f,c);}
-std::wstring knobValue(size_t i,double v){wchar_t b[32];swprintf(b,32,dlssnr::knobs()[i].step>=.1?L"%.1f":L"%.2f",v);return b;}
-void paintEditor(HDC dc){
-    textW(dc,i18n::text(L"프리셋 만들기 · 사용자 지정"),{36,22,540,52},sectionFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    // The build reads its settings once, at game start: say so where the sliders are, instead of pretending they are live.
-    {RECT b={panelL,24,panelR,52};boxW(dc,b,RGB(60,40,12),RGB(140,100,30),14);textW(dc,i18n::text(L"실시간 변경 미지원 · 재시작 후 적용"),{b.left+10,b.top,b.right-10,b.bottom},smallBold,RGB(255,214,140),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
-    textW(dc,i18n::text(L"모델"),{panelL,62,638,102},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    for(size_t i=0;i<dlssnr::knobs().size();i++){auto& k=dlssnr::knobs()[i];RECT r=knobRow((int)i);if(hoverKnob==(int)i||dragKnob==(int)i)boxW(dc,{r.left-8,r.top,r.right+4,r.bottom},rowFill,rowFill,10);
-        textW(dc,i18n::text(k.name),{r.left,r.top+2,r.right-56,r.top+22},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-        textW(dc,knobValue(i,edit.v[i]),{r.right-56,r.top+2,trackR,r.top+22},smallBold,ink,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
-        int cy=r.top+32,x=trackL+(int)std::lround((edit.v[i]-k.lo)/(k.hi-k.lo)*(trackR-trackL));boxW(dc,{trackL,cy-2,trackR,cy+3},well,well,5);boxW(dc,{trackL,cy-2,x,cy+3},blue,blue,5);
-        int dx=trackL+(int)std::lround((k.def-k.lo)/(k.hi-k.lo)*(trackR-trackL));boxW(dc,{dx-1,cy-7,dx+1,cy+7},muted,muted,1);painting::circle(dc,W({x-7,cy-7,x+7,cy+7}),ink,CLR_NONE);}
-    if(auto* g=current())textW(dc,applyText(*g),{panelL,464,panelR,504},smallFont,applyLevel(*g)==2?RGB(120,220,160):muted,DT_LEFT|DT_TOP|DT_WORDBREAK);
-    // Under the live picture: measured GPU values, the estimated frame rate, the change since the baseline.
-    textW(dc,liveText(),{36,398,540,416},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    textW(dc,fpsText(),{36,416,540,434},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    textW(dc,deltaText(),{36,434,540,452},smallFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    // The hovered setting's own description from the build's documentation, and what it costs.
-    std::wstring help=hoverKnob>=0?i18n::text(dlssnr::knobs()[hoverKnob].help):i18n::text(L"막대에 마우스를 올리면 설명이 나옵니다. 세로 눈금은 기본값입니다. 값은 이 게임에만 저장됩니다.");
-    textW(dc,help,{36,458,540,504},smallFont,muted,DT_LEFT|DT_TOP|DT_WORDBREAK|DT_END_ELLIPSIS);
-    textW(dc,status,{36,508,816,548},smallBold,statusBad?danger:RGB(120,170,255),DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);}
+std::wstring knobValue(size_t i,double v){wchar_t b[32];if(dlssnr::knobs()[i].step>=.1)swprintf(b,32,L"\x00D7%.1f",v);else swprintf(b,32,L"%d%%",(int)std::lround(v*100));return b;}
+bool knobChanged(size_t i){return std::fabs(edit.v[i]-dlssnr::knobs()[i].def)>1e-6;}
+void paintEditor(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
+    textW(dc,i18n::text(L"프리셋 만들기 · 사용자 지정"),{36,20,484,54},sectionFont,ink,one);textW(dc,i18n::text(L"모델"),{panelL+16,20,694,54},boldFont,ink,one);
+    const wchar_t* group[]={L"얼마나 바꿀지",L"무엇을 바꿀지",L"밝기와 속도"};
+    for(int g=0,first=0;g<3;g++){int last=g==0?2:g==1?4:6;RECT c={panelL,knobRow(first).top-24,panelR,knobRow(last).bottom+4};boxW(dc,c,rowFill,line,16);textW(dc,i18n::text(group[g]),{c.left+16,c.top+6,c.right-16,c.top+26},captionFont,RGB(130,170,255),one);first=last+1;}
+    for(int i=0;i<(int)dlssnr::knobs().size();i++){auto& k=dlssnr::knobs()[i];RECT r=knobRow(i);bool on=hoverKnob==i||dragKnob==i,ch=knobChanged(i);if(on){COLORREF h=painting::mixColor(rowFill,RGB(150,180,255),.09);boxW(dc,{r.left-2,r.top,r.right+2,r.bottom},h,h,12);}
+        textW(dc,i18n::text(k.name),{trackL,r.top+2,r.right-138,r.top+24},smallBold,on?ink:RGB(214,222,240),one);
+        for(int part=0;part<3;part++){if(!part&&!ch)continue;RECT b=knobPart(i,part);bool hot=on&&hoverPart==part;COLORREF c=hot?tint:part?painting::mixColor(rowFill,RGB(150,180,255),.14):rowFill;if(part||hot)boxW(dc,b,c,c,12);glyphW(dc,part==0?0xE7A7:part==1?0xE738:0xE710,b,smallerFont(iconFont,5),part?ink:RGB(130,170,255));}
+        textW(dc,knobValue(i,edit.v[i]),{r.right-84,r.top+2,r.right-32,r.top+24},smallBold,ch?RGB(130,170,255):ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        int cy=r.top+33;auto at=[&](double v){return trackL+(int)std::lround((v-k.lo)/(k.hi-k.lo)*(trackR-trackL));};int x=at(edit.v[i]),dx=at(k.def);boxW(dc,{trackL,cy-2,trackR,cy+3},well,well,5);if(x>trackL+3)boxW(dc,{trackL,cy-2,x,cy+3},blue,blue,5);
+        boxW(dc,{dx-1,cy-6,dx+1,cy+7},muted,muted,1);painting::circle(dc,W({x-7,cy-7,x+7,cy+7}),ink,CLR_NONE);}
+    // What the setting under the pointer does (the build's own documentation), large enough to read.
+    RECT c={36,370,484,482};boxW(dc,c,rowFill,line,16);int h=dragKnob>=0?dragKnob:hoverKnob;
+    glyphW(dc,h>=0?0xE946:0xE8B0,{c.left+12,c.top+12,c.left+44,c.top+44},iconFont,RGB(130,170,255));
+    textW(dc,h>=0?i18n::text(dlssnr::knobs()[h].name):i18n::text(L"항목에 마우스를 올리면 설명이 나옵니다"),{c.left+50,c.top+12,c.right-14,c.top+44},smallBold,ink,one);
+    textW(dc,h>=0?i18n::text(dlssnr::knobs()[h].help):i18n::text(L"− 와 + 또는 휠로 조금씩, 막대를 끌면 크게 바뀝니다. 세로 눈금이 기본값이고, 값은 이 게임에만 저장됩니다."),{c.left+18,c.top+48,c.right-16,c.bottom-8},smallFont,mint,DT_LEFT|DT_TOP|DT_WORDBREAK|DT_END_ELLIPSIS);
+    // The build reads its settings once, at game start: said here instead of pretending the sliders are live.
+    bool quiet=status.empty();textW(dc,quiet?std::wstring(i18n::text(L"실시간 변경 미지원 · 재시작 후 적용")):status,{36,490,484,548},smallBold,quiet?RGB(255,206,120):statusBad?danger:RGB(120,170,255),DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);
+    if(mode==1)textW(dc,deltaText(),{panelL+16,508,panelR-16,548},smallFont,muted,DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS);}
 // ---- First screen: the game carousel.
 // Card picture, in order: a cover saved in dlss\covers\<game>.jpg|png (where a cover fetcher or the person can put one;
 // nothing is downloaded here yet), Steam's own library cache, the game exe's icon.
@@ -757,6 +760,8 @@ void paintFirst(HDC dc){auto& ok=listed();int n=(int)ok.size();if(gridMode)retur
 // Views 3-5: the cover on the left, the name and labels on the right (hubCover / hubRight), then per view the choices,
 // the frame limit panel or the readings.
 void paint(HDC dc);
+RECT tuneTabsRect();void rowCard(HDC dc,RECT r,bool hover=false);void shareRing(HDC dc,RECT r,double share,COLORREF c,float width); // tune_ui.h
+#include "bg_yield.h"
 #include "perf_ui.h"
 #include "tune_ui.h"
 void paintFly(){} // (see paintHub)
@@ -863,32 +868,28 @@ void paintDetail(HDC dc){auto* g=current();if(!g)return;bool o=opti(*g),ver=veri
         Gdiplus::Graphics gg(dc);gg.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);gg.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);gg.DrawImage(lg,Gdiplus::Rect(m.left,m.top,m.right-m.left,m.bottom-m.top));nameLeft=38+lw+22;}
     else if(!painting::art(dc,{34,30,98,64},coverFor(*g),8,.25f)){boxW(dc,{34,30,98,64},tint,tint,8);}
     textW(dc,g->e.name,{nameLeft,24,660,70},sectionFont,ink,one);
-    textW(dc,status,{36,500,490,518},smallBold,statusBad?danger:RGB(120,170,255),one);
+    {bool quiet=status.empty();std::wstring t=status;if(quiet&&live.ok){swprintf(b,128,L"%ls   ·   VRAM %.1f / %.0f GB   ·   %u°C   ·   %u W",gpuShort().c_str(),live.usedGB,live.totalGB,live.temp,live.watts);t=b;auto s=livecap.stats();if(gameUp&&s.samples>=30)t+=L"   ·   "+std::to_wstring((int)std::lround(s.fps))+L" FPS";}
+        textW(dc,t,{36,498,490,532},quiet?smallFont:smallBold,quiet?muted:statusBad?danger:RGB(120,170,255),applyProgress>=0||quiet?one:(DT_LEFT|DT_VCENTER|DT_WORDBREAK|DT_END_ELLIPSIS));}
     if(applyProgress>=0){boxW(dc,{36,520,440,527},well,well,7);if(applyProgress>0)boxW(dc,{36,520,36+404*applyProgress/100,527},blue,blue,7);textW(dc,std::to_wstring(applyProgress)+L"%",{446,514,490,530},smallBold,ink,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}
-    // Presets
-    // Presets: name on the left, its model and strengths on the right only where they fit beside the name.
-    boxW(dc,{506,82,828,240},rowFill,line,14);textW(dc,i18n::text(L"그래픽 프리셋"),{522,94,812,116},boldFont,ink,one);
-    for(int p=0;p<5;p++){bool sup=presetOk(*g,(dlss::Preset)p),sel=(int)preset==p;RECT r=presetRect(p);boxW(dc,r,sel?tint:panel,sel?blue:line,10);
-        std::wstring name=presetName((dlss::Preset)p),l1;if(p==0)l1=i18n::text(L"DLSS 5 끔");else if(!sup)l1=i18n::text(L"미지원");else if(!o)l1=i18n::text(L"게임 기본");
-        else{auto st=settingsFor(*g,(dlss::Preset)p);swprintf(b,128,L"%ls %.1f/%.1f",st.preset==1?L"A":L"B",st.v[0],st.v[1]);l1=b;}
-        SIZE a={},c={};auto of=SelectObject(dc,smallBold);GetTextExtentPoint32W(dc,name.c_str(),(int)name.size(),&a);SelectObject(dc,smallFont);GetTextExtentPoint32W(dc,l1.c_str(),(int)l1.size(),&c);SelectObject(dc,of);
-        bool both=a.cx+c.cx+34<=r.right-r.left;textW(dc,name,{both?r.left+12:r.left+6,r.top,both?r.right-10:r.right-6,r.bottom},!both&&a.cx>r.right-r.left-12?smallFont:smallBold,sup?ink:muted,both?one:(DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS));
-        if(both){textW(dc,l1,{r.left+12,r.top,r.right-12,r.bottom},smallFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}}
-    // Where it stands
-    boxW(dc,{506,252,828,368},rowFill,line,14);textW(dc,i18n::text(L"적용 상태"),{522,262,700,286},boldFont,ink,one);
-    {auto st=applyState(*g);int lv=applyLevel(*g);std::wstring badge=st==dlssstatus::State::Active?i18n::text(L"적용됨"):st==dlssstatus::State::Restart?i18n::text(L"게임 재시작 필요"):lv==1?i18n::text(L"설치됨"):!ver?stateWord(*g):!o?i18n::text(L"공식 지원"):i18n::text(L"미적용");COLORREF bc=lv==2?RGB(90,210,140):st==dlssstatus::State::Restart?RGB(255,190,80):muted;
-        int w=pillWidth(dc,badge)+10;RECT r={812-w,262,812,286};boxW(dc,r,panel,bc,12);painting::circle(dc,W({r.left+10,r.top+9,r.left+16,r.top+15}),bc,CLR_NONE);textW(dc,badge,{r.left+18,r.top,r.right-6,r.bottom},smallFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
-    if(o){if(applyLevel(*g)>0)textW(dc,applyText(*g),{522,292,812,333},smallFont,muted,wrap);
-        else{textW(dc,runtimeLine(),{522,292,812,312},smallBold,runtimeInfo.error.empty()?ink:RGB(255,190,120),one);textW(dc,i18n::text(L"적용 안 됨"),{522,314,812,332},smallFont,muted,one);}}
-    else textW(dc,applyLevel(*g)>0?applyText(*g):ver?i18n::text(L"세부 조절 항목은 이 게임이 제공하지 않습니다."):i18n::text(g->v.reason),{522,292,812,332},smallFont,muted,wrap);
-    textW(dc,mode==1?deltaText():fpsText(),{522,336,812,356},smallFont,muted,one); // the GPU readings are in the tiles below
-    // System information
-    boxW(dc,{506,380,828,526},rowFill,line,14);textW(dc,i18n::text(L"현재 시스템 정보"),{522,390,812,412},boldFont,ink,one);
-    {RECT t[4];for(int i=0;i<4;i++)t[i]={522+(i%2)*150,418+(i/2)*52,522+(i%2)*150+140,418+(i/2)*52+46};auto s=livecap.stats();
-        tile(dc,t[0],L"GPU",live.ok?gpuShort():L"-",L"");
-        if(live.ok){swprintf(b,128,L"%.1f / %.0f GB",live.usedGB,live.totalGB);tile(dc,t[1],L"VRAM",b,live.totalGB>0?std::to_wstring((int)std::lround(live.usedGB*100/live.totalGB))+L"%":L"");}else tile(dc,t[1],L"VRAM",L"-",L"");
-        tile(dc,t[2],i18n::text(L"표시 FPS"),gameUp&&s.samples>=30?std::to_wstring((int)std::lround(s.fps))+(s.low1>0?L" · 1% "+std::to_wstring((int)std::lround(s.low1)):L""):L"-",i18n::text(L"추정"));
-        if(live.ok){swprintf(b,128,L"%u°C · %u W",live.temp,live.watts);tile(dc,t[3],i18n::text(L"온도 · 전력"),b,L"");}else tile(dc,t[3],i18n::text(L"온도 · 전력"),L"-",L"");}
+    // Is it on? One word with its sign, then the four things it takes, each with what was found.
+    {auto st=applyState(*g);bool in=st!=dlssstatus::State::Absent||installed(*g),act=st==dlssstatus::State::Active,re=st==dlssstatus::State::Restart;boxW(dc,{506,82,828,254},rowFill,line,16);
+        COLORREF good=RGB(96,210,150),warn=RGB(255,196,92),c=act?good:re?warn:in?RGB(130,170,255):muted;std::wstring word=act?i18n::text(L"작동 중"):re?i18n::text(L"게임 재시작 필요"):in?i18n::text(L"켤 준비가 됐습니다"):!ver?stateWord(*g):!o?i18n::text(L"게임이 직접 지원"):i18n::text(L"아직 적용하지 않음");
+        painting::circle(dc,W({520,94,552,126}),painting::mixColor(rowFill,c,.24),CLR_NONE);glyphW(dc,act?0xE73E:re?0xE72C:in?0xE768:0xE711,{520,94,552,126},smallerFont(iconFont,3),c);textW(dc,word,{562,92,816,128},sectionFont,act?good:re?warn:ink,one);
+        if(!o&&!in)textW(dc,ver?i18n::text(L"DLSS 5는 게임 메뉴에서 켜고 끕니다. 세부 조절 항목은 이 게임이 제공하지 않습니다."):i18n::text(g->v.reason),{522,136,812,246},smallFont,muted,wrap);
+        else{std::string n=live.name;bool card=dlssgpu::blackwell(n),file=runtimeInfo.error.empty();struct Step {const wchar_t* name;int ok;std::wstring v;};
+            Step steps[4]={{L"그래픽카드",n.empty()?0:card?1:-1,n.empty()?L"-":card?gpuShort():gpuShort()+L" · "+i18n::text(L"RTX 50 필요")},{L"DLSS 5 파일",file||in?1:0,file?wideOf(runtimeInfo.version):in?i18n::text(L"게임 폴더에 있음"):i18n::text(L"적용할 때 찾습니다")},
+                {L"게임에 설치",in?1:0,in?i18n::text(L"완료"):i18n::text(L"적용하기를 누르세요")},{L"작동 확인",act?1:re?-1:0,act?i18n::text(L"처리 기록 확인됨"):re?i18n::text(L"게임을 다시 켜세요"):livePid?i18n::text(L"게임 설정에서 DLSS를 켜세요"):i18n::text(L"게임을 켜면 확인")}};
+            for(int i=0;i<4;i++){int y=136+i*28;auto& s=steps[i];COLORREF sc=s.ok>0?good:s.ok<0?warn:RGB(96,112,150);painting::circle(dc,W({524,y+4,542,y+22}),painting::mixColor(rowFill,sc,s.ok?.26:.16),CLR_NONE);
+                if(s.ok>0)glyphW(dc,0xE73E,{524,y+4,542,y+22},smallerFont(iconFont,8),sc);else if(s.ok<0)painting::exclaim(dc,W({524,y+4,542,y+22}),sc);else textW(dc,std::to_wstring(i+1),{524,y+4,542,y+22},captionFont,RGB(150,166,204),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                int nw=textWidth(dc,smallBold,i18n::text(s.name));textW(dc,i18n::text(s.name),{552,y,812,y+26},smallBold,s.ok?ink:RGB(190,200,224),one);textW(dc,s.v,{560+nw,y,812,y+26},smallFont,s.ok<0?warn:s.ok?mint:muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}}}
+    // Presets: what each one looks like, and how strongly it works.
+    boxW(dc,{506,266,828,528},rowFill,line,16);textW(dc,i18n::text(L"그래픽 프리셋"),{522,272,812,298},boldFont,ink,one);
+    {const wchar_t* about[]={L"게임 화면 그대로",L"게임 색은 두고 디테일만 살짝",L"빛과 표면을 자연스럽게",L"얼굴과 조명이 뚜렷하게 바뀜",L"내가 정한 값"};
+     for(int p=0;p<5;p++){bool sup=presetOk(*g,(dlss::Preset)p),sel=(int)preset==p;RECT r=presetRect(p);COLORREF f=sel?tint:painting::mixColor(rowFill,RGB(150,180,255),.05);boxW(dc,r,f,sel?blue:f,12);
+        painting::circle(dc,W({r.left+10,r.top+12,r.left+26,r.top+28}),sel?blue:rowFill,sel?blue:RGB(84,106,160));if(sel)painting::circle(dc,W({r.left+15,r.top+17,r.left+21,r.top+23}),RGB(255,255,255),CLR_NONE);
+        int right=r.right-12;if(p&&sup&&o){auto st=settingsFor(*g,(dlss::Preset)p);swprintf(b,128,L"%ls %ls",i18n::text(L"모델"),st.preset==1?L"A":L"B");textW(dc,b,{right-76,r.top+3,right,r.top+20},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            int bw=72,x0=right-bw,y0=r.top+27;double k=std::clamp(st.v[0]/1.5,0.0,1.0);COLORREF e=painting::mixColor(f,RGB(150,180,255),.22);boxW(dc,{x0,y0,right,y0+5},e,e,5);if(k>.04)boxW(dc,{x0,y0,x0+(int)(bw*k),y0+5},RGB(110,152,255),RGB(110,152,255),5);right-=bw+12;}
+        textW(dc,presetName((dlss::Preset)p),{r.left+36,r.top+2,right,r.top+21},smallBold,sup?ink:muted,one);textW(dc,!sup?i18n::text(L"이 게임에서는 쓸 수 없음"):p==0?i18n::text(about[0]):!o?i18n::text(L"게임 기본"):i18n::text(about[p]),{r.left+36,r.top+20,right,r.top+37},captionFont,sel?RGB(190,206,244):muted,one);}}
     boxW(dc,{24,538,828,598},rowFill,line,14);}
 void paint(HDC dc){
     RECT pr;GetClientRect(page,&pr);
@@ -997,7 +998,9 @@ void runtimeFound(RuntimeFind* j){runtimeJob=false;bool go=applyAfterRuntime;app
 // ---- Editor (view 2).
 void openEditor(){auto* g=current();if(!g)return;edit=custom(*g);view=2;apxChanged();hoverKnob=-1;status.clear();layout();}
 int knobAt(POINT p){for(size_t i=0;i<dlssnr::knobs().size();i++){RECT r=knobRow((int)i);r.left-=8;r.right+=4;if(PtInRect(&r,p))return (int)i;}return -1;}
-void setKnob(int i,int x){auto& k=dlssnr::knobs()[i];double v=k.lo+(std::clamp(x,trackL,trackR)-trackL)*(k.hi-k.lo)/(trackR-trackL);edit.v[i]=dlssnr::clampTo(k,v);apxChanged();InvalidateRect(page,nullptr,FALSE);}
+void setKnob(int i,int x){auto& k=dlssnr::knobs()[i];double v=k.lo+(std::clamp(x,trackL,trackR)-trackL)*(k.hi-k.lo)/(trackR-trackL);if(k.step<.05)v=std::round(v*20)/20; /* dragging moves in steps of 5 %, − + and the wheel in 1 % */edit.v[i]=dlssnr::clampTo(k,v);apxChanged();InvalidateRect(page,nullptr,FALSE);}
+int knobPartAt(int i,POINT p){for(int part=0;part<3;part++){RECT b=knobPart(i,part);if(PtInRect(&b,p))return part;}return -1;}
+void nudge(int i,int part){auto& k=dlssnr::knobs()[i];edit.v[i]=part==0?k.def:dlssnr::clampTo(k,edit.v[i]+(part==1?-k.step:k.step));apxChanged();InvalidateRect(page,nullptr,FALSE);}
 void editorCommand(int id){auto* g=current();if(!g)return;apxChanged();
     if(id==330||id==331){edit.preset=id==330?1:2;layout();}
     else if(id==332){edit.autoMask=!edit.autoMask;layout();}
@@ -1055,14 +1058,15 @@ void command(int id){if(id>=420&&id<=425){tuneSetTab(id-420);return;}if(id>=380&
         preset=dlss::Preset::Original;savePreset(*g,preset);loadShots();layout();setStatus(i18n::text(L"BlueAsh가 바꾼 게임 파일은 없습니다. 원본으로 저장했습니다. 게임 안 설정에서 DLSS 5를 끄세요."));}}
 LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     if(page&&(view==6||(msg>=WM_APP+210&&msg<=WM_APP+215)||(msg==WM_TIMER&&wp==14))&&tuneHandle(h,msg,wp,lp))return 0;
-    if(((msg>=WM_APP+168&&msg<=WM_APP+176)||(msg==WM_TIMER&&(wp==6||wp==12||wp==13)))&&page&&perfMessage(msg,wp,lp))return 0;
+    if(((msg>=WM_APP+168&&msg<=WM_APP+177)||(msg==WM_TIMER&&(wp==6||wp==12||wp==13)))&&page&&perfMessage(msg,wp,lp))return 0;
     switch(msg){
     case WM_CREATE:{page=h;view=0;pick=-1;optMode=mainPage==15;if(optMode){view=6;}showHidden=false;working=false;status.clear();
         WNDCLASSW wc={};wc.lpfnWndProc=viewerProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BlueAshCompare";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.style=CS_DBLCLKS;RegisterClassW(&wc);
         viewer=CreateWindowExW(0,L"BlueAshCompare",L"",WS_CHILD|WS_CLIPSIBLINGS,viewerRect.left,viewerRect.top,viewerRect.right-viewerRect.left,viewerRect.bottom-viewerRect.top,h,nullptr,wc.hInstance,nullptr);
         WNDCLASSW sc={};sc.lpfnWndProc=stageProc;sc.hInstance=wc.hInstance;sc.lpszClassName=L"BlueAshCarousel";sc.hCursor=LoadCursor(nullptr,IDC_HAND);RegisterClassW(&sc);
         stage=CreateWindowExW(0,L"BlueAshCarousel",L"",WS_CHILD|WS_CLIPSIBLINGS,stageRect.left,stageRect.top,stageRect.right-stageRect.left,stageRect.bottom-stageRect.top,h,nullptr,wc.hInstance,nullptr);
-        tab=0;pageButton(h,i18n::text(L"‹ 게임 목록"),676,18,140,300);pageButton(h,i18n::text(L"‹ 뒤로"),676,18,140,301);
+        // 윈도우 최적화 shows none of the buttons of the graphics pages: making those 80 windows took most of the 0.1 s it needed to open.
+        if(!optMode){tab=0;pageButton(h,i18n::text(L"‹ 게임 목록"),676,18,140,300);pageButton(h,i18n::text(L"‹ 뒤로"),676,18,140,301);
         pageButton(h,i18n::text(L"실시간 화면"),36,354,110,340);pageButton(h,i18n::text(L"저장한 화면과 비교"),152,354,150,341);pageButton(h,i18n::text(L"정확 비교"),308,354,130,342);
         pageButton(h,i18n::text(L"미리보기(예상)"),414,354,130,345);pageButton(h,i18n::text(L"지금 화면 저장"),548,354,130,343);pageButton(h,i18n::text(L"일시정지"),686,354,130,344);
         pageButton(h,i18n::text(L"DLSS 5 런타임 가져오기"),36,556,180,316);pageButton(h,i18n::text(L"실제 전후 캡처"),224,556,120,317);pageButton(h,i18n::text(L"게임 실행"),352,556,100,312);
@@ -1075,12 +1079,12 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         for(int id:{371,372}){SendDlgItemMessageW(h,id,CB_SETCURSEL,0,0);SendDlgItemMessageW(h,id,CB_SETITEMHEIGHT,(WPARAM)-1,30);SendDlgItemMessageW(h,id,CB_SETITEMHEIGHT,0,28);}
         pageButton(h,i18n::text(L"화질 향상"),36,28,120,350);pageButton(h,i18n::text(L"프레임 설정"),162,28,120,351);pageButton(h,i18n::text(L"성능 분석"),288,28,120,352);pageButton(h,i18n::text(L"캐러셀"),560,28,124,353);pageButton(h,i18n::text(L"전체 보기"),692,28,124,358);
         pageButton(h,L"‹",40,172,44,356);pageButton(h,L"›",768,172,44,357);pageButton(h,L"",286,470,130,354);pageButton(h,i18n::text(L"적용하기"),436,470,130,355,true);
-        {const wchar_t* chip[]={i18n::text(L"끔"),L"60 FPS",L"90 FPS",L"120 FPS",L"144 FPS",L""};for(int i=0;i<6;i++)pageButton(h,chip[i],36+i*130,466,122,360+i);}perfCreate(h);tuneCreate(h);
-        pageButton(h,L"A",646,62,56,330);pageButton(h,L"B",710,62,56,331);pageSwitch(h,i18n::text(L"자동 마스크"),panelL,428,panelR-panelL,32,332);
+        {const wchar_t* chip[]={i18n::text(L"끔"),L"60 FPS",L"90 FPS",L"120 FPS",L"144 FPS",L""};for(int i=0;i<6;i++)pageButton(h,chip[i],36+i*130,466,122,360+i);}}perfCreate(h);tuneCreate(h);if(!optMode){
+        pageButton(h,L"A",704,18,56,330);pageButton(h,L"B",768,18,56,331);pageSwitch(h,i18n::text(L"자동 마스크"),panelL+16,468,panelR-panelL-32,32,332);
         pageButton(h,i18n::text(L"가져오기"),36,556,120,335);pageButton(h,i18n::text(L"내보내기"),164,556,120,336);pageButton(h,i18n::text(L"기본값으로"),292,556,130,334);
-        pageButton(h,i18n::text(L"닫기"),560,556,120,337);pageButton(h,i18n::text(L"저장"),696,556,120,333,true);
+        pageButton(h,i18n::text(L"닫기"),572,556,120,337);pageButton(h,i18n::text(L"저장"),704,556,124,333,true);
         // Viewer modes and actions: an icon, the label beside it where it fits (every language), the label as a tooltip.
-        for(auto [id,ic]:std::initializer_list<std::pair<int,wchar_t>>{{345,0xE890},{340,0xE714},{341,0xE8B9},{342,0xE8C8},{343,0xE74E},{344,0xE769},{316,0xE8B5},{317,0xE722},{312,0xE768},{313,0xE70F},{315,0xE7A7},{314,0xE73E},{335,0xE8B5},{336,0xEDE1},{334,0xE72C}}){iconButton(GetDlgItem(h,id),ic);}
+        for(auto [id,ic]:std::initializer_list<std::pair<int,wchar_t>>{{345,0xE890},{340,0xE714},{341,0xE8B9},{342,0xE8C8},{343,0xE74E},{344,0xE769},{316,0xE8B5},{317,0xE722},{312,0xE768},{313,0xE70F},{315,0xE7A7},{314,0xE73E},{335,0xE8B5},{336,0xEDE1},{334,0xE72C}}){iconButton(GetDlgItem(h,id),ic);}}
         if(optMode){checkBox(h,414,optApplied());} /* the switch shows its real state from the first paint, not after the game scan */
         scan();layout();SetTimer(h,1,1000,nullptr);return 0;} // scanning first, so the carousel opens with its skeleton
     case WM_SIZE:{EX=std::max(0,(int)LOWORD(lp)-852);EY=std::max(0,(int)HIWORD(lp)-622);gridCols=std::max(1,(792+EX)/132);gridRows=std::max(1,(412+EY)/206);gridX=36+(784+EX-(gridCols*132-8))/2;
@@ -1092,8 +1096,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_TIMER:if(wp==5){InvalidateRect(h,nullptr,FALSE);if(!flying()){KillTimer(h,5);int dir=flyDir;endFly();if(dir<0){backToList();}else{layout();}}return 0;}
         if(wp==4){bool games0=scanning&&games.empty(),shots=shotJob&&mode==3&&!apxSrcBmp&&viewer&&IsWindowVisible(viewer);if(!games0&&!shots){KillTimer(h,4);}
             if(games0){InvalidateRect(h,nullptr,FALSE);if(stage&&IsWindowVisible(stage)){InvalidateRect(stage,nullptr,FALSE);}}if(shots){InvalidateRect(viewer,nullptr,FALSE);}return 0;} /* skeletons while games or screenshots load */
-        if(wp==3){if(mode!=3)KillTimer(h,3);else if(apxDirty)apxRefresh();return 0;}if(wp==1){live=nvml.read();if(view>=1)manageLive();else if(gameUp||livecap.running())stopLive();if(mode==1&&baseBmp&&liveBmp)liveSame=sameScene(baseBmp,liveBmp);
-        if(view==2)InvalidateRect(h,nullptr,FALSE);else if(view==1){inval({506,252,828,526});}} /* only the readings */return 0;
+        if(wp==3){if(mode!=3)KillTimer(h,3);else if(apxDirty)apxRefresh();return 0;}if(wp==1){if(view==6){return 0;}live=nvml.read();if(view>=1)manageLive();else if(gameUp||livecap.running())stopLive();if(mode==1&&baseBmp&&liveBmp)liveSame=sameScene(baseBmp,liveBmp);
+        if(view==2)InvalidateRect(h,nullptr,FALSE);else if(view==1){inval({506,82,828,254});inval({36,496,490,534});}} /* only the readings */return 0;
     case WM_APP+190:{auto* r=(std::vector<dlsslib::Game>*)lp;auto* g=(std::wstring*)wp;std::wstring was=pick>=0&&pick<(int)games.size()?games[pick].e.dir:L"";games=*r;gpu=*g;delete r;delete g;scanning=false;buildList();fetchCovers();fetchLogos();if(GetFileAttributesW(runtimePath().c_str())==INVALID_FILE_ATTRIBUTES){findRuntime(false);}
         pick=-1;for(int i=0;i<(int)games.size();i++)if(!was.empty()&&games[i].e.dir==was&&games[i].v.status!=dlss::Status::Blocked)pick=i;if(pick<0)view=0;
         {int n=(int)listed().size();carIdx=n?std::clamp(carIdx,0,n-1):0;carPos=carTarget=carIdx;}if(view==0){pick=-1;}if(optMode){optPick();}layout();
@@ -1112,12 +1116,13 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(view==3&&!bigView){if(flying()){return 0;}int i=hubAt(p);if(i>=0)enterHub(i);return 0;}
         if(view==0&&!bigView&&gridMode){auto ok=listed();
             {if(PtInRect(&searchRect,q)&&!showHidden){HWND e=GetDlgItem(h,370);ShowWindow(e,SW_SHOW);SetFocus(e);inval(searchRect);return 0;}if(PtInRect(&summaryRect,q)){showHidden=!showHidden;layout();return 0;}if(showHidden)return 0;int i=gridAt(p);if(i==-2)command(320);else if(i>=0)open(i);return 0;}}
-        else if(view==2&&!bigView){int k=knobAt(q);if(k>=0&&q.x>=trackL-10&&q.x<=trackR+10){dragKnob=k;SetCapture(h);setKnob(k,q.x);}}
+        else if(view==2&&!bigView){int k=knobAt(q),part=k<0?-1:knobPartAt(k,q);if(part>=0){nudge(k,part);}else if(k>=0&&q.y>=knobRow(k).top+22&&q.x>=trackL-10&&q.x<=trackR+10){dragKnob=k;SetCapture(h);setKnob(k,q.x);}}
         else if(auto* g=current();g&&(view==1||bigView))for(int i=0;i<5;i++){ // preset cards: the big row, the detail view's row, or the first screen's right panel
             if((view==0&&!verified(*g))||(bigView&&view==2)){break;}RECT r=bigView?bigPreset(i):presetRect(i);if(PtInRect(&r,bigView?p:q)){if(!presetOk(*g,(dlss::Preset)i)){setStatus(i18n::text(L"이 프리셋은 이 게임에서 지원하지 않습니다."),true);return 0;}
             preset=(dlss::Preset)i;status.clear();loadShots();apxChanged();if(mode==3){apxRefresh();}layout();if(bigView){InvalidateRect(h,nullptr,FALSE);}if(i==4&&opti(*g)&&!bigView&&GetFileAttributesW((gameDir(*g)+L"\\custom.txt").c_str())==INVALID_FILE_ATTRIBUTES)openEditor();return 0;}}
         return 0;}
-    case WM_MOUSEWHEEL:if(view==0&&stage&&IsWindowVisible(stage)){turn(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);}
+    case WM_MOUSEWHEEL:if(view==2&&!bigView){POINT p={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))};ScreenToClient(h,&p);int k=knobAt(unW(p));if(k>=0)nudge(k,GET_WHEEL_DELTA_WPARAM(wp)>0?2:1);return 0;}
+        if(view==0&&stage&&IsWindowVisible(stage)){turn(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1);}
         else if(view==0&&gridMode&&!showHidden){int rows=((int)gridList().size()+gridCols)/gridCols,top=std::clamp(gridTop+(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1),0,std::max(0,rows-gridRows));if(top!=gridTop){gridTop=top;InvalidateRect(h,nullptr,FALSE);}}
         return 0;
     case WM_MOUSELEAVE:if(pcMouse({},false))return 0;
@@ -1126,7 +1131,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(LOWORD(lp)==HTCLIENT&&view==3){POINT c;GetCursorPos(&c);ScreenToClient(h,&c);if(hubAt(c)>=0){SetCursor(LoadCursor(nullptr,IDC_HAND));return TRUE;}}break;
     case WM_MOUSEMOVE:if(pcMouse({((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))},true))return 0;
         if(view==3){POINT c={((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))};int i=hubAt(c);if(i!=hubHover){for(int k:{hubHover,i}){if(k>=0){RECT r=hubCard(k);InvalidateRect(h,&r,FALSE);}}hubHover=i;TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}return 0;}
-        if(view==2&&!bigView){POINT p=unW({((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))});if(dragKnob>=0)setKnob(dragKnob,p.x);int k=knobAt(p);if(k!=hoverKnob){hoverKnob=k;InvalidateRect(h,nullptr,FALSE);}}return 0;
+        if(view==2&&!bigView){POINT p=unW({((int)(short)LOWORD(lp)),((int)(short)HIWORD(lp))});if(dragKnob>=0)setKnob(dragKnob,p.x);int k=knobAt(p),part=k<0?-1:knobPartAt(k,p);if(k!=hoverKnob||part!=hoverPart){hoverKnob=k;hoverPart=part;InvalidateRect(h,nullptr,FALSE);}}return 0;
     case WM_LBUTTONUP:if(pcButton({},false))return 0;
         if(dragKnob>=0){dragKnob=-1;ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}return 0;
     case WM_COMMAND:if(LOWORD(wp)==370&&HIWORD(wp)==EN_KILLFOCUS){HWND e=(HWND)lp;if(!GetWindowTextLengthW(e)){ShowWindow(e,SW_HIDE);inval(searchRect);}return 0;}
@@ -1136,7 +1141,7 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     // Painted once (WM_PAINT), not also on erase; only the invalid part is drawn and copied (the whole page used to be
     // drawn twice for every small change, e.g. the GPU numbers once a second).
     case WM_ERASEBKGND:return 1;
-    case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);RECT u=ps.rcPaint;
+    case WM_PAINT:{SLOW("pagePaint",view);PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);RECT u=ps.rcPaint;
         if(perfChartFrame(dc,r,u)){EndPaint(h,&ps);return 0;}
         if(flyStart>0&&flyBase&&flyFrame&&view==3){
             HDC f=CreateCompatibleDC(dc),b=CreateCompatibleDC(dc);auto of=SelectObject(f,flyFrame),ob=SelectObject(b,flyBase);BitBlt(f,0,0,r.right,r.bottom,b,0,0,SRCCOPY);paintHub(f);
@@ -1149,14 +1154,14 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         // a whole-page bitmap made that 13 ms at full screen), shifted so the page still draws in page coordinates.
         HDC mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,std::max(1L,u.right-u.left),std::max(1L,u.bottom-u.top));auto old=SelectObject(mem,bmp);SetViewportOrgEx(mem,-u.left,-u.top,nullptr);
         IntersectClipRect(mem,u.left,u.top,u.right,u.bottom);POINT o={};MapWindowPoints(h,win,&o,1);
-        if(!copyBackdrop(mem,r,o)){FillRect(mem,&r,backgroundBrush);}paint(mem);
+        if(!copyBackdrop(mem,r,o)){FillRect(mem,&r,backgroundBrush);}{slowSums();paint(mem);slowSums();}
         SetViewportOrgEx(mem,0,0,nullptr);BitBlt(dc,u.left,u.top,u.right-u.left,u.bottom-u.top,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bmp);DeleteDC(mem);EndPaint(h,&ps);
 #ifdef FLYLOG
         {static double last=0;FILE* lf=_wfopen(L"C:\\Users\\Public\\pagelog.txt",L"a");if(lf){fprintf(lf,"%.1f %.1f\n",t0-last,nowMs()-t0);fclose(lf);}last=t0;}
 #endif
         return 0;}
     case WM_CTLCOLORSTATIC:return pageStatic(wp,lp);
-    case WM_DRAWITEM:drawButton((DRAWITEMSTRUCT*)lp);return TRUE;
+    case WM_DRAWITEM:if(((DRAWITEMSTRUCT*)lp)->CtlID>=420&&((DRAWITEMSTRUCT*)lp)->CtlID<=425)tuneTabDraw((DRAWITEMSTRUCT*)lp);else drawButton((DRAWITEMSTRUCT*)lp);return TRUE;
     case WM_DESTROY:scanning=false;applyAfterRuntime=false; /* a scan cut short by leaving: its result went to this window; the next page scans again */KillTimer(h,1);KillTimer(h,3);KillTimer(h,5);endFly();perfDestroy();apxReset();home.clear();rawPlaced.clear();EX=EY=0;mode=3;carDrag=false;for(auto& c:cards)delete c.second;cards.clear();bigCards.clear();for(auto& c:thumbs)delete c.second;thumbs.clear();stopLive();drop(baseBmp);page=nullptr;viewer=nullptr;scanning=false;drop(cmp.a);drop(cmp.b);for(auto& c:covers)delete c.second;covers.clear();for(auto& c:logos)delete c.second;logos.clear();return 0;
     }return DefWindowProcW(h,msg,wp,lp);}
 }

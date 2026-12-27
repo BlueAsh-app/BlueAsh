@@ -38,10 +38,10 @@ struct RaidWatch {
     HWND dialog=nullptr;
     unsigned loudness=70,lead=1; // lead: seconds before the deployment the alert sounds (1..10, RaidLead)
     std::vector<unsigned char> wav;
-    ULONGLONG soundUntil=0,nextDiscovery=0,nextSessionScan=0;std::wstring session;
+    ULONGLONG soundUntil=0,nextDiscovery=0;std::wstring session;
     void discoverMissing(){
         // A saved folder can be another install (played on Steam, now the BSG launcher): follow the running game.
-        auto live=raidpaths::running();
+        auto live=tarkovProcess()?raidpaths::running():std::wstring();
         if(!live.empty()&&_wcsicmp(live.c_str(),folder.c_str())){folder=live;session.clear();reset();status=i18n::text(L"로그 폴더를 자동으로 찾았습니다.");saveString(configPath,L"RaidLogs",folder);showStatus();return;}
         if(raidpaths::directory(folder))return;
         auto found=raidpaths::discover();
@@ -59,7 +59,7 @@ struct RaidWatch {
     void reset(){capture.stop();unsigned token=deployment.token+1;deployment={};deployment.token=token;captureRetry=0;auto pmc=context.pmc;context=raid::Context{};context.pmc=pmc;publishRaidContext(context);file.clear();offset=0;baseline=true;streams.clear();bytesRead=0;readFailures=0;lastAlert=0;lastRead=i18n::text(L"아직 없음");lastEvent=i18n::text(L"아직 없음");FILETIME t;GetSystemTimeAsFileTime(&t);startedAt=number(t);}
     static std::wstring clock(){SYSTEMTIME t;GetLocalTime(&t);wchar_t b[32];swprintf(b,32,L"%02u:%02u:%02u",t.wHour,t.wMinute,t.wSecond);return b;}
     std::wstring diagnostics(){
-        std::wstring d=i18n::text(L"BlueAsh 2.38.2\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
+        std::wstring d=i18n::text(L"BlueAsh 2.38.3\r\n알림: ")+std::wstring(enabled?L"ON":L"OFF")+i18n::text(L" / 볼륨: ")+std::to_wstring(loudness)+L"\r\nLogs: "+folder+
             i18n::text(L"\r\n상태: ")+status+i18n::text(L"\r\n최근 읽기: ")+lastRead+i18n::text(L" / 신규 읽은 바이트: ")+std::to_wstring(bytesRead)+i18n::text(L" / 읽기 오류: ")+std::to_wstring(readFailures)+
             i18n::text(L"\r\n최근 알림: ")+lastEvent+i18n::text(L"\r\n감시 파일 수: ")+std::to_wstring(streams.size());
         for(const auto& entry:streams)d+=L"\r\n"+entry.first+L" ["+std::to_wstring(entry.second.offset)+L" / "+std::to_wstring(entry.second.size)+L"]";
@@ -142,10 +142,10 @@ struct RaidWatch {
         // The auto-started map helper and the server badge (server_badge.h) need raid context even when the sound alert is off.
         if(!enabled&&!serverBadgeOn&&!companionEnabled()&&!(companionProcess&&WaitForSingleObject(companionProcess,0)==WAIT_TIMEOUT)){showStatus();return;}
         if(!raidpaths::directory(folder)){status=i18n::text(L"로그 폴더를 기다리는 중 · 자동 찾기나 직접 선택을 눌러 주세요.");showStatus();return;}
-        // The Logs folder holds hundreds of past sessions: walk all of it only every 10 s to find the newest
-        // session, and list just that session's folder on the other ticks (this walk was most of the exe's CPU).
-        std::vector<Candidate> files;ULONGLONG tick=GetTickCount64();
-        if(session.empty()||tick>=nextSessionScan||!raidpaths::directory(session)){nextSessionScan=tick+10000;scan(folder,2,files);}else scan(session,0,files);
+        // The Logs folder holds hundreds of past sessions: proc_watch.h walks it on its own thread every 10 s for the newest
+        // one, and here only that session's folder is listed.
+        std::vector<Candidate> files;if(!procs::newestSession(folder,session)){return;}
+        if(!session.empty())scan(session,0,files);
         if(files.empty()){session.clear();status=i18n::text(L"게임 로그를 기다리는 중 · 타르코프를 실행하면 시작합니다.");showStatus();baseline=false;return;}
         std::sort(files.begin(),files.end(),[](const Candidate& a,const Candidate& b){return a.created>b.created||(a.created==b.created&&a.path>b.path);});
         session=raidpaths::parent(files.front().path);
@@ -201,13 +201,13 @@ LRESULT CALLBACK raidProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         // On/off is the switch on 게임별 기능; this page holds where the logs are and how loud the alert is.
         pageLabel(h,i18n::text(L"게임 로그 폴더"),24,28,688,28,2);
         pageLabel(h,i18n::text(L"로그로 감시를 시작하고 배치 화면의 카운트다운이 정한 시간만큼 남으면 알립니다."),24,60,688,24,1);
-        addSetting(h,L"EDIT",raidWatch.folder.c_str(),WS_BORDER|ES_READONLY|ES_AUTOHSCROLL,24,94,420,34,71);
-        pageButton(h,i18n::text(L"자동 찾기"),456,91,120,77);
+        addSetting(h,L"EDIT",raidWatch.folder.c_str(),WS_BORDER|ES_READONLY|ES_AUTOHSCROLL,24,94,380,34,71);
+        pageButton(h,i18n::text(L"자동 찾기"),416,91,160,77);
         pageButton(h,i18n::text(L"직접 선택"),588,91,124,72);
         // When: how many seconds before the deployment (the countdown on the deployment screen) the alert sounds.
         pageLabel(h,i18n::text(L"알림 시점"),24,144,688,28,2);
         {HWND cb=addSetting(h,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,24,174,200,320,82);for(int i=1;i<=10;i++){wchar_t t[64];swprintf(t,64,i18n::text(L"출격 %d초 전"),i);SendMessageW(cb,CB_ADDSTRING,0,(LPARAM)t);}SendMessageW(cb,CB_SETCURSEL,raidWatch.lead-1,0);}
-        pageLabel(h,i18n::text(L"게임이 배치 카운트다운을 그보다 짧게 보여 주면 보이는 즉시 울립니다."),240,178,472,28,1);
+        pageLabel(h,i18n::text(L"게임이 배치 카운트다운을 그보다 짧게 보여 주면 보이는 즉시 울립니다."),240,178,472,40,1);
         pageLabel(h,i18n::text(L"알림 볼륨"),24,220,688,28,2);
         // Volume: speaker icon and a slider (the number shows while it moves), then a sound test.
         addSetting(h,L"BlueAshLevel",L"",WS_TABSTOP,24,244,500,46,73);levelSet(h,73,(int)raidWatch.loudness);

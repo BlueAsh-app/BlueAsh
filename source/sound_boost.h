@@ -10,10 +10,11 @@
 // Stopping (switch off, PUBG closed, BlueAsh closed) fades out, then unmutes PUBG. If anything fails or the chain
 // reports a bad sample, the output goes silent first, then PUBG is unmuted (its own sound comes back at its own level;
 // no volume is ever raised). A crash leaves PUBG muted, never loud: the registry mark SoundBoostMuted makes the next
-// BlueAsh start (or the uninstaller, --sound-restore) unmute it.
+// BlueAsh start (or the uninstaller, --sound-restore) unmute it, and any later PUBG start gets a leftover 0.1 % volume back (sbvol).
 // Registry: SoundBoost (1 = on), SoundBoostPreset (0 밸런스 / 1 발소리 집중 / 3 사용자 지정; an old 2 reads as 0), SoundBoostSeen (NEW checked),
 // SoundBoostCustom (사용자 지정: six gains, 압축 강도, 조용한 소리 키우기, comma-separated).
 #include "sound_dsp.h"
+#include "sound_volume.h"
 #include <audioclient.h>
 namespace soundboost {
 enum St {Off,Waiting,Applying,Applied,Failed};
@@ -47,21 +48,23 @@ bool isPubg(DWORD pid){if(!pid)return false;if(testPid())return pid==testPid();H
 // "Muting" is ducking: Windows 11 build 26300 hands a muted session's loopback over as silence (measured: -43 dB before,
 // -140 dB after SetMute), but a lowered volume comes through scaled exactly (volume x0.001 = -60.0 dB). So PUBG's session
 // goes to its own volume x duckBy (inaudible) and the engine multiplies the capture back by 1/duckBy: the level the player
-// had set. duckOrig: the volume before (also in SoundBoostVolume for a crash). A session found not ducked (new, or the
-// player moved its slider) is ducked again from its current volume.
-const float duckBy=.001f;float duckOrig=-1;
+// had set. The mixer's smallest step is 1 %, so a volume at or under 0.15 % can only be ours (see sbvol): what it was before is
+// that volume / duckBy. Nothing has to be remembered, and an output that was unplugged while PUBG was ducked (Windows keeps
+// 0.1 % for PUBG on each output) gets its own level back the next time PUBG plays there.
+const float duckBy=sbvol::by;
+// The ducked sessions themselves, held by the engine thread only. PUBG closing takes its session out of the list while Windows
+// remembers the last volume (0.1 %) for the next start: PUBG without BlueAsh was then silent. The held object still takes the
+// original volume after PUBG is gone, and Windows remembers that one (measured with a stand-in player: starts at 0.001 / 0.7).
+std::vector<ISimpleAudioVolume*> held;
+void dropHeld(){for(auto* v:held)v->Release();held.clear();}
+bool oldMute=false; // a crash mark from a build that muted (before 2.34.2): that mute is taken off once
 HRESULT duck(ISimpleAudioVolume* v,bool on){float c=1;if(FAILED(v->GetMasterVolume(&c)))return E_FAIL;
-    // Windows remembers a ducked volume after PUBG closes: a session already at saved*duckBy is ours, its original stays saved
-    // (taking c as the original made the 0.1% permanent after a crash).
-    if(on&&duckOrig<0){float saved=(float)_wtof(regString(configPath,L"SoundBoostVolume").c_str());if(saved>0&&c<=saved*duckBy*1.5f+1e-7f){duckOrig=saved;return S_OK;}}
-    if(on){if(duckOrig<0||c>duckOrig*duckBy*1.5f+1e-7f){duckOrig=c;wchar_t b[32];swprintf(b,32,L"%g",c);saveString(configPath,L"SoundBoostVolume",b);}else return S_OK;return v->SetMasterVolume(duckOrig*duckBy,nullptr);}
-    float o=duckOrig>=0?duckOrig:(float)_wtof(regString(configPath,L"SoundBoostVolume").c_str());BOOL m=FALSE;
-    if(regString(configPath,L"SoundBoostVolume").empty()){v->GetMute(&m);return m?v->SetMute(FALSE,nullptr):S_OK;} /* left by a build that muted */
-    return o>0&&c<=o*duckBy*1.5f+1e-7f?v->SetMasterVolume(o,nullptr):S_OK;}
+    if(!on&&oldMute){BOOL m=FALSE;v->GetMute(&m);if(m)v->SetMute(FALSE,nullptr);}
+    float w=on?sbvol::ducked(c):sbvol::original(c);return w==c?S_OK:v->SetMasterVolume(w,nullptr);}
 // Ducks (or restores) every PUBG session on every active output. Returns how many it found; dev: the id of the output
 // the active one is on (that is where BlueAsh plays the processed sound).
 int muteGame(bool mute,std::wstring* dev=nullptr,bool apply=true){ // apply false: only find the sessions and their output
-    int found=0;Com<IMMDeviceEnumerator> en;
+    int found=0;std::vector<ISimpleAudioVolume*> ducked;Com<IMMDeviceEnumerator> en;
     if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)en.out())))return 0;
     Com<IMMDeviceCollection> all;if(FAILED(en->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,all.out())))return 0;UINT n=0;all->GetCount(&n);
     for(UINT i=0;i<n;i++){Com<IMMDevice> d;if(FAILED(all->Item(i,d.out())))continue;Com<IAudioSessionManager2> m;if(FAILED(d->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,(void**)m.out())))continue;
@@ -72,13 +75,14 @@ int muteGame(bool mute,std::wstring* dev=nullptr,bool apply=true){ // apply fals
 #ifdef BLUEASH_TT
             skip=mute&&getenv("BLUEASH_SOUND_NOMUTE"); // test builds: see whether loopback carries a sound that is not muted
 #endif
-            if(skip||!apply||SUCCEEDED(duck(v.p,mute))){found++;AudioSessionState st=AudioSessionStateInactive;sc->GetState(&st);
+            if(skip||!apply||SUCCEEDED(duck(v.p,mute))){found++;if(mute&&apply&&!skip){v.p->AddRef();ducked.push_back(v.p);}AudioSessionState st=AudioSessionStateInactive;sc->GetState(&st);
                 if(dev&&(dev->empty()||st==AudioSessionStateActive)){LPWSTR id=nullptr;if(SUCCEEDED(d->GetId(&id))&&id){*dev=id;CoTaskMemFree(id);}}}}}
+    if(!ducked.empty()){dropHeld();held=ducked;}
     return found;}
 // After a crash: the mark says PUBG may still be muted by BlueAsh.
-// PUBG closed: no session to give the volume back to, so the saved original and the mark stay until PUBG plays again.
-int unduck(){int f=muteGame(false);duckOrig=-1;if(f>0)saveString(configPath,L"SoundBoostVolume",L"");return f;}
-void restoreMark(){if(regString(configPath,L"SoundBoostMuted")!=L"1")return;if(unduck()>0||regString(configPath,L"SoundBoostVolume").empty())saveString(configPath,L"SoundBoostMuted",L"0");}
+// PUBG closed: its session is no longer listed, the held one takes the volume back.
+int unduck(){int f=muteGame(false);for(auto* v:held)if(SUCCEEDED(duck(v,false)))f++;dropHeld();return f;}
+void restoreMark(){if(regString(configPath,L"SoundBoostMuted")!=L"1")return;oldMute=true;if(unduck()>0)saveString(configPath,L"SoundBoostMuted",L"0");oldMute=false;}
 
 // ---- process loopback activation (as the old plane-sound alert did it) ---------------------------------------------
 struct LoopParams {int type=1;DWORD pid=0;int mode=0;}; // PROCESS_LOOPBACK, include the process tree
@@ -109,7 +113,7 @@ void run(DWORD pid){
      SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_TIME_CRITICAL);
      std::wstring devId;Com<IMMDeviceEnumerator> en;sbdsp::Chain chain;int seenVer=customVer;chain.setCustom(sbdsp::customPreset(custom()));chain.setPreset(wantPreset);UINT32 renFrames=0,keepFrames=48000*40/1000;
      auto openRender=[&]()->HRESULT{if(ren.p){ren->Stop();ren.p->Release();ren.p=nullptr;}if(rc.p){rc.p->Release();rc.p=nullptr;}
-        std::wstring want;muteGame(muted,&want,muted);Com<IMMDevice> d;HRESULT hr=!want.empty()?en->GetDevice(want.c_str(),d.out()):E_FAIL;if(FAILED(hr))hr=en->GetDefaultAudioEndpoint(eRender,eConsole,d.out());if(FAILED(hr))return hr;
+        std::wstring want;muteGame(muted,&want);Com<IMMDevice> d;HRESULT hr=!want.empty()?en->GetDevice(want.c_str(),d.out()):E_FAIL;if(FAILED(hr))hr=en->GetDefaultAudioEndpoint(eRender,eConsole,d.out());if(FAILED(hr))return hr;
         hr=d->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,(void**)ren.out());if(FAILED(hr))return hr;WAVEFORMATEX f=floatFormat();
         hr=ren->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,400000,0,&f,nullptr);if(FAILED(hr))return hr;
         hr=ren->GetBufferSize(&renFrames);
@@ -135,7 +139,7 @@ void run(DWORD pid){
      // 2. the output, then 3. PUBG muted (only now: the processed sound is ready to take over)
      if(SUCCEEDED(hr)){hr=openRender();if(FAILED(hr))fail=i18n::text(L"출력 장치를 열지 못했습니다")+(L" ("+hrtext(hr)+L")");}
      ULONGLONG lastCheck=0,reopenWindow=GetTickCount64(),stopAt=0;int reopens=0;std::vector<float> buf;bool stopping=false;
-     ULONGLONG heardAt=0,soundSince=0,mutedAt=0;double after=0;bool verifying=false;int verifyFails=0;
+     sbvol::Gain gain;ULONGLONG heardAt=0,soundSince=0,mutedAt=0;double after=0;bool verifying=false;int verifyFails=0;
      if(SUCCEEDED(hr)){state=Applying;} // the chain stays silent (fade 0) until PUBG is muted: never both sounds at once
      while(SUCCEEDED(hr)){
         HANDLE w[]={stopEvent,capEvent};DWORD r=WaitForMultipleObjects(2,w,FALSE,50);
@@ -146,8 +150,8 @@ void run(DWORD pid){
         // after muting, the loopback must still carry sound (measured 0.8-1.6 s after, past the mute's own fade); on Windows builds that silence a muted session's loopback, give the sound back
         if(verifying&&now-mutedAt>1600){verifying=false;if(after<=0){ /* PUBG may just have gone quiet (lobby, loading): give the sound back and try again; three misses in a row = this Windows really silences it */
             if(++verifyFails>=3){muteSilenced=true;fail=i18n::text(L"이 Windows에서는 음소거한 배그 소리를 받을 수 없어 적용하지 않았습니다");break;}chain.enable(false);unduck();muted=false;saveString(configPath,L"SoundBoostMuted",L"0");heardAt=soundSince=0;}else verifyFails=0;}
-        if(now-lastCheck>=1000){lastCheck=now;std::wstring d;int n=stopping?0:muteGame(muted,&d,muted);
-            if(n>0&&!muted&&!stopping&&heardAt&&now-heardAt<400&&now-soundSince>=1000){saveString(configPath,L"SoundBoostMuted",L"1");muteGame(true);muted=true;mutedAt=now;verifying=true;after=0;chain.enable(true);} // mute only once PUBG's sound is seen, so the check below means something
+        if(now-lastCheck>=1000){lastCheck=now;std::wstring d;int n=stopping?0:muteGame(muted,&d);
+            if(n>0&&!muted&&!stopping&&heardAt&&now-heardAt<400&&now-soundSince>=1000){saveString(configPath,L"SoundBoostMuted",L"1");muteGame(true);muted=true;mutedAt=now;gain=sbvol::Gain();verifying=true;after=0;chain.enable(true);} // mute only once PUBG's sound is seen, so the check below means something
             if(n>0&&muted&&!verifying&&state==Applying){state=Applied;setInfo(L"");}
             if(n==0&&!stopping&&state==Applied)state=Applying; // PUBG closed its stream (it may open another): keep waiting
             if(!d.empty()&&d!=devId&&!stopping){if(now-reopenWindow>60000){reopenWindow=now;reopens=0;}if(++reopens>5){fail=i18n::text(L"출력 장치가 계속 바뀌어 멈췄습니다");break;}
@@ -161,9 +165,13 @@ void run(DWORD pid){
              static double ce=0,cn=0;static ULONGLONG lt=0;ce+=e;cn+=frames;if(const char* lg=getenv("BLUEASH_SOUND_LOG"))if(now-lt>=500){lt=now;if(FILE* f=fopen(lg,"a")){fprintf(f,"%llu muted=%d state=%d in=%.1fdB silentflag=%d\n",now,muted?1:0,state.load(),cn?10*std::log10(ce/cn/2+1e-14):-140,(flags&AUDCLNT_BUFFERFLAGS_SILENT)?1:0);fclose(f);}ce=cn=0;}
 #endif
             }
-            /* ducked: back to the player's level. A block louder than a ducked session can be (the volume still ramping down, a new session) is never amplified: silence instead */
-            if(muted){float pk=0;for(float v:buf)pk=std::max(pk,std::fabs(v));if(pk>duckBy*1.5f)std::fill(buf.begin(),buf.end(),0.f);else for(float& v:buf)v/=duckBy;}
+            if(muted)gain.apply(buf.data(),frames,now-mutedAt); // ducked: back to the player's level
             if(!chain.process(buf.data(),frames)){fail=i18n::text(L"소리 처리 중 이상 값이 감지되어 원래 소리로 되돌렸습니다");hr=E_FAIL;break;}
+            if(muted&&gain.silent(buf.data(),frames)){fail=i18n::text(L"소리 처리 중 이상 값이 감지되어 원래 소리로 되돌렸습니다");hr=E_FAIL;break;} // PUBG plays, nothing comes out: its own sound back
+            
+#ifdef BLUEASH_TT
+            {static double oe=0,on2=0;static ULONGLONG lt=0;for(float v:buf)oe+=double(v)*v;on2+=frames;if(const char* lg=getenv("BLUEASH_SOUND_LOG"))if(now-lt>=500){lt=now;if(FILE* f=fopen(lg,"a")){fprintf(f,"   out=%.1fdB unscaled=%d\n",10*std::log10(oe/on2/2+1e-14),gain.unscaled?1:0);fclose(f);}oe=on2=0;}}
+#endif
             UINT32 pad=0;HRESULT rh=ren->GetCurrentPadding(&pad);
             if(SUCCEEDED(rh)&&pad<renFrames&&pad<keepFrames){UINT32 room=std::min(frames,renFrames-pad);BYTE* out=nullptr;rh=rc->GetBuffer(room,&out);if(SUCCEEDED(rh)){memcpy(out,buf.data(),size_t(room)*8);rh=rc->ReleaseBuffer(room,0);}}
             if(rh==AUDCLNT_E_DEVICE_INVALIDATED){if(FAILED(openRender())){fail=i18n::text(L"출력 장치가 사라졌습니다");hr=E_FAIL;break;}chain=sbdsp::Chain();chain.setCustom(sbdsp::customPreset(custom()));chain.setPreset(wantPreset);chain.enable(muted);}
@@ -273,8 +281,10 @@ void poll(){static bool first=true;if(first){first=false;restoreMark();} /* a cr
     rec::poll(testPid()?testPid():pubggame::gamePid());
     int before=state;
     if(!on()){if(running||worker.joinable())stop();state=Off;toastFor=0;failures=0;
-        // Boost off and a ducked volume still owed (crash, or PUBG closed first): give it back once PUBG plays (every 3 s).
-        static ULONGLONG owed=0;ULONGLONG t=GetTickCount64();if(t>=owed){owed=t+3000;if(!regString(configPath,L"SoundBoostVolume").empty()&&pubggame::gamePid()&&unduck()>0)saveString(configPath,L"SoundBoostMuted",L"0");}}
+        // Boost off: Windows may still remember 0.1 % for PUBG from before (each output its own). Looked at every 5 s while PUBG
+        // plays, off the window's thread, only where the boost was ever used.
+        static ULONGLONG owed=0;static std::atomic<bool> busy{false};ULONGLONG t=GetTickCount64();if(t>=owed&&!busy){owed=t+5000;if(!regString(configPath,L"SoundBoost").empty()&&pubggame::gamePid()){busy=true;
+            try{std::thread([]{HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);muteGame(false);if(SUCCEEDED(co))CoUninitialize();busy=false;}).detach();}catch(...){busy=false;}}}}
     else{DWORD pid=testPid()?testPid():pubggame::gamePid();
         if(!pid){if(running||worker.joinable())stop();state=Waiting;failures=0;toastFor=0;}
         if(pid&&pid!=lastPid){lastPid=pid;failures=0;muteSilenced=false;failedAt=0;if(state==Failed)state=Waiting;} // a new PUBG run starts clean

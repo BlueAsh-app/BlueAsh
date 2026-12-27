@@ -8,9 +8,20 @@ HWND addSetting(HWND parent,const wchar_t* cls,const wchar_t* text,DWORD style,i
 }
 // Page building blocks shared by every settings page (a child 736x622 under the main header; content x 24~712).
 // Label kinds: 0 text, 1 muted hint (small), 2 section heading (bold). WM_CTLCOLORSTATIC reads the kind back (pageStatic).
+// Drawn with textAt, not by Windows: its own label cut the last line of a long translation and broke Russian inside words.
+WNDPROC labelBase=nullptr;
+LRESULT CALLBACK labelProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_SETTEXT){LRESULT r=DefWindowProcW(h,m,w,l);InvalidateRect(h,nullptr,FALSE);return r;}
+    if(m==WM_ERASEBKGND)return 1;
+    if(m==WM_PAINT){PAINTSTRUCT p;HDC to=BeginPaint(h,&p);RECT r;GetClientRect(h,&r);HDC dc=CreateCompatibleDC(to);HBITMAP bmp=CreateCompatibleBitmap(to,r.right,r.bottom);auto old=SelectObject(dc,bmp);
+        HBRUSH back=(HBRUSH)SendMessageW(GetParent(h),WM_CTLCOLORSTATIC,(WPARAM)dc,(LPARAM)h);if(back)FillRect(dc,&r,back);
+        int n=GetWindowTextLengthW(h);std::wstring t(n+1,0);t.resize(GetWindowTextW(h,&t[0],n+1));LONG_PTR kind=GetWindowLongPtrW(h,GWLP_USERDATA);
+        textAt(dc,t,r,kind==1?smallFont:kind==2?boldFont:font,GetTextColor(dc),DT_LEFT|DT_TOP|DT_WORDBREAK);
+        BitBlt(to,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);EndPaint(h,&p);return 0;}
+    return CallWindowProcW(labelBase,h,m,w,l);}
 HWND pageLabel(HWND parent,const wchar_t* text,int x,int y,int w,int height,int kind=0,int id=0){
     HWND c=addSetting(parent,L"STATIC",text,0,x,y,w,height,id);SetWindowLongPtrW(c,GWLP_USERDATA,kind);
-    if(kind){SendMessageW(c,WM_SETFONT,(WPARAM)(kind==1?smallFont:boldFont),TRUE);}return c;
+    if(kind){SendMessageW(c,WM_SETFONT,(WPARAM)(kind==1?smallFont:boldFont),TRUE);}WNDPROC was=(WNDPROC)SetWindowLongPtrW(c,GWLP_WNDPROC,(LONG_PTR)labelProc);if(!labelBase)labelBase=was;return c;
 }
 // Bottom-row buttons sit at y 556; the page's main action (저장) is marked primary and drawn cobalt.
 HWND pageButton(HWND parent,const wchar_t* text,int x,int y,int w,int id,bool primary=false){
@@ -144,17 +155,31 @@ void paintProfilePage(HDC dc){
     for(int i=0;i<6;i++){RECT q=profileRow(i);textAt(dc,i18n::text(names[i]),{q.left,q.top,q.right-74,q.top+24},smallFont,RGB(206,214,232),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
     HBRUSH sep=CreateSolidBrush(line);painting::hairline(dc,{48,488,804,489},sep);DeleteObject(sep);
 }
+// A key as it stands on a keyboard: a deep body with its shadow, a lit rim, a slightly hollow top whose light falls from above,
+// and the legend. big: 1 for the key itself, 0 for the quieter ones in front of it.
+void keycap(HDC dc,RECT r,const std::wstring& name,bool big){
+    if(!painting::token){roundBox(dc,r,RGB(40,63,126),RGB(74,90,136),22);textAt(dc,name,r,cardFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;}
+    {using namespace Gdiplus;Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetPixelOffsetMode(PixelOffsetModeHighQuality);auto fill=[&](RECT q,int d,Color a,Color b){GraphicsPath p;painting::path(p,q,d);LinearGradientBrush br(PointF(0,(REAL)q.top-1),PointF(0,(REAL)q.bottom+1),a,b);g.FillPath(&br,&p);};
+        for(int i=7;i>0;i--){RECT s={r.left-i,r.top+8,r.right+i,r.bottom+4+i*2};GraphicsPath p;painting::path(p,s,26+i*2);SolidBrush b(Color(11,0,0,0));g.FillPath(&b,&p);} // soft shadow
+        fill(r,26,big?Color(255,44,72,168):Color(255,38,50,88),big?Color(255,20,34,92):Color(255,18,25,50)); // the body
+        {GraphicsPath p;painting::path(p,{r.left,r.top,r.right,r.bottom},26);LinearGradientBrush br(PointF(0,(REAL)r.top-1),PointF(0,(REAL)r.bottom+1),Color(big?150:90,190,210,255),Color(20,120,150,230));Pen e(&br,1.2f);g.DrawPath(&e,&p);}
+        RECT t={r.left+8,r.top+5,r.right-8,r.bottom-15};fill(t,18,big?Color(255,84,122,255):Color(255,66,82,130),big?Color(255,52,84,226):Color(255,50,64,108)); // the top
+        {GraphicsPath p;painting::path(p,t,18);LinearGradientBrush br(PointF(0,(REAL)t.top-1),PointF(0,(REAL)t.bottom+1),Color(150,255,255,255),Color(10,255,255,255));Pen e(&br,1.f);g.DrawPath(&e,&p);
+            GraphicsPath hollow;hollow.AddEllipse((REAL)t.left-(t.right-t.left)*.25f,(REAL)t.top+(t.bottom-t.top)*.38f,(REAL)(t.right-t.left)*1.5f,(REAL)(t.bottom-t.top)*1.3f);PathGradientBrush glow(&hollow);glow.SetCenterColor(Color(big?46:26,255,255,255));Color out(0,255,255,255);int n=1;glow.SetSurroundColors(&out,&n);g.SetClip(&p);g.FillPath(&glow,&hollow);g.ResetClip();}}
+    RECT l={r.left+14,r.top+5,r.right-14,r.bottom-15};textAt(dc,name,{l.left,l.top+1,l.right,l.bottom+1},cardFont,big?RGB(26,48,150):RGB(24,32,58),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);textAt(dc,name,l,cardFont,big?RGB(255,255,255):RGB(214,222,242),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 // The shortcut tab: the keys as they are on the keyboard, large, then the two choices.
 RECT shortcutCard={28,64,824,280};
 void paintShortcutPage(HWND h,HDC dc){
-    tabTrack(dc);roundBox(dc,shortcutCard,rowFill,rowFill,24);painting::glow(dc,{226,44,626,300},blue,38);roundBox(dc,{28,292,824,418},rowFill,rowFill,20);
+    tabTrack(dc);roundBox(dc,shortcutCard,rowFill,line,24);{int k=SaveDC(dc);IntersectClipRect(dc,shortcutCard.left+2,shortcutCard.top+2,shortcutCard.right-2,shortcutCard.bottom-2);painting::glow(dc,{146,54,706,254},blue,34);RestoreDC(dc,k);}roundBox(dc,{28,292,824,418},rowFill,rowFill,20);
     std::vector<std::wstring> caps;const wchar_t* names[]={L"Ctrl",L"Alt",L"Shift",L"Win"};for(int i=0;i<4;i++)if(checked(h,70+i))caps.push_back(names[i]);
     wchar_t key[128]=L"";int pick=(int)SendDlgItemMessageW(h,60,CB_GETCURSEL,0,0);if(pick>=0&&SendDlgItemMessageW(h,60,CB_GETLBTEXTLEN,pick,0)<128)SendDlgItemMessageW(h,60,CB_GETLBTEXT,pick,(LPARAM)key);caps.push_back(key);
-    int total=((int)caps.size()-1)*44;std::vector<int> w;for(auto& c:caps){w.push_back(std::max(78,textWidth(dc,cardFont,c.c_str())+48));total+=w.back();}
-    int x=426-total/2,y=112;for(size_t i=0;i<caps.size();i++){if(i){textAt(dc,L"+",{x,y,x+44,y+72},cardFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);x+=44;}
-        roundBox(dc,{x,y+6,x+w[i],y+80},RGB(7,13,29),RGB(7,13,29),22);roundBox(dc,{x,y,x+w[i],y+72},RGB(40,63,126),RGB(74,90,136),22);roundBox(dc,{x+6,y+4,x+w[i]-6,y+62},RGB(48,76,150),RGB(48,76,150),16);
-        textAt(dc,caps[i],{x+8,y+2,x+w[i]-8,y+64},cardFont,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);x+=w[i];}
-    std::wstring what=std::wstring(i18n::text(L"일반 모드"))+L"  ↔  "+i18n::text(L"게임 모드");textAt(dc,what,{48,222,804,248},boldFont,RGB(206,214,232),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    int total=((int)caps.size()-1)*40;std::vector<int> w;for(auto& c:caps){w.push_back(std::max(88,textWidth(dc,cardFont,c.c_str())+60));total+=w.back();}
+    int x=426-total/2,y=96;for(size_t i=0;i<caps.size();i++){if(i){textAt(dc,L"+",{x,y,x+40,y+76},cardFont,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE);x+=40;}
+        keycap(dc,{x,y,x+w[i],y+86},caps[i],i+1==caps.size());x+=w[i];}
+    // what it switches: the two modes with their signs, the arrows between them
+    {const wchar_t *a=i18n::text(L"일반 모드"),*b=i18n::text(L"게임 모드");int wa=textWidth(dc,smallBold,a)+54,wb=textWidth(dc,smallBold,b)+58,all=wa+wb+48,q=426-all/2;RECT A={q,214,q+wa,248},B={q+wa+48,214,q+all,248};COLORREF ca=painting::mixColor(rowFill,RGB(150,180,255),.10),cb=painting::mixColor(rowFill,blue,.34);
+        roundBox(dc,A,ca,ca,17);roundBox(dc,B,cb,cb,17);painting::headphones(dc,{A.left+13,A.top+8,A.left+31,A.bottom-8},RGB(190,204,236),1.6f);painting::gamepad(dc,{B.left+13,B.top+9,B.left+35,B.bottom-9},RGB(170,196,255),1.6f);
+        textAt(dc,a,{A.left+38,A.top,A.right-8,A.bottom},smallBold,RGB(206,214,232),DT_LEFT|DT_VCENTER|DT_SINGLELINE);textAt(dc,b,{B.left+42,B.top,B.right-8,B.bottom},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);glyph(dc,0xE8AB,{A.right,A.top,B.left,A.bottom},iconFont,muted);}
     textAt(dc,i18n::text(L"키"),{48,306,500,344},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE);textAt(dc,i18n::text(L"조합 키"),{48,366,300,406},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     HBRUSH sep=CreateSolidBrush(line);painting::hairline(dc,{48,355,804,356},sep);DeleteObject(sep);
 }

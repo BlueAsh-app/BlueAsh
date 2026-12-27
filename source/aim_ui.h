@@ -844,19 +844,6 @@ RECT proBar(){int track=proBottom-proTop,th=std::max(36,track*track/std::max(1,p
 COLORREF teamColor(const wchar_t* team){unsigned hsh=2166136261u;for(const wchar_t* c=team;*c;c++)hsh=(hsh^*c)*16777619u;
     static const COLORREF hues[]={RGB(72,118,255),RGB(46,170,200),RGB(130,96,240),RGB(220,120,60),RGB(60,180,130),RGB(210,80,120),RGB(200,170,60),RGB(110,140,190)};return hues[hsh%8];}
 COLORREF mixc(COLORREF x,COLORREF y,double t){return RGB((int)(GetRValue(x)*(1-t)+GetRValue(y)*t),(int)(GetGValue(x)*(1-t)+GetGValue(y)*t),(int)(GetBValue(x)*(1-t)+GetBValue(y)*t));}
-// text centred on its ink box: glyph metrics measured on a plain screen DC (design units, no world transform), then
-// drawn from the baseline so the letters themselves sit in the middle
-void inkCenter(HDC dc,const std::wstring& t,RECT r,HFONT f,COLORREF c){XFORM was{};bool sub=GetWorldTransform(dc,&was)!=0;double k=sub&&was.eM11>0?was.eM11:1;
-    /* measured with the font at its real pixel size (hinting differs from the design size), then back to design units */
-    static std::map<std::pair<HFONT,int>,HFONT> big;auto key=std::make_pair(f,(int)std::lround(k*100));HFONT mf=big[key];if(!mf){LOGFONTW lf{};GetObjectW(f,sizeof lf,&lf);lf.lfHeight=(LONG)std::lround(lf.lfHeight*k);lf.lfWidth=0;mf=big[key]=CreateFontIndirectW(&lf);}
-    HDC sd=GetDC(nullptr);auto o=SelectObject(sd,mf);MAT2 m={{0,1},{0,0},{0,0},{0,1}};
-    double pen=0,l=1e9,rr=-1e9,top=-1e9,bot=1e9;for(wchar_t ch:t){GLYPHMETRICS gm{};if(GetGlyphOutlineW(sd,ch,GGO_METRICS,&gm,0,nullptr,&m)==GDI_ERROR)continue;
-        l=std::min(l,pen+gm.gmptGlyphOrigin.x);rr=std::max(rr,pen+gm.gmptGlyphOrigin.x+(double)gm.gmBlackBoxX);top=std::max(top,(double)gm.gmptGlyphOrigin.y);bot=std::min(bot,(double)gm.gmptGlyphOrigin.y-(double)gm.gmBlackBoxY);pen+=gm.gmCellIncX;}
-    SelectObject(sd,o);ReleaseDC(nullptr,sd);l/=k;rr/=k;top/=k;bot/=k;if(l>rr){textAt(dc,t,r,f,c,DT_CENTER|DT_VCENTER|DT_SINGLELINE);return;}
-    double fx=(r.left+r.right)/2.0-(l+rr)/2,fy=(r.top+r.bottom)/2.0+(top+bot)/2;int x=(int)std::floor(fx),y=(int)std::floor(fy);
-    /* the fraction left after the design unit goes into the scale transform dpi.h set, so the ink lands on the physical pixel */
-    XFORM xf{};if(sub){xf=was;xf.eDx+=(FLOAT)((fx-x)*was.eM11);xf.eDy+=(FLOAT)((fy-y)*was.eM22);SetWorldTransform(dc,&xf);}
-    auto of=SelectObject(dc,f);int bm=SetBkMode(dc,TRANSPARENT);COLORREF tc=SetTextColor(dc,c);UINT al=SetTextAlign(dc,TA_BASELINE|TA_LEFT);TextOutW(dc,x,y,t.c_str(),(int)t.size());SetTextAlign(dc,al);if(sub)SetWorldTransform(dc,&was);SetTextColor(dc,tc);SetBkMode(dc,bm);SelectObject(dc,of);}
 // a player's mark: the team colour circle with the first two letters
 void proAvatar(HDC dc,int x,int y,int d,const Pro& r,bool hot){COLORREF c=teamColor(r.team);painting::circle(dc,{x,y,x+d,y+d},mixc(c,RGB(11,19,41),.55),hot?RGB(150,180,255):mixc(c,RGB(240,244,255),.25),hot?2.f:1.2f);
     std::wstring in;for(const wchar_t* q=r.name;*q&&in.size()<2;q++)if(iswalnum(*q))in+=(wchar_t)towupper(*q);inkCenter(dc,in,{x,y,x+d,y+d},boldFont,RGB(240,244,255));}

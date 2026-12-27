@@ -8,6 +8,7 @@
 // program, 404 start comparison, 405 keep.
 const int chipFps[4]={60,120,144,240};
 extern int tuneTab;void tuneLoadTab();void tuneShimmer();void tuneHideTabs();void tuneLayoutTabs();void tunePaint(HDC dc);void tuneClearHits();wintune::History tuneHistory();void tuneRecover();void tuneDestroy();
+std::atomic<HWND> pcBeatTo{nullptr};std::atomic<bool> pcBeatRuns{false},pcBeatWaits{false}; // the beat of the 3D PC (pcBeat)
 void dropChart();void pcDrop();extern int pcTries;extern bool animOn;void optLayout();RECT cmpBox();std::wstring optPath();void optToggle();void optStart();extern bool optMode;bool optApplied();bool optRestore();void pcCheck();void pcClose();void pcReset();void setOptPref(bool on);void pcCheckDone();void optDone(int failed,bool on);void optAbandon();void optTick();void pcTick();void pcTimer();extern bool pcShown,pcChecking;
 int perfTab=0;perfhw::Info hw;bool hwReady=false,hwLoading=false,measuring=false,needAdmin=false,bgLoading=false;int measurePct=0;std::atomic<bool> perfCancel{false};
 struct Measured {bool ok=false;perf::Stats s;perf::Sample x;std::vector<perf::Finding> f;std::wstring error;int seconds=0;bool frameGen=false;};
@@ -101,7 +102,7 @@ void perfLayoutNow(){bool on=view==5;dropChart();if(!on&&liveOn){liveOn=false;li
     show(404,t3,C.left+20,C.top+20,220);EnableWindow(GetDlgItem(page,404),!measuring);show(405,t3&&cmpDone&&journal,C.left+20,C.bottom-60,200);
     optLayout();}
 // ---- Painting.
-void section(HDC dc,RECT r,const wchar_t* title){::roundBox(dc,r,rowFill,line,16);::textAt(dc,i18n::text(title),{r.left+20,r.top+14,r.right-20,r.top+40},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+void section(HDC dc,RECT r,const wchar_t* title){::roundBox(dc,r,rowFill,line,18);::textAt(dc,i18n::text(title),{r.left+20,r.top+14,r.right-20,r.top+40},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
 void row(HDC dc,int x,int y,int w,const std::wstring& label,const std::wstring& value,COLORREF c=0){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;int lw=std::min(150,w*2/5);
     ::textAt(dc,label,{x,y,x+lw-8,y+28},smallFont,muted,one);::textAt(dc,value.empty()?unknown():value,{x+lw,y,x+w,y+28},smallFont,value.empty()?muted:(c?c:ink),one);}
 std::wstring fmt(const wchar_t* f,double a=0,double b=0,double c=0){wchar_t t[300];swprintf(t,300,i18n::text(f),a,b,c);return t;}
@@ -261,9 +262,10 @@ void perfCommand(int id){if(id==414){optToggle();return;}if(id==404&&view==6){pc
     if(id==405){cmpDone=false;perfStatus=i18n::text(L"설정을 유지합니다. 게임이 끝나면 원래 전원 계획으로 돌아갑니다.");perfBad=false;layout();InvalidateRect(page,nullptr,FALSE);return;}}
 bool perfMessage(UINT msg,WPARAM wp,LPARAM lp){auto* g=current();
     if(msg==WM_TIMER&&wp==12){pcTick();return true;}
+    if(msg==WM_APP+177){pcBeatWaits=false;if(pcBeatTo)pcTick();return true;}
     if(msg==WM_TIMER&&wp==6){if(!(view==5&&perfTab==3)||(!(measuring&&cmpStep>0)&&nowMs()-barStart>barMs+100)){stopAnim();}RECT K=chartRect(cmpBox());InvalidateRect(page,&K,FALSE);return true;}
     if(msg==WM_APP+169){if(view==5&&perfTab==0){RECT C=perfContent();InvalidateRect(page,&C,FALSE);}return true;}
-    if(msg==WM_APP+170){std::unique_ptr<perfhw::Info> r((perfhw::Info*)lp);hw=*r;hwReady=true;hwLoading=false;pcCheckDone();layout();InvalidateRect(page,nullptr,FALSE);return true;}
+    if(msg==WM_APP+170){std::unique_ptr<perfhw::Info> r((perfhw::Info*)lp);hw=*r;hwReady=true;hwLoading=false;pcCheckDone();if(view!=6){layout();}InvalidateRect(page,nullptr,FALSE);return true;} // 윈도우 최적화: laying everything out again made the opening PC miss frames
     if(msg==WM_APP+171){dropChart();measurePct=lp==1?(int)wp/2:lp==2?50+(int)wp/2:(int)wp;if(lp==2)cmpStep=2;RECT C=perfContent();InvalidateRect(page,&C,FALSE);return true;}
     if(msg==WM_APP+172){std::unique_ptr<perftrace::Result> r((perftrace::Result*)lp);measuring=false;needAdmin=r->needAdmin;
         if(g){auto m=toMeasured(*g,*r,wp==0);if(wp==0){lastRun=m;perfStatus=m.ok?i18n::text(L"측정 완료"):m.error.empty()?i18n::text(L"측정이 부족합니다 (10초·200프레임 이상 필요)."):m.error;perfBad=!m.ok;}
@@ -286,7 +288,7 @@ void perfCreate(HWND h){const wchar_t* tabs[]={L"PC 진단",L"FPS 측정·진단
     pageButton(h,i18n::text(L"게임 중 적용"),0,0,200,395,true);pageButton(h,i18n::text(L"복원"),0,0,140,396);pageButton(h,i18n::text(L"게임 모드 설정"),0,0,170,397);pageButton(h,i18n::text(L"DLSS 5 적용"),0,0,170,398);
     pageButton(h,i18n::text(L"다시 확인"),0,0,170,399);for(int i=0;i<4;i++)pageButton(h,i18n::text(L"닫기"),0,0,100,400+i);pageButton(h,i18n::text(L"성능 체크"),0,0,220,404,true);pageButton(h,i18n::text(L"유지"),0,0,200,405);pageSwitch(h,L"",0,0,64,32,414);pageButton(h,L"3D",0,0,52,415);pageButton(h,i18n::text(L"선 그림"),0,0,88,416);pageButton(h,L"‹",0,0,40,410);pageButton(h,L"›",0,0,40,411);pageButton(h,i18n::text(L"자세히 보기 ›"),0,0,170,412);
     for(int id=380;id<=416;id++){HWND c=GetDlgItem(h,id);if(c)ShowWindow(c,SW_HIDE);}}
-void perfDestroy(){tuneDestroy();if(page)KillTimer(page,12);pcReset();pcDrop();pcTries=0;optAbandon();stopAnim();perfCancel=true;liveGen++;liveOn=false;perftrace::stopLeftover();measuring=false;bgLoading=false;hwLoading=false;}
+void perfDestroy(){pcBeatTo=nullptr;tuneDestroy();if(page)KillTimer(page,12);pcReset();pcDrop();pcTries=0;optAbandon();stopAnim();perfCancel=true;liveGen++;liveOn=false;perftrace::stopLeftover();measuring=false;bgLoading=false;hwLoading=false;}
 
 // ---- 윈도우 최적화 (sidebar, page 15): the same page window in a simple view (view 6), not tied to a game.
 // Left: 최적화 모드 on/off (switch 414) and the four Windows settings it changes (perf_boost.h optmode), then two PC
@@ -299,39 +301,48 @@ std::wstring optPath(){return root()+L"\\opt-mode.txt";}
 bool optPref(){return regString(configPath,L"OptMode")==L"1";}
 void setOptPref(bool on){saveString(configPath,L"OptMode",on?L"1":L"0");}
 bool optApplied(){optmode::Journal j;j.path=optPath();return j.exists();}
-int optApply(){optmode::Journal j;j.path=optPath();return optmode::apply(j);}
-bool optRestore(){optmode::Journal j;j.path=optPath();return optmode::restore(j);}
+std::mutex optLock;std::atomic<bool> optEnding{false}; // one change at a time; nothing is applied once BlueAsh is closing
+int optApply(){std::lock_guard<std::mutex> g(optLock);if(optEnding)return 0;optmode::Journal j;j.path=optPath();bgyield::on=true;return optmode::apply(j);}
+bool optRestore(){std::lock_guard<std::mutex> g(optLock);bgyield::on=false;optmode::Journal j;j.path=optPath();return optmode::restore(j);}
 // BlueAsh start (perfRecover): settings left changed by a BlueAsh that did not close normally are restored, then the
 // mode is applied again if it is on. Main window destroyed: everything goes back.
+std::atomic<bool> optThread{false}; // a thread is changing the settings (it also outlives the page): no second switch until it ends
+bool gameRuns(){procs::ensure();return procs::tarkov||procs::pubgAt||!phonegame::otherGame().name.empty();}
 void optStart(){
+    gameswitch::scan(nullptr); // the PC games bg_yield.h looks for
+    bgyield::start(gameRuns);
 #ifdef BLUEASH_TT
     return; /* the test build shares the journal file but not the registry: never touch the real settings */
 #endif
-    tuneRecover();if(!optRestore()){problem(i18n::text(L"최적화 모드가 바꾼 설정을 되돌리지 못했습니다."));}if(optPref()&&optApply()>0){problem(i18n::text(L"최적화 모드의 일부 설정을 바꾸지 못했습니다."));}}
+    // On a thread: Windows tells every open window about each change, and one that hangs kept BlueAsh from appearing. With the mode on
+    // the originals left by a crash stay in the journal (apply keeps them), so nothing is put back only to be changed again.
+    optThread=true;std::thread([]{tuneRecover();bool back=optPref()||optRestore();int failed=optPref()?optApply():0;optThread=false;PostMessageW(win,WM_APP+254,back?0:1,failed);}).detach();}
 void optQuit(){
 #ifdef BLUEASH_TT
     return;
 #endif
-    optRestore();}
+    // A thread may be in the middle of applying: let it finish first (answering its announcements to our own windows), 10 s at most —
+    // then the journal stays and the next start puts everything back.
+    bgyield::quit=true;bgyield::releaseAll();optEnding=true;for(int i=0;i<1000;i++){if(optLock.try_lock()){optLock.unlock();optRestore();return;}MSG m;PeekMessageW(&m,nullptr,0,0,PM_NOREMOVE|PM_QS_SENDMESSAGE);Sleep(10);}}
 RECT optLeft(){RECT pr;GetClientRect(page,&pr);return {36,80,(pr.right-36-16+36)/2,pr.bottom-28};}
 RECT optRight(){RECT pr;GetClientRect(page,&pr);RECT L=optLeft();return {L.right+16,80,pr.right-36,pr.bottom-28};}
 RECT cmpBox(){return perfContent();}
 // 내 PC 성능 체크 state: pcChecking from the button until the hardware arrives, then the PC opens and the parts appear pcStep ms apart.
 // 최적화 모드 switching: apply / restore runs on its own thread (SystemParametersInfo broadcasts a settings change to every
-// window, which held the page for a moment), result in WM_APP+168. Meanwhile the six rows charge up one after another from
-// the top (on) or wind down from the bottom (off), and a thin bar fills or drains: about 1.3 s, held near the end until
+// window, which held the page for a moment), result in WM_APP+168. Meanwhile the rows charge up one after another from
+// the top (on) or wind down from the bottom (off), and the ring fills or drains: about 1.3 s, held near the end until
 // the thread answers. Timer 13 repaints only the left panel.
-struct OptAnim {double start=0;bool on=false,busy=false,done=false;} oa;std::atomic<bool> optThread{false}; // the thread also outlives the page; no second switch until it ends
+struct OptAnim {double start=0;bool on=false,busy=false,done=false;} oa;
 void optAbandon(){if(page)KillTimer(page,13);oa=OptAnim{};}
-const double oaRow=170,oaFill=320;double oaTotal(){return 4*oaRow+oaFill+120;}
-double oaPhase(int row){double t=nowMs()-oa.start;int k=oa.on?row:4-row;return std::clamp((t-k*oaRow)/oaFill,0.0,1.0);}
+const int optRows=7;const double oaRow=120,oaFill=320;double oaTotal(){return (optRows-1)*oaRow+oaFill+120;}
+double oaPhase(int row){double t=nowMs()-oa.start;int k=oa.on?row:optRows-1-row;return std::clamp((t-k*oaRow)/oaFill,0.0,1.0);}
 const double pcRest=.34;bool pcShown=false,pcChecking=false;double pcRevealAt=0,pcScanAt=0;const double pcStep=230;std::wstring pcDrive;
 // The picture: open moves from `from` to `to` between start and start+ms; the PC follows a drag and keeps its swing (spin, degrees a second) for a moment when let go; hot = how lit each part is.
 struct PcPic {double open=0,from=0,to=0,start=0,ms=1,yaw=0,pitch=pcRest,spin=0,fans=0,fanSpeed=0,grip=0,lights=0,hot[pcview::Parts]={},last=0,moved=0;int part=-1;bool drag=false,row=false,over=false;POINT at{};int W=0,H=0;} pf;
 // The live view: made on its own thread when the page shows it, let go while nobody can see it (an unfinished one stays until its thread is done).
 pcview::View* pcLive=nullptr;int pcTries=0;
 bool pcSlow=false;
-void pcDrop(){if(pcLive&&pcLive->stage!=1){delete pcLive;pcLive=nullptr;}}
+void pcDrop(){SLOW("pcDrop");if(pcLive&&pcLive->stage!=1){auto* v=pcLive;pcLive=nullptr;try{std::thread([v]{delete v;}).detach();}catch(...){delete v;}}} // letting a Direct3D device go takes 25 ms
 bool pcSeen(){HWND top=GetAncestor(page,GA_ROOT);if(!IsWindowVisible(page)||IsIconic(top))return false;
 #ifdef BLUEASH_TT
     return true;
@@ -345,17 +356,21 @@ RECT pcPanel(){RECT L=optLeft(),R=optRight();return pcWide()?RECT{L.left,L.top,R
 int pcListLeft(){RECT P=pcPanel();return P.left+(P.right-P.left)*56/100;}
 RECT pcFigure(){RECT P=pcPanel();return pcWide()?RECT{P.left+8,P.top+88,pcListLeft()-14,P.bottom-120}:RECT{P.left+12,P.top+104,P.right-12,P.bottom-74};}
 RECT pcRow(int i){RECT P=pcPanel();int y=P.top+54+i*44;return {pcListLeft(),y,P.right-20,y+42};}
-void pcTimer(){pcSlow=false;pf.last=nowMs();SetTimer(page,12,10,nullptr);}
+// The beat of the picture: Windows' timers come every 16 or 31 ms as they like, which showed as a stutter. A thread waits for the
+// screen itself (DwmFlush) and asks for the next picture, at most about 75 a second and never while one is still being drawn.
+void pcBeat(){for(;;){double last=0;while(HWND h=pcBeatTo){if(DwmFlush()!=S_OK){Sleep(15);}double now=nowMs();if(now-last<12.5||pcBeatWaits.exchange(true)){continue;}last=now;if(!PostMessageW(h,WM_APP+177,0,0)){pcBeatWaits=false;Sleep(15);}}
+    pcBeatRuns=false;if(!pcBeatTo||pcBeatRuns.exchange(true))return;}}
+void pcTimer(){pcSlow=false;pf.last=nowMs();KillTimer(page,12);pcBeatWaits=false;pcBeatTo=page;if(!pcBeatRuns.exchange(true)){try{std::thread(pcBeat).detach();}catch(...){pcBeatRuns=false;pcBeatTo=nullptr;SetTimer(page,12,15,nullptr);}}}
 void pcOpen(double to,double at,double ms){pf.from=pf.open;pf.to=to;pf.start=at;pf.ms=ms;}
 bool pcScanning(){return pcChecking||(pcShown&&nowMs()<pf.start&&pf.from<.01);}
 void pcBlit(HDC dc,RECT F);
-void pcTick(){if(view==6&&tuneTab==0&&!pcSeen()){pcDrop();pf.last=nowMs();if(!pcSlow){pcSlow=true;SetTimer(page,12,400,nullptr);}return;}if(pcSlow)pcTimer();
+void pcTick(){SLOW("pcTick");if(view==6&&tuneTab==0&&!pcSeen()){pcDrop();pf.last=nowMs();if(!pcSlow){pcSlow=true;pcBeatTo=nullptr;SetTimer(page,12,400,nullptr);}return;}if(pcSlow)pcTimer();
     if(!pcLive&&pcTries<3){pcTries++;pcLive=new pcview::View;pcLive->start(page,WM_NULL);}double now=nowMs(),dt=std::min(60.0,now-pf.last);pf.last=now;RECT P=pcPanel();
-    if(view!=6||tuneTab!=0){KillTimer(page,12);pcDrop();pcTries=0;return;}
+    if(view!=6||tuneTab!=0){pcBeatTo=nullptr;KillTimer(page,12);if(view!=6)pcDrop();pcTries=0;return;} // another tab: kept for coming back
 #ifdef BLUEASH_TT
     {wchar_t q[8]={};if(pcShown&&pf.open>.98&&GetEnvironmentVariableW(L"BLUEASH_TT_PART",q,8)){pf.part=_wtoi(q);pf.row=true;}} /* pictures: the real pointer is elsewhere */
 #endif
-    double was=pf.open,t=std::clamp((now-pf.start)/pf.ms,0.0,1.0);if(now>=pf.start)pf.open=pf.from+(pf.to-pf.from)*t;
+    double t=std::clamp((now-pf.start)/pf.ms,0.0,1.0);if(now>=pf.start)pf.open=pf.from+(pf.to-pf.from)*t;
     // Face the front while the PC opens and while a line of the list is pointed at; otherwise it turns slowly on the first card and, once the check is open, only by a drag.
     double reveal=now-pcRevealAt,end=pcview::Parts*pcStep;bool home=pcChecking||(pcShown&&reveal<end+900)||(pf.row&&pf.part>=0);
     if(!pf.drag){if(home){double way=std::remainder(pf.yaw,360.0),k=1-std::exp(-dt/260);pf.yaw-=way*k;pf.pitch+=(pcRest-pf.pitch)*k;pf.spin=0;}
@@ -364,7 +379,9 @@ void pcTick(){if(view==6&&tuneTab==0&&!pcSeen()){pcDrop();pf.last=nowMs();if(!pc
     double light=pcScanning()?.55-.45*std::cos((now-pcScanAt)/1100*2*3.14159265):pcWide()||pf.to>0?1:0;bool lights=std::fabs(light-pf.lights)>.004;pf.lights=lights?pf.lights+(light-pf.lights)*(1-std::exp(-dt/110)):light;
     pf.grip+=((pf.drag||pf.over?1:0)-pf.grip)*(1-std::exp(-dt/120));bool lit=false;int tour=pcShown&&reveal>=0&&reveal<end+260?std::min((int)(reveal/pcStep),pcview::Parts-1):-1; /* each part lights up as its line appears */
     for(int i=0;i<pcview::Parts;i++){double to=i==(pf.part>=0?pf.part:tour)?1:0;if(std::fabs(to-pf.hot[i])>.004){pf.hot[i]+=(to-pf.hot[i])*(1-std::exp(-dt/90));lit=true;}else pf.hot[i]=to;}
-    bool rows=pcChecking||(pcShown&&reveal<end+320);if(lit||rows||pf.open!=was){InvalidateRect(page,&P,FALSE);return;}
+    // The picture is drawn alone in every beat. The words beside it only where and when they change: the whole panel in each frame was most of the work.
+    bool rows=pcChecking||(pcShown&&reveal<end+320);static bool rowsWas=false;static double listAt=0;const int words=(pf.open>.6?1:0)+(pcShown&&reveal>=end?2:0);static int wordsWas=0;
+    if(pcWide()&&(rows!=rowsWas||words!=wordsWas)){InvalidateRect(page,&P,FALSE);}else if(pcWide()&&(lit||rows)&&now-listAt>=30){listAt=now;RECT L={pcListLeft()-13,P.top+48,P.right-8,pcRow(pcview::Parts).top};InvalidateRect(page,&L,FALSE);}rowsWas=rows;wordsWas=words;
     HDC dc=dpi::getDC(page);RECT F=pcFigure();pcBlit(dc,F);ReleaseDC(page,dc);} /* only turning: the picture alone, not the whole page */
 void pcCheck(){if(oa.busy||pcChecking)return;double now=nowMs();bool was=pf.open>.01;pcShown=false;pcChecking=true;pf.part=-1;pcScanAt=now+(was?520:0);pcOpen(0,now,was?500:1);
     hwReady=false;loadHw();SetDlgItemTextW(page,404,i18n::text(L"다시 체크"));layout();pcTimer();InvalidateRect(page,nullptr,FALSE);}
@@ -389,25 +406,20 @@ bool pcButton(POINT p,bool down){if(view!=6||tuneTab!=0)return false;RECT F=pcFi
 bool pcCursor(){if(view!=6||tuneTab!=0||pcChecking||(pcShown&&pf.open<.99))return false;POINT c;GetCursorPos(&c);ScreenToClient(page,&c);RECT F=pcFigure();if(!PtInRect(&F,c))return false;SetCursor(LoadCursor(nullptr,pf.drag?IDC_SIZEALL:IDC_HAND));return true;}
 pccheck::Report pcReport(){pccheck::Input in;in.gpu=hw.gpu;in.vramGB=hw.vramGB;in.cpu=hw.cpu;in.ramGB=hw.ramGB;in.modules=(int)hw.modules.size();for(auto& m:hw.modules){if(!in.ddr)in.ddr=m.type;}
     in.rated=perfhw::ratedMts(hw);in.configured=perfhw::configuredMts(hw);in.storage=hw.storage;in.width=hw.width;return pccheck::check(in);}
-void optPick(){view=6;loadHw();tuneLoadTab();tuneShimmer();SetDlgItemTextW(page,404,i18n::text(pcWide()?L"다시 체크":L"성능 체크"));
+void optPick(){SLOW("optPick");view=6;loadHw();tuneLoadTab();tuneShimmer();SetDlgItemTextW(page,404,i18n::text(pcWide()?L"다시 체크":L"성능 체크"));
     if(!oa.busy){HWND s=GetDlgItem(page,414);checkBox(page,414,optApplied());switchAnims.erase(s);InvalidateRect(s,nullptr,FALSE);}} /* opening the page shows the switch as it is: sliding there read as switching it again */
 void optLayout(){if(view!=6){tuneHideTabs();return;}tuneLayoutTabs();RECT L=optLeft();bool t0=tuneTab==0;auto show=[&](int id,bool v,int x,int y,int w,int h=40){HWND b=GetDlgItem(page,id);v=v&&t0;if(v)putRaw(b,x,y,w,h);ShowWindow(b,v?SW_SHOW:SW_HIDE);};
     for(int id:{385,386,387,388,389,390,391,392,393,394,395,396,397,398,399,402,403,405,410,411,412})ShowWindow(GetDlgItem(page,id),SW_HIDE);
-    show(414,!pcWide(),L.right-65,L.top+12,64,32); /* the drawn track ends 29 px in from the card edge, like the title on the left */ShowWindow(GetDlgItem(page,400),SW_HIDE);
+    show(414,!pcWide(),L.right-76,L.top+20,64,32); /* the drawn track ends 29 px in from the card edge, like the title on the left */ShowWindow(GetDlgItem(page,400),SW_HIDE);
     {RECT P=pcPanel();bool w=pcWide();show(401,w,P.right-20-96,P.top+10,96,34);if(w){show(404,true,P.right-20-96-10-140,P.top+10,140,34);}else{show(404,true,P.left+20,P.bottom-66,P.right-P.left-40,46);}}EnableWindow(GetDlgItem(page,404),!pcChecking);
     if(t0)pcTimer();}
-// charge 0..1 (switching 최적화 모드): a band of light passes over the row and a ring winds round the mark - clockwise in
-// cobalt while charging up, back in grey while winding down - then the new mark appears with a short glow.
-void checkRow(HDC dc,RECT r,int state,const wchar_t* title,const std::wstring& text,double charge=-1,bool up=true){ // state 1 = fine, 0 = attention, -1 = not in place / unknown
-    COLORREF c=state>0?RGB(90,200,140):state==0?RGB(230,170,80):RGB(110,122,150);int cy=r.top+14;RECT o={r.left,cy-13,r.left+26,cy+13};
-    bool moving=charge>0&&charge<1;COLORREF ray=up?RGB(70,130,255):RGB(120,132,160);
-    if(moving){softBox(dc,{r.left-10,r.top-6,r.right+10,r.bottom-4},ray,ray,.16*std::sin(3.14159*charge),12);painting::glow(dc,{o.left-12,o.top-12,o.right+12,o.bottom+12},ray,(int)(120*std::sin(3.14159*charge)));}
-    painting::circle(dc,o,painting::mixColor(rowFill,moving?ray:c,.22),moving?painting::mixColor(line,ray,.5):c);
-    if(moving&&painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::Pen p(painting::color(up?RGB(110,160,255):RGB(150,160,184)),2.4f);p.SetStartCap(Gdiplus::LineCapRound);p.SetEndCap(Gdiplus::LineCapRound);
-        double e=1-(1-charge)*(1-charge);float sweep=(float)(360*(up?e:1-e));if(sweep>1)g.DrawArc(&p,(float)o.left+1.5f,(float)o.top+1.5f,22.f,22.f,-90.f,sweep);}
-    else if(state>0){glyphW(dc,0xE73E,o,iconFont,c);}else if(state==0){painting::exclaim(dc,{o.left+8,o.top+7,o.right-8,o.bottom-7},c);}
-    ::textAt(dc,i18n::text(title),{r.left+40,r.top,r.right,r.top+28},boldFont,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
-    ::textAt(dc,text,{r.left+40,r.top+27,r.right,r.top+47},smallFont,state==0?c:muted,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS);}
+// One line of 최적화 모드: icon tile, what it does, how it stands now. charge 0..1 (switching): a ring winds round the tile -
+// clockwise in cobalt while charging up, back in grey while winding down - then the line lights up.
+void optRow(HDC dc,RECT r,wchar_t sign,bool on,const wchar_t* title,const std::wstring& text,double charge,bool up){
+    bool moving=charge>0&&charge<1;double lit=moving?(up?charge:1-charge):on?1:0;rowCard(dc,{r.left-8,r.top,r.right+8,r.bottom});RECT t={r.left,r.top+6,r.left+34,r.top+40};COLORREF c=painting::mixColor(RGB(110,122,152),RGB(120,170,255),lit),b=painting::mixColor(painting::mixColor(rowFill,RGB(150,180,255),.08),blue,lit*.42);
+    if(moving){painting::glow(dc,{t.left-12,t.top-12,t.right+12,t.bottom+12},blue,(int)(110*std::sin(3.14159*charge)));}::roundBox(dc,t,b,b,12);::glyph(dc,sign,t,smallerFont(iconFont,1),painting::mixColor(c,RGB(255,255,255),lit*.35));
+    ::textAt(dc,i18n::text(title),{r.left+46,r.top+4,r.right-30,r.top+25},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);::textAt(dc,text,{r.left+46,r.top+24,r.right-30,r.top+43},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    RECT o={r.right-22,(r.top+r.bottom)/2-10,r.right-2,(r.top+r.bottom)/2+10};if(moving)shareRing(dc,o,lit,up?RGB(110,160,255):RGB(130,142,168),2.6f);else if(on){painting::circle(dc,o,RGB(38,120,92),CLR_NONE);painting::check(dc,{o.left+5,o.top+6,o.right-5,o.bottom-5},RGB(210,255,232));}else painting::circle(dc,o,rowFill,RGB(70,86,126));}
 // One part: name and model on the left, grade pill on the right (grade -2 = no pill); a skeleton until its turn in the reveal.
 void partRow(HDC dc,RECT r,const wchar_t* title,const std::wstring& detail,int grade,bool shown){
     if(!shown){painting::skeleton(dc,{r.left,r.top+6,r.right,r.bottom-6},10,r.left,r.right,RGB(20,33,72),RGB(96,128,200));return;}
@@ -431,11 +443,11 @@ void pcCaption(int i,std::wstring& head,std::wstring& text){wchar_t b[256];
     else if(i==pcview::Disk){head=hw.storage;text=pcDrive;}
     else if(i==pcview::Board){head=hw.board;text=pcPartName(i);}
     else{head=hw.os;swprintf(b,256,L"%d × %d · %d Hz",hw.width,hw.height,hw.refresh);text=hw.width?b:L"";}}
-void pcBlit(HDC dc,RECT F){POINT c[2]={{F.left,F.top},{F.right,F.bottom}};LPtoDP(dc,c,2);int W=c[1].x-c[0].x,H=c[1].y-c[0].y;if(W<8||H<8)return;
-    pf.W=W;pf.H=H;if(!pcLive)return;if(!pcLive->draw(pcState(),rowFill,W,H)){if(pcLive->stage==-1)pcDrop();return;} /* lost with a driver change: the timer makes a new one */pcTries=0;
+void pcBlit(HDC dc,RECT F){SLOW("pcBlit");POINT c[2]={{F.left,F.top},{F.right,F.bottom}};LPtoDP(dc,c,2);int W=c[1].x-c[0].x,H=c[1].y-c[0].y;if(W<8||H<8)return;
+    pf.W=W;pf.H=H;if(!pcLive)return;SLOWGAP("pc");if(!pcLive->draw(pcState(),rowFill,W,H)){if(pcLive->stage==-1)pcDrop();return;} /* lost with a driver change: the timer makes a new one */pcTries=0;
     BITMAPINFO bi={};bi.bmiHeader={sizeof(BITMAPINFOHEADER),W,-H,1,32,BI_RGB,0,0,0,0,0};int keep=SaveDC(dc);if(GetGraphicsMode(dc)==GM_ADVANCED)ModifyWorldTransform(dc,nullptr,MWT_IDENTITY);DPtoLP(dc,c,1);
     SetDIBitsToDevice(dc,c[0].x,c[0].y,W,H,0,0,0,H,pcLive->pixels.data(),&bi,DIB_RGB_COLORS);RestoreDC(dc,keep); /* pixel for pixel; RestoreDC brings the page's scale back */}
-void pcDrawFigure(HDC dc,bool wide){RECT F=pcFigure();pcBlit(dc,F);
+void pcDrawFigure(HDC dc,bool wide){RECT F=pcFigure();if(RectVisible(dc,&F)){pcBlit(dc,F);}
     if(!wide||!pcShown)return;
     if(pf.open>.6){std::wstring head,text;pcCaption(pf.part,head,text);RECT P=pcPanel();int rr=pcListLeft()-20;::textAt(dc,head,{P.left+20,P.top+46,rr,P.top+68},smallBold,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);::textAt(dc,text,{P.left+20,P.top+68,rr,P.top+88},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}}
 void pcPaint(HDC dc,RECT R){
@@ -455,27 +467,21 @@ void pcPaint(HDC dc,RECT R){
             if(numbered){::textAt(dc,std::to_wstring(n++)+L".",{x,y,x+20,y+20},smallBold,c,DT_LEFT|DT_TOP|DT_SINGLELINE);}else{painting::circle(dc,{x+4,y+6,x+12,y+14},c,c);}
             ::textAt(dc,m,{x+22,y,x+w,y+h},smallFont,l.level==0?muted:ink,DT_LEFT|DT_WORDBREAK);y+=h+5;}y+=4;};
     block(L"진단",rep.findings,false);x=R.left+20;w=pcListLeft()-34-x;y=R.bottom-116;foot=R.bottom-8;block(L"업그레이드 추천",rep.upgrades,true);}
-void optPaint(HDC dc){if(tuneTab!=0){tunePaint(dc);return;}tuneClearHits();if(pcWide()){RECT P=pcPanel();section(dc,P,L"내 PC 성능 체크");pcPaint(dc,P);return;}RECT L=optLeft(),R=optRight();UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
-    section(dc,L,L"최적화 모드");bool on=optApplied();auto n=optmode::now();
-    if(oa.busy){double t=nowMs()-oa.start,k=std::min(t/oaTotal(),oa.done?1.0:.96),e=1-(1-k)*(1-k)*(1-k),fill=oa.on?e:1-e;int bx=L.left+20,bw=L.right-L.left-40,by=L.top+64;
-        wchar_t b[96];swprintf(b,96,L"%ls  %d%%",oa.on?i18n::text(L"부스트 적용 중…"):i18n::text(L"원래 설정으로 되돌리는 중…"),(int)std::lround(e*100));
-        ::textAt(dc,b,{bx,L.top+44,bx+bw,L.top+62},smallFont,oa.on?RGB(130,175,255):muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
-        ::roundBox(dc,{bx,by,bx+bw,by+5},well,well,5);int fw=(int)(bw*fill);
-        if(fw>4&&painting::token){Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);Gdiplus::GraphicsPath p;painting::path(p,{bx,by,bx+fw,by+5},5);
-            Gdiplus::LinearGradientBrush gb(Gdiplus::Point(bx-1,0),Gdiplus::Point(bx+bw+1,0),painting::color(oa.on?RGB(52,92,255):RGB(70,82,110)),painting::color(oa.on?RGB(90,220,255):RGB(130,142,168)));g.FillPath(&gb,&p);
-            float sx=(float)(bx+std::fmod(t*.6,(double)bw+120)-60);Gdiplus::LinearGradientBrush sh(Gdiplus::PointF(sx-40,0),Gdiplus::PointF(sx+40,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
-            Gdiplus::Color cs[]={Gdiplus::Color(0,255,255,255),Gdiplus::Color(150,255,255,255),Gdiplus::Color(0,255,255,255)};Gdiplus::REAL ps[]={0.f,.5f,1.f};sh.SetInterpolationColors(cs,ps,3);g.SetClip(&p);g.FillRectangle(&sh,sx-40,(float)by,80.f,5.f);
-            painting::glow(dc,{bx+fw-14,by-10,bx+fw+14,by+15},oa.on?RGB(90,200,255):RGB(120,132,160),(int)(90*(oa.on?1:fill)));}}
-    else ::textAt(dc,on?i18n::text(L"켜짐 · BlueAsh를 끄거나 이 스위치를 끄면 원래대로 돌아갑니다"):i18n::text(L"켜면 아래 Windows 설정을 게임에 맞게 바꿉니다"),{L.left+20,L.top+48,L.right-20,L.top+72},smallFont,on?RGB(90,200,140):muted,one);
-    int x=L.left+20,w=L.right-L.left-40,y=L.top+84;GUID cur={};bool got=perfboost::active(cur);GUID want={};bool plan=perfboost::gamePlan(want);
+// What Windows is set to, read again once a second at most: 25 calls into Windows, too many for every frame of an animation.
+optmode::Now optState;double optStateAt=-1e9;
+const optmode::Now& optNow(){if(nowMs()-optStateAt>1000){optState=optmode::now();optStateAt=nowMs();}return optState;}
+void optPaint(HDC dc){SLOW("optPaint");::roundBox(dc,tuneTabsRect(),rowFill,line,22);if(tuneTab!=0){tunePaint(dc);return;}tuneClearHits();if(pcWide()){RECT P=pcPanel();section(dc,P,L"내 PC 성능 체크");pcPaint(dc,P);return;}RECT L=optLeft(),R=optRight();UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
+    ::roundBox(dc,L,rowFill,line,18);auto n=optNow();bool on=optApplied();int x=L.left+20,w=L.right-L.left-40;
     // While switching, each row shows the old state until its turn, the ring while it charges, then the new state.
-    bool st[5]={n.power,n.gameMode,n.dvr,n.visual,n.bar};double ch[5];for(int i=0;i<5;i++){ch[i]=-1;if(oa.busy){double p=oaPhase(i);ch[i]=p;st[i]=p>=1?oa.on:!oa.on;}}
-    checkRow(dc,{x,y,x+w,y+56},st[0]?1:-1,L"고성능 전원 계획",!st[0]?(plan?std::wstring(L"-"):std::wstring(i18n::text(L"이 PC에 없음 (새로 만들지 않음)"))):got&&!hw.powerPlan.empty()&&!oa.busy?hw.powerPlan:std::wstring(i18n::text(L"켜짐")),ch[0],oa.on);y+=52;
-    checkRow(dc,{x,y,x+w,y+56},st[1]?1:-1,L"게임 모드",st[1]?i18n::text(L"켜짐"):i18n::text(L"꺼짐"),ch[1],oa.on);y+=52;
-    checkRow(dc,{x,y,x+w,y+56},st[2]?1:-1,L"백그라운드 녹화 끄기",st[2]?i18n::text(L"꺼짐"):i18n::text(L"켜짐"),ch[2],oa.on);y+=52;
-    checkRow(dc,{x,y,x+w,y+56},st[3]?1:-1,L"애니메이션·투명 효과 끄기",st[3]?i18n::text(L"꺼짐"):i18n::text(L"켜짐"),ch[3],oa.on);y+=52;
-    checkRow(dc,{x,y,x+w,y+56},st[4]?1:-1,L"Xbox Game Bar 오버레이 끄기",st[4]?i18n::text(L"꺼짐"):i18n::text(L"켜짐"),ch[4],oa.on);
-    y+=52;::textAt(dc,i18n::text(L"시작 프로그램·백그라운드·정리 같은 나머지 점검은 위 탭에 있습니다."),{x,y+8,x+w,y+30},captionFont,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    bool st[optRows]={n.power,n.gameMode,on,n.dvr,n.bar,n.keys,n.visual};double ch[optRows];int up=0;double part=0;for(int i=0;i<optRows;i++){ch[i]=-1;if(oa.busy){double p=oaPhase(i);ch[i]=p;st[i]=p>=1?oa.on:!oa.on;part+=oa.on?p:1-p;}up+=st[i];}if(!oa.busy)part=up;
+    {RECT o={x-2,L.top+18,x+74,L.top+94};shareRing(dc,o,part/optRows,part>=optRows?RGB(96,210,150):RGB(90,140,255),6.f);wchar_t b[32];swprintf(b,32,L"%d/%d",up,optRows);::textAt(dc,b,o,sectionFont,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
+    ::textAt(dc,i18n::text(L"최적화 모드"),{x+90,L.top+22,L.right-84,L.top+50},sectionFont,ink,one);
+    ::textAt(dc,oa.busy?(oa.on?i18n::text(L"부스트 적용 중…"):i18n::text(L"원래 설정으로 되돌리는 중…")):on?i18n::text(L"켜짐 · BlueAsh를 끄거나 이 스위치를 끄면 원래대로 돌아갑니다"):i18n::text(L"켜면 아래 Windows 설정을 게임에 맞게 바꿉니다"),{x+90,L.top+54,L.right-20,L.top+94},captionFont,oa.busy?RGB(130,175,255):on?RGB(110,214,160):muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS);
+    int y=L.top+112;auto row=[&](int i,wchar_t g,const wchar_t* t,const std::wstring& s){optRow(dc,{x,y,x+w,y+46},g,st[i],t,s,ch[i],oa.on);y+=52;};auto word=[&](int i){return std::wstring(st[i]?i18n::text(L"켜짐"):i18n::text(L"꺼짐"));};auto off=[&](int i){return std::wstring(st[i]?i18n::text(L"꺼짐"):i18n::text(L"켜짐"));};
+    row(0,0xE945,L"게임 전용 전원 계획",on&&!oa.busy?std::wstring(i18n::text(L"CPU 코어·USB·PCIe 절전을 끔")):hw.powerPlan.empty()?word(0):hw.powerPlan);
+    {wchar_t b[160];int c=bgyield::count;swprintf(b,160,i18n::text(L"게임 중 · 프로그램 %d개가 양보하는 중"),c);std::wstring s=on&&c>0?std::wstring(b):std::wstring(i18n::text(L"게임 중에는 브라우저·업데이트가 CPU를 양보합니다"));row(2,0xE9F5,L"백그라운드 양보",s);}
+    row(1,0xE7FC,L"게임 모드",word(1));row(3,0xE7C8,L"백그라운드 녹화 끄기",off(3));row(4,0xE8A7,L"Xbox Game Bar 오버레이 끄기",off(4));
+    row(5,0xE765,L"고정 키 창 막기",i18n::text(L"Shift를 여러 번 눌러도 게임이 끊기지 않습니다"));row(6,0xE790,L"애니메이션·투명 효과 끄기",off(6));
     section(dc,R,L"내 PC 성능 체크");pcPaint(dc,R);}
 void optToggle(){if(oa.busy||optThread)return;bool on=!optApplied();oa=OptAnim{};oa.start=nowMs();oa.on=on;oa.busy=true;perfStatus.clear();perfBad=false;checkBox(page,414,on);
     struct J {HWND page;bool on;};auto* j=new J{page,on};optThread=true;
@@ -489,8 +495,8 @@ setOptPref(j->on);optThread=false;PostMessageW(j->page,WM_APP+168,(WPARAM)r,j->o
     if(t){CloseHandle(t);}else{delete j;optThread=false;setOptPref(on);PostMessageW(page,WM_APP+168,on?(WPARAM)optApply():(WPARAM)(optRestore()?0:1),on?1:0);}
     SetTimer(page,13,15,nullptr);RECT L=optLeft();InvalidateRect(page,&L,FALSE);}
 void optDone(int failed,bool on){if(!oa.busy)return; /* page reopened meanwhile: the switch already shows the result */
-    oa.done=true;
+    oa.done=true;optStateAt=-1e9;
     if(!failed){tuneHistory().add({L"",L"",L"mode",L"",L"",on?L"1":L"0",on?i18n::text(L"최적화 모드 켬"):i18n::text(L"최적화 모드 끔"),L"done"});}
     if(on){perfStatus=failed?i18n::text(L"최적화 모드의 일부 설정을 바꾸지 못했습니다."):i18n::text(L"최적화 모드를 켰습니다.");}else{perfStatus=failed?i18n::text(L"최적화 모드가 바꾼 설정을 되돌리지 못했습니다."):i18n::text(L"원래 설정으로 되돌렸습니다.");}perfBad=failed>0;}
 void optTick(){if(!oa.busy){KillTimer(page,13);return;}
-    RECT L=optLeft();if(oa.done&&nowMs()-oa.start>=oaTotal()){oa.busy=false;KillTimer(page,13);checkBox(page,414,optApplied());loadHw();layout();InvalidateRect(page,nullptr,FALSE);return;}InvalidateRect(page,&L,FALSE);}
+    RECT L=optLeft();if(oa.done&&nowMs()-oa.start>=oaTotal()){oa.busy=false;optStateAt=-1e9;KillTimer(page,13);checkBox(page,414,optApplied());loadHw();layout();InvalidateRect(page,nullptr,FALSE);return;}InvalidateRect(page,&L,FALSE);}
