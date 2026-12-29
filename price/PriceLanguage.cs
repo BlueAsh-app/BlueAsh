@@ -162,6 +162,7 @@ namespace ModeSwitchPrice {
    add("가격 정보 없음","无价格信息","価格情報なし","No price data","Нет данных о цене","Sin datos de precio","Sem dados de preço","Keine Preisdaten","Pas de prix","Nessun prezzo","Brak danych o cenie","Fiyat bilgisi yok","無價格資訊");
    add("퀘스트 {0} 완료 시","完成任务 {0} 后","タスク {0} 完了後","after quest {0}","после задания {0}","tras la misión {0}","após a missão {0}","nach Aufgabe {0}","après la quête {0}","dopo la missione {0}","po zadaniu {0}","{0} görevinden sonra","完成任務 {0} 後");
    add("재료 {0}","材料 {0}","材料 {0}","needs {0}","нужно: {0}","requiere {0}","requer {0}","braucht {0}","requiert {0}","richiede {0}","wymaga {0}","gerekenler: {0}","材料 {0}");
+   add("퀘스트 완료","任务已完成","タスク完了","Quest completed","Задание выполнено","Misión completada","Missão concluída","Aufgabe erledigt","Quête terminée","Missione completata","Zadanie ukończone","Görev tamamlandı","任務已完成");
    add("외 {0}개","另有 {0} 个","他 {0} 件","{0} more","ещё {0}","{0} más","mais {0}","{0} weitere","{0} de plus","altri {0}","jeszcze {0}","{0} tane daha","另有 {0} 個");
    add("{0}시간 {1}분","{0}小时{1}分","{0}時間{1}分","{0}h {1}m","{0} ч {1} мин","{0} h {1} min","{0} h {1} min","{0} Std. {1} Min.","{0} h {1} min","{0} h {1} min","{0} godz. {1} min","{0} sa {1} dk","{0}小時{1}分");
    add("{0}분","{0}分钟","{0}分","{0}m","{0} мин","{0} min","{0} min","{0} Min.","{0} min","{0} min","{0} min","{0} dk","{0}分鐘");

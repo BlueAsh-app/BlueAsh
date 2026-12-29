@@ -794,5 +794,14 @@
     "bars": 2
    }
   ]
- }
+ },
+"loot": {"track": ["2a-darkpiano-31.flac",139.96,7], "shots": [
+ {"still":"loot/ledx.png","cap":"이거 주울까,\n*버릴까?*","tag":"타르코프 유저라면","bars":1.5,"desc":"가방은 좁고 시간은 없을 때\n무엇부터 챙겨야 할까요?","film":"loot","descTop":1},
+ {"still":"loot/ledx.png","reveal":1,"line":"주울지 버릴지 알려 주는\n무료 게임 도우미","bars":1},
+ {"still":"loot/ledx.png","tip":{"src":"loot/ledx-badge.png","x":232,"y":124,"at":0.45},"from":[720,430,1120],"to":[540,300,680],"cap":"아이템을 조사하면\n*등급이 바로*","bars":2,"desc":"상세보기를 여는 순간 가방 한 칸의\n가치를 S부터 D까지 알려 줍니다","note":"타르코프 PvE 시세 · 2026년 12월 27일 기준"},
+ {"still":"loot/compare.png","from":[1000,900,1990],"to":[1000,900,1900],"cap":"더 비싼 배터리보다\n*너트가 이득*","bars":2,"desc":"배터리는 여섯 칸, 너트는 한 칸\n가방 한 칸의 값으로 비교합니다","note":"타르코프 PvE 시세 · 2026년 12월 27일 기준"},
+ {"still":"loot/grades.png","from":[1000,900,1990],"to":[1000,900,1900],"cap":"챙길 것과\n*버릴 것*이 한눈에","bars":2,"desc":"등급마다 할 일을 한마디로 알려 줘서\n시세를 외우지 않아도 됩니다","note":"타르코프 PvE 시세 · 2026년 12월 27일 기준"},
+ {"still":"loot/ledx.png","tip":{"src":"loot/ledx-badge.png","x":232,"y":124,"at":-1},"from":[1330,480,1150],"to":[1500,590,690],"box":[1277,606,511,64,0.35],"cap":"수수료 뺀\n*실제 받는 돈*까지","bars":2,"desc":"플리마켓 시세와 팔았을 때\n손에 들어오는 금액을 함께 보여 줍니다","note":"타르코프 PvE 시세 · 2026년 12월 27일 기준"},
+ {"still":"loot/ledx.png","end":1,"line":"챙길 것만 빠르게\nBlueAsh로 루팅","bars":2}
+]}
 }

@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop';function Assert($ok,$name){if(!$ok){throw $name}}
 $work=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'));[void][IO.Directory]::CreateDirectory($work)
 try{
  $dll=Join-Path $work 'CompanionUI.dll'
- Add-Type -Path @((Join-Path $PSScriptRoot '../companion/CompanionUI.cs'),(Join-Path $PSScriptRoot '../companion/MapShare.cs'),(Join-Path $PSScriptRoot '../companion/MapKinds.cs'),(Join-Path $PSScriptRoot '../companion/MapSearch.cs'),(Join-Path $PSScriptRoot '../companion/UiFont.cs')) -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core,System.Net.Http,System.Web.Extensions,System.Security,(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.Core.dll'),(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.WinForms.dll') -OutputAssembly $dll -OutputType Library
+ Add-Type -Path @((Join-Path $PSScriptRoot '../companion/CompanionUI.cs'),(Join-Path $PSScriptRoot '../companion/MapShare.cs'),(Join-Path $PSScriptRoot '../companion/MapKinds.cs'),(Join-Path $PSScriptRoot '../companion/MapSeason.cs'),(Join-Path $PSScriptRoot '../companion/MapSearch.cs'),(Join-Path $PSScriptRoot '../companion/UiFont.cs')) -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core,System.Net.Http,System.Web.Extensions,System.Security,(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.Core.dll'),(Join-Path $PSScriptRoot '../companion/Microsoft.Web.WebView2.WinForms.dll') -OutputAssembly $dll -OutputType Library
  Add-Type -Path $dll
  $logs=Join-Path $work 'Logs'
  function Unix($local){[long]([DateTime]::Parse($local).ToUniversalTime()-[DateTime]'1970-01-01').TotalSeconds}
@@ -42,5 +42,22 @@ try{
  [ModePulse.Quests]::CacheFile=Join-Path $work 'index2.json'
  $pve=[ModePulse.Quests]::Active($logs,'pve')
  Assert (@($q|Where-Object {$pve.Contains($_)}).Count -eq 4) ('after prestige: '+(@($pve) -join ','))
+ # Completed quests the log never saw (report #73): a quest that was taken proves the ones it requires; the player's own
+ # mark counts too (and what it requires), until the quest is taken again; "active" stays "active" for the rest.
+ $logs=Join-Path $work 'Logs3';$p1='1a'*12;$p2='2a'*12;$p3='3a'*12;$leaf='4a'*12;$lp='5a'*12;$other='6a'*12;$w3=Join-Path $work 'store3';[void][IO.Directory]::CreateDirectory($w3)
+ Session 'log_2026.12.01_2-00-00_1.3' '2026-12-01 02:00:00' @(,@('2026-12-01 02:00:10','Pve')) @(@('2026-12-01 02:10:00',$p2),@('2026-12-01 03:00:00',$p3),@('2026-12-01 03:10:00',$leaf),@('2026-12-01 03:20:00',$other))
+ [ModePulse.Quests]::CacheFile=Join-Path $w3 'index.json'
+ [IO.File]::WriteAllText([ModePulse.Quests]::CachePath($w3,'pve'),(@{keyDetails=30;quests=@{};requires=@{$p3=@($p2);$p2=@($p1);$leaf=@($lp)}}|ConvertTo-Json -Depth 6))
+ $done=[ModePulse.Quests]::Completed($logs,'pve');$act=[ModePulse.Quests]::Active($logs,'pve')
+ Assert ($done.Contains($p1) -and $done.Contains($p2) -and $done.Contains($lp) -and $done.Count -eq 3) ('proven: '+(@($done) -join ','))
+ Assert ($act.Contains($p3) -and $act.Contains($leaf) -and $act.Contains($other) -and $act.Count -eq 3) ('still active: '+(@($act) -join ','))
+ Assert ([ModePulse.Quests]::SetDone('pve',$leaf,$true)) 'mark saved'
+ Assert ([ModePulse.Quests]::Completed($logs,'pve').Contains($leaf) -and ![ModePulse.Quests]::Active($logs,'pve').Contains($leaf) -and ![ModePulse.Quests]::Completed($logs,'pvp-season').Contains($leaf)) 'marked by the player, this mode only'
+ Session 'log_2027.12.01_2-00-00_1.3' '2027-12-01 02:00:00' @(,@('2027-12-01 02:00:10','Pve')) @(@('2027-12-01 02:10:00',$leaf),@('2027-12-01 02:20:00',$p1));[ModePulse.Quests]::RequestRescan()
+ Assert ([ModePulse.Quests]::Active($logs,'pve').Contains($leaf) -and [ModePulse.Quests]::Active($logs,'pve').Contains($p1) -and ![ModePulse.Quests]::Completed($logs,'pve').Contains($p1)) 'taken again later: active again'
+ [void][ModePulse.Quests]::SetDone('pve',$leaf,$false);Assert (![ModePulse.Quests]::DoneByHand('pve',$leaf)) 'mark undone'
+ # The price worker's history follows the game's log folder when it changes.
+ $none=Join-Path $work 'NoLogs';[void][IO.Directory]::CreateDirectory($none);$h=New-Object ModePulse.QuestHistory($none,'pve');function Wait{$h.RefreshIfStale();$t=[DateTime]::UtcNow.AddSeconds(10);while(!$h.Poll() -and [DateTime]::UtcNow -lt $t){Start-Sleep -Milliseconds 20}}
+ Wait;Assert ($h.Completed.Count -eq 0) 'empty folder';$h.Use($logs);Wait;Assert ($h.Completed.Contains($p2)) 'follows the new folder'
  'PASS: live mode by folder creation time, quest events by the mode in force when they happened, restarts after a prestige are not a wipe'
 }finally{Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue}

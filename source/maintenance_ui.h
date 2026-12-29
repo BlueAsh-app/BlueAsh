@@ -104,7 +104,7 @@ void traySheet(const std::wstring&); /* tray_menu.h */
 #endif
 void maintenancePoll(){
 #ifdef BLUEASH_TT
- if(auto o=_wgetenv(L"BLUEASH_TT_TRAY")){maintenance.current=1;updateReady=true;updateVersion=L"2.38.3";traySheet(o);ExitProcess(0);}
+ if(auto o=_wgetenv(L"BLUEASH_TT_TRAY")){maintenance.current=1;updateReady=true;updateVersion=L"2.38.4";traySheet(o);ExitProcess(0);}
 #endif
  auto now=GetTickCount64();
 #ifdef BLUEASH_TT

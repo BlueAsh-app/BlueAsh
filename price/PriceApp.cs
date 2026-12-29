@@ -200,7 +200,8 @@ namespace ModeSwitchPrice {
    // Optional quest/hideout tags follow only after the background history snapshot is ready.
    if(history.Ready){
     // Quest use (left, orange): which quests need this item or key; nothing when none.
-    if(q.Length>0)slot.Quest.ShowLines(q,Color.FromArgb(236,168,84),left,bottom,(int)(th*0.45));else slot.Quest.Hide();
+    if(q.Length>0)slot.Quest.ShowLines(q,Color.FromArgb(236,168,84),left,bottom,(int)(th*0.45));
+    else{var d=tq.Done(ids,history.Completed);if(d.Length>0)slot.Quest.ShowLines(new[]{"✓ "+P("퀘스트 완료")+" · "+d[0]+(d.Length>1?" "+P("외 {0}개",d.Length-1):"")},Color.FromArgb(128,196,150),left,bottom,(int)(th*0.45));else slot.Quest.Hide();} /* only finished quests wanted it: say so (report #73) */
     // Hideout upgrades (centre, light blue): "발전기 V2 (3개 필요)".
     if(hz!=null&&hz.Length>0)slot.Hide.ShowLines(hz.Select(h=>h.Text).ToArray(),hz.Select(h=>h.Now?Color.FromArgb(130,192,236):Color.FromArgb(120,128,140)).ToArray(),hx,bottom,(int)(th*0.45*hs),true);else slot.Hide.Hide();
    }else{slot.Quest.Hide();slot.Hide.Hide();}
@@ -320,7 +321,7 @@ namespace ModeSwitchPrice {
    Bitmap frame=null;Hit old=null;
    try{
     // Re-read: the main app moves RaidLogs to the running game's install (Steam vs BSG launcher) after this worker started.
-    try{var lr=Convert.ToString(Registry.GetValue(@"HKEY_CURRENT_USER\Software\ModeSwitch","RaidLogs",""));if(!string.IsNullOrEmpty(lr))logRoot=lr;}catch{}
+    try{var lr=Convert.ToString(Registry.GetValue(@"HKEY_CURRENT_USER\Software\ModeSwitch","RaidLogs",""));if(!string.IsNullOrEmpty(lr)&&lr!=logRoot){logRoot=lr;foreach(var qh in histories.Values)qh.Use(lr);}}catch{}
     var mode="";try{mode=PriceLog.ReadLogMode(logRoot);}catch{}
     frame=Desktop.Grab(game);
     if(mode.Length==0){

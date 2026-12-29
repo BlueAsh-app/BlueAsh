@@ -159,12 +159,16 @@ namespace ModePulse {
     }}catch(Exception ex){DStatus(Message(ex));}noticeTask=null;}
   }
   // raid-state.txt from BlueAsh.exe: pid, map, role, raid id, phase, serial, tick, entered tick.
+  // When each raid began (tick): joining the same raid again starts the main app's clock over, the raid's own one goes on.
+  readonly Dictionary<string,long> raidBegan=new Dictionary<string,long>();long raidStart;
+  public long RaidClock(){return raidStart>0&&raidPhase=="started"&&map.MapId==raidMap?Math.Max(0,(long)Input.GetTickCount64()-raidStart):-1;}
   bool exitCheckEnded;string boardSent="",raidMap="";bool raidRoleKnown;
   void RaidState(string[] state,DateTime now){
    if(state.Length<7||state[0]!=parentId.ToString(CultureInfo.InvariantCulture))return;
    var serial=state[0]+":"+state[5];var raid=state[3];var phase=state[4];raidPhase=phase;
    if(serial!=lastSerial||(raid.Length>0&&raid!=lastRaid)||phase=="ended"){ResetRaid();pendingNotice=null;lastSerial=serial;lastRaid=raid;}
    var mapName=FandomMarkers.CanonicalMapId(state[1]);raidMap=mapName;
+   {long began=0;if(phase!="started"||state.Length<8||!long.TryParse(state[7],out began))began=0;long first;if(began>0&&raid.Length>0){if(raidBegan.TryGetValue(raid,out first)&&first<began)began=first;else raidBegan[raid]=began;}if(began!=raidStart){raidStart=began;map.Canvas.Invalidate();}}
    raidRoleKnown=state[2]=="PMC"||state[2]=="SCAV";
    if(phase=="started")try{Packed.Raid(raid.Length>0?raid:serial,(raidRoleKnown?state[2]:prepSide)=="SCAV");}catch{} /* the packed ticks of the map-select card open again */
    var found=CatalogRow(r=>S(r,"id")==mapName);if(found!=null)map.Maps.SelectedItem=S(found,"displayName");

@@ -147,10 +147,46 @@ namespace ModePulse {
   // Exits the game knows but the map's own markers lack (tarkov.dev), in the map's frame: shown only once the game lists them.
   // One that sits on a marker of another name is that exit (the wiki and the game name it differently).
   readonly List<Pin> extraShown=new List<Pin>();string extraMap="";
-  List<Pin> ExtraExits(){var list=new List<Pin>();try{var data=FandomMarkers.Parsed(Quests.CachePath(store,CurrentMode()));if(data==null||!data.Contains("exits"))return list;var all=data["exits"] as System.Collections.IDictionary;var id=map.MapId;if(all==null||!all.Contains(id))return list;var role=MapRole().ToLowerInvariant();
+  List<Pin> ExtraExits(string side=null){var list=new List<Pin>();try{var data=FandomMarkers.Parsed(Quests.CachePath(store,CurrentMode()));if(data==null||!data.Contains("exits"))return list;var all=data["exits"] as System.Collections.IDictionary;var id=map.MapId;if(all==null||!all.Contains(id))return list;var role=(side??MapRole()).ToLowerInvariant();
    foreach(System.Collections.IDictionary e in (System.Collections.IEnumerable)all[id]){var faction=Convert.ToString(e["faction"]);if(faction!="shared"&&faction!=role)continue;var at=FandomMarkers.ToImage(id,markerShipped,Convert.ToDouble(e["x"]),Convert.ToDouble(e["y"]),Convert.ToDouble(e["z"]));if(at==null||at[0]<0||at[0]>1||at[1]<0||at[1]>1)continue;
-    list.Add(new Pin{Name=Convert.ToString(e["name"]),Kind="exit",X=(float)at[0],Y=(float)at[1],Condition=""});}}catch{}return list;}
-  void ReadRows(IntPtr game,PaddleRec ocr){var skip=new HashSet<int>(exitCheck.Done.Keys);var pins=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit").Concat(ExtraExits()).ToList();int screen=Desktop.Bounds(game).Height;
+    list.Add(new Pin{Name=Convert.ToString(e["name"]),Kind="exit",X=(float)at[0],Y=(float)at[1],Condition="",Count=Math.Max(1,e.Contains("euro")?Convert.ToInt32(e["euro"]):0)});}}catch{}return list;} /* Count: the fee in euros, 1 = none */
+  // "Friend's Extract", a PvP Season modifier: one Scav exit more for the PMC in every raid. Which one is not documented anywhere, so
+  // every Scav-only exit is a candidate (off until its switch under the map) until the game's own exit list names the open one.
+  List<Pin> FriendExits(string id,string role){var list=new List<Pin>();if(role=="SCAV"||CurrentMode()!="pvp-season")return list;
+   var mine=map.Canvas.Pins.Where(p=>p.Kind=="exit"&&!extraShown.Contains(p)).ToList();
+   foreach(var p in FandomMarkers.Pins(id,"SCAV",markerCache,markerShipped).Where(p=>p.Kind=="exit").Concat(ExtraExits("SCAV"))){
+    if(p.Name.Length==0||mine.Any(m=>m.Name==p.Name||SamePlace(m,p))||list.Any(m=>m.Name==p.Name||SamePlace(m,p))||OffMap(map.Canvas.MapImage as Bitmap,p))continue;
+    p.Kind="scavexit";p.Count=1;p.Taxi=false;Line(p,T("시즌 특성 Friend's Extract를 고른 PMC만 쓸 수 있습니다"));Line(p,T("판마다 한 곳만 열립니다 · 게임의 탈출구 목록에서 확인되면 초록색으로 바뀝니다"));list.Add(p);}
+   return list;}
+  // The game listed one of them for this PMC: an exit like the others for the rest of the raid, whether the switch is on or not.
+  void ShowFriend(){foreach(var p in map.Canvas.AllPins.Where(p=>p.Kind=="scavexit"&&map.Canvas.Available.Contains(p.Name)).ToList()){
+    if(extraMap!=mapId){extraShown.Clear();extraMap=mapId;}if(extraShown.Any(x=>x.Name==p.Name))continue;
+    var e=new Pin{Name=p.Name,Kind="exit",X=p.X,Y=p.Y,Condition=p.Condition,Tier="scav",Tag=T("특성")};extraShown.Add(e);map.Canvas.Pins.Add(e);}}
+  static bool SamePlace(Pin a,Pin b){return Math.Abs(a.X-b.X)<.015&&Math.Abs(a.Y-b.Y)<.015;}
+  // PvP Season: exits new this season are on the map from the start, the UN's cars replace the ones paid in roubles, and each exit
+  // says what the season asks for (companion/season.json "exits"). Exits the player drew by hand are left alone.
+  void SeasonExits(string id,string role){
+   var mode=CurrentMode();if(mode!="pvp-season")return;var season=Quests.Season(store,mode);var all=season!=null&&season.Contains("exits")?season["exits"] as System.Collections.IDictionary:null;var rules=all!=null&&all.Contains(id)?all[id] as System.Collections.IDictionary:null;if(rules==null)return;
+   Func<string,List<string>> of=n=>{var l=new List<string>();if(rules.Contains(n))foreach(var c in (System.Collections.IEnumerable)rules[n])l.Add(Convert.ToString(c));return l;};
+   var exits=map.Canvas.Pins.Where(p=>p.Kind=="exit").ToList();foreach(var p in exits)if(TaxiMarker.IsTaxi(p))p.Condition=""; /* "~20,000 Roubles": no longer true */
+   foreach(var e in ExtraExits()){var codes=of(e.Name);bool fresh=codes.Contains("new");int euro=e.Count;e.Count=1;if(codes.Count==0||role=="SCAV"&&!fresh)continue;
+    var at=exits.FirstOrDefault(p=>p.Name==e.Name);if(at==null&&!fresh){at=exits.FirstOrDefault(p=>TaxiMarker.IsTaxi(p)==TaxiMarker.IsTaxi(e)&&SamePlace(p,e));if(at!=null)at.Name=e.Name;} /* the game's name now for an exit the map has under its old one */
+    if(at==null){var under=exits.FirstOrDefault(p=>SamePlace(p,e));if(under!=null){Line(under,T("같은 자리: {0}",e.Name+string.Concat(codes.Where(c=>c!="new").Select(c=>" · "+SeasonText(c)))));continue;}if(OffMap(map.Canvas.MapImage as Bitmap,e))continue;at=e;exits.Add(e);map.Canvas.Pins.Add(e);}
+    if(euro>1){Line(at,T("{0}유로 필요",euro));at.Tag=T("{0}유로",euro);}}
+   foreach(var p in exits){var codes=of(p.Name);if(codes.Count==0||role=="SCAV"&&!codes.Contains("new"))continue;bool guide=false;
+    foreach(var code in codes){var text=SeasonText(code);if(text.Length==0)continue;Line(p,text);if(code!="new"&&code!="?")guide=true;
+     var part=code.Split(':');if(part[0]=="late"){int m=0;var n=part.Length>1?part[1]:"";p.OpensAbout=n.StartsWith("~");int.TryParse(n.TrimStart('~'),out m);p.Opens=m;}
+     else{var tag=SeasonTag(part[0],part.Length>1?part[1]:"");if(tag.Length>0)p.Tag=p.Tag.Length>0?p.Tag+" · "+tag:tag;}}
+    if(guide)Line(p,T("시즌 조건은 안내 자료 기준이라 실제와 다를 수 있습니다"));}
+  }
+  // The same, short, for the tag under the exit on the map.
+  static string SeasonTag(string code,string n){switch(code){case "un":return T("UN 적대 불가");case "gps":return "GPS";case "solo":return T("혼자만");case "pack":return T("배낭 불가");case "end":return T("지구력 {0}",n);case "int":return T("지능 {0}",n);case "str":return T("근력 {0}",n);case "euro":return T("유로 요금");default:return "";}}
+  static string SeasonText(string code){var part=code.Split(':');var n=part.Length>1?part[1]:"";switch(part[0]){
+   case "new":return T("시즌 2에 새로 나온 탈출구");case "un":return T("UN군과 적대 상태면 이용할 수 없습니다");case "gps":return T("GPS 필요 (특수 슬롯에 넣어야 합니다)");
+   case "solo":return T("혼자일 때만 이용할 수 있습니다");case "pack":return T("배낭을 메면 이용할 수 없습니다");case "late":return n.StartsWith("~")?T("시작하고 약 {0}분 뒤에 열립니다",n.Substring(1)):n.Length>0?T("시작하고 {0}분 뒤에 열립니다",n):T("시작하고 시간이 지나야 열립니다");
+   case "end":return T("지구력 {0}레벨 필요",n);case "int":return T("지능 {0}레벨 필요",n);case "str":return T("근력 {0}레벨 필요",n);case "euro":return T("요금은 유로로 냅니다");case "?":return T("조건 미확인");default:return "";}}
+  static void Line(Pin p,string text){p.Condition=p.Condition.Length>0?p.Condition+"\n"+text:text;}
+  void ReadRows(IntPtr game,PaddleRec ocr){var skip=new HashSet<int>(exitCheck.Done.Keys);var pins=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"||p.Kind=="scavexit").Concat(ExtraExits()).ToList();int screen=Desktop.Bounds(game).Height;
    rowGeneration=exitGeneration;rowMap=mapId;rowRead=Task.Run(()=>{using(var b=ExitList.Grab(game))return ExitList.Read(b,screen,ocr,skip,pins);});}
   void PollRowRead(){
    var t=rowRead;if(t==null||!t.IsCompleted)return;rowRead=null;
@@ -167,9 +203,10 @@ namespace ModePulse {
    var own=map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit").ToList();List<Pin> extra=null;
    foreach(var r in f.Rows){if(!ExitList.Real(r))continue;var hit=ExitMatch.Match(new[]{r.Text},own);
     if(hit.Count==0&&!r.Red){if(extra==null)extra=ExtraExits();hit=ExitMatch.Match(new[]{r.Text},extra);if(hit.Count>0)hit=new List<string>{ShowExtra(extra.First(p=>p.Name==hit[0]),own)};}
+    if(hit.Count==0&&!r.Red)hit=ExitMatch.Match(new[]{r.Text},map.Canvas.AllPins.Where(p=>p.Kind=="scavexit"));
     if(hit.Count==0)continue;var name=hit[0];string before;bool sure=(r.Red||ExitList.Exact(r.Text,name))&&r.Confidence>=.8;
     if(sure||c.Maybe.TryGetValue(r.Index,out before)&&before==name){c.Done[r.Index]=name;if(r.Unsure)map.Canvas.Unsure.Add(name);else map.Canvas.Unsure.Remove(name);if(!map.Canvas.Available.Contains(name))map.Canvas.Available.Add(name);}else c.Maybe[r.Index]=name;}
-   RememberExits(f.Rows.Select(r=>r.Text));UpdateTaxiStates(f.Taxi);
+   ShowFriend();RememberExits(f.Rows.Select(r=>r.Text));UpdateTaxiStates(f.Taxi);
    if(c.Count>=3&&c.Same>=1&&(DateTime.UtcNow-c.Since).TotalMilliseconds>=exitSettleMs&&!c.Last.Values.Any(r=>r.Index<c.Count&&Open(c,r)))EndExitCheck();
    map.Canvas.ExitsPartial=autoExits!=null||captures>0;map.Canvas.Invalidate();
    map.State.Text=T("확인된 탈출구: ")+string.Join(", ",map.Canvas.Available.Select(n=>map.Canvas.Unsure.Contains(n)?n+" (?)":n));Status(map.State.Text);}
@@ -182,7 +219,7 @@ namespace ModePulse {
    if(!partial&&c.Count>=3&&c.Done.Count>0){var now=new HashSet<string>(c.Done.Values);foreach(var n in map.Canvas.Available.ToList())if(!now.Contains(n))map.Canvas.Available.Remove(n);foreach(var s in map.Canvas.TaxiStates)if(s.Value==TaxiState.Gone)map.Canvas.Available.Remove(s.Key);}
    map.Canvas.ExitsPartial=partial;map.Canvas.Invalidate();}
   string ShowExtra(Pin p,List<Pin> own){
-   var near=own.Where(o=>o.Kind=="exit").OrderBy(o=>(o.X-p.X)*(o.X-p.X)+(o.Y-p.Y)*(o.Y-p.Y)).FirstOrDefault();if(near!=null&&Math.Abs(near.X-p.X)<.015&&Math.Abs(near.Y-p.Y)<.015)return near.Name;
+   var near=own.Where(o=>o.Kind=="exit").OrderBy(o=>(o.X-p.X)*(o.X-p.X)+(o.Y-p.Y)*(o.Y-p.Y)).FirstOrDefault();if(near!=null&&SamePlace(near,p))return near.Name;
    if(extraMap!=mapId){extraShown.Clear();extraMap=mapId;}if(!extraShown.Any(x=>x.Name==p.Name)){extraShown.Add(p);map.Canvas.Pins.Add(p);own.Add(p);}return p.Name;}
   void ReadExits(IntPtr game){
    var ocr=ExitOcr();if(ocr!=null&&(exitCheck.Seen||exitCheck.Empty<8||exitCheck.Empty%4!=0)){ReadRows(game,ocr);return;}exitCheck.Empty++;
@@ -208,7 +245,7 @@ namespace ModePulse {
   HashSet<string> otherRoleFrame;
   void ClearExitEvidence(){lastFrame.Clear();otherRoleFrame=null;exitCheck=new ExitCheck();}
   void ApplyExitLines(List<string> lines,Dictionary<string,string> taxiEvidence){
-   bool swapped=CheckRole(lines);var hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"));if(swapped)lastFrame=new HashSet<string>(hits);
+   bool swapped=CheckRole(lines);var hits=ExitMatch.Match(lines,map.Canvas.AllPins.Where(p=>p.Kind=="exit"||p.Kind=="transit"||p.Kind=="scavexit"));if(swapped)lastFrame=new HashSet<string>(hits);
    ApplyExitHits(lines,hits,taxiEvidence);}
   // PMC or Scav, when the raid log did not say: true when the map changed sides.
   bool CheckRole(List<string> lines){
@@ -229,7 +266,7 @@ namespace ModePulse {
    RememberExits(lines);
    // Shown once a name is read in two frames of the same check (any two of them: a misread frame in between no longer
    // resets it); a new check (exit key, raid start) starts over.
-   int known=map.Canvas.Available.Count;ExitMatch.Confirm(lastFrame,hits,map.Canvas.Available);UpdateTaxiStates(taxiEvidence);map.Canvas.Invalidate();
+   int known=map.Canvas.Available.Count;ExitMatch.Confirm(lastFrame,hits,map.Canvas.Available);ShowFriend();UpdateTaxiStates(taxiEvidence);map.Canvas.Invalidate();
    // the raid-start check stops once two reads in a row add nothing to what is shown (each read is a capture + OCR while the game renders)
    if(autoExits!=null){if(known>0&&map.Canvas.Available.Count==known){if(++autoQuiet>=2)autoExits=null;}else autoQuiet=0;}
    map.State.Text=T("확인된 탈출구: ")+string.Join(", ",map.Canvas.Available);

@@ -6,7 +6,7 @@
 namespace couponui {
 using coupon::Use;
 HWND page=nullptr,card=nullptr;coupon::List data;std::map<std::wstring,Use> uses;std::map<std::string,std::unique_ptr<Gdiplus::Bitmap>> pics;std::map<std::string,bool> noPic;
-std::wstring pick;int scroll=0,itemScroll=0,hover=-1;std::atomic<int> gen{0};ULONGLONG opened=0;std::wstring cardCode;int cardHover=0;
+std::wstring pick;int scroll=0,itemScroll=0,hover=-1;bool loaded=false;std::atomic<int> gen{0};ULONGLONG opened=0;std::wstring cardCode;int cardHover=0;
 const RECT list={36,82,372,544},box={384,82,816,544};const int rowH=56,cell=50;const wchar_t* site=L"https://www.escapefromtarkov.com/promo/activate";
 std::wstring folder(){wchar_t d[MAX_PATH]={};SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,d);return std::wstring(d)+dataSub();}
 std::wstring usesFile(){
@@ -25,12 +25,13 @@ bool copy(const std::wstring& t){
 #endif
     HWND h=page?page:win;for(int i=0;i<5;i++){if(OpenClipboard(h)){EmptyClipboard();bool ok=false;if(HGLOBAL g=GlobalAlloc(GMEM_MOVEABLE,(t.size()+1)*sizeof(wchar_t))){memcpy(GlobalLock(g),t.c_str(),(t.size()+1)*sizeof(wchar_t));GlobalUnlock(g);ok=SetClipboardData(CF_UNICODETEXT,g)!=nullptr;if(!ok)GlobalFree(g);}CloseClipboard();return ok;}Sleep(10);}return false;}
 struct News {bool isList=false;coupon::List list;std::string id;std::unique_ptr<Gdiplus::Bitmap> pic;};
-// On a thread: the bundled list, a newer one from our server if there is one, then the pictures (kept with the map's item icons).
+// On a thread: the bundled list or the last one from our server, then the server's list of now (it leaves out what players say has
+// stopped working, so the same date can still be a different list), then the pictures (kept with the map's item icons).
 void load(){int g=++gen;std::string have=data.updated;std::thread([g,have]{SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         auto send=[&](News* n){HWND p=page;if(g!=gen||!p||!PostMessageW(p,WM_APP+261,(WPARAM)g,(LPARAM)n))delete n;};coupon::List best;std::wstring t;
-        std::wstring root=bundleRoot();if(!root.empty()&&readText(root+L"\\companion\\coupons.txt",t)){best=coupon::parse(t);}if(readText(folder()+L"\\coupons.txt",t)){auto l=coupon::parse(t);if(l.updated>best.updated)best=l;}
-        if(best.updated!=have){auto* n=new News;n->isList=true;n->list=best;send(n);}
-        std::string body;if(relayRequest(L"GET",L"/coupons.txt",std::string(),&body)==200&&modtr::fromUtf8(body,t)){auto l=coupon::parse(t);if(l.updated>best.updated&&!l.codes.empty()){modtr::writeBytes(folder()+L"\\coupons.txt",body);best=l;auto* n=new News;n->isList=true;n->list=l;send(n);}}
+        std::wstring root=bundleRoot();if(!root.empty()&&readText(root+L"\\companion\\coupons.txt",t)){best=coupon::parse(t);}if(readText(folder()+L"\\coupons.txt",t)){auto l=coupon::parse(t);if(l.updated>=best.updated&&!l.updated.empty())best=l;}
+        (void)have;{auto* n=new News;n->isList=true;n->list=best;send(n);}
+        std::string body;if(relayRequest(L"GET",L"/coupons.txt",std::string(),&body)==200&&modtr::fromUtf8(body,t)){auto l=coupon::parse(t);if(l.updated>=best.updated&&!l.updated.empty()){modtr::writeBytes(folder()+L"\\coupons.txt",body);best=l;auto* n=new News;n->isList=true;n->list=l;send(n);}}
         std::wstring dir=folder()+L"\\icons";CreateDirectoryW(dir.c_str(),nullptr);std::map<std::string,bool> seen;
         for(auto& c:best.codes)for(auto& i:c.items){if(g!=gen)break;if(i.id.empty()||seen[i.id]){continue;}seen[i.id]=true;std::wstring id(i.id.begin(),i.id.end());auto* n=new News;n->id=i.id;
             for(const wchar_t* e:{L".jpg",L".png",L".webp"}){if(!n->pic&&modtr::exists(dir+L"\\"+id+e)){n->pic=modui::picture(dir+L"\\"+id+e);}}
@@ -43,7 +44,15 @@ int gridMax(){auto* c=find(pick);RECT g=grid();return c?std::max(0,(int)((c->ite
 void refresh(){if(!page)return;auto* c=find(pick);Use u=used(pick);
     for(int id:{300,301,302}){ShowWindow(GetDlgItem(page,id),c?SW_SHOWNA:SW_HIDE);}SetDlgItemTextW(page,301,i18n::text(u==Use::Got?L"받음 표시 취소":L"받았음으로 표시"));SetDlgItemTextW(page,302,i18n::text(u==Use::Bad?L"다시 넣기":L"안 되는 쿠폰"));
     EnableWindow(GetDlgItem(page,304),!coupon::left(data,uses).empty());InvalidateRect(page,nullptr,FALSE);}
-void setUse(const std::wstring& c,Use u){if(u==Use::None)uses.erase(c);else uses[c]=u;std::wstring f=usesFile();modtr::writeBytes(f,modtr::utf8(coupon::writeUses(uses)));refresh();}
+// 받았음 / 안 되는 쿠폰 also counts for everyone (relay/coupons.js): with the anonymous statistics on, the code and this install's random number only.
+void vote(const std::wstring& c,Use u){
+#ifndef BLUEASH_TT
+    if(!usageStats()){return;}std::wstring q=L"/coupon/vote?id="+installId()+L"&c="+c+L"&r="+(u==Use::Got?L"ok":u==Use::Bad?L"bad":L"none");std::thread([q]{relayRequest(L"GET",q);}).detach();
+#else
+    (void)c;(void)u;
+#endif
+}
+void setUse(const std::wstring& c,Use u){vote(c,u);if(u==Use::None)uses.erase(c);else uses[c]=u;std::wstring f=usesFile();modtr::writeBytes(f,modtr::utf8(coupon::writeUses(uses)));refresh();}
 void choose(const std::wstring& c){pick=c;itemScroll=0;refresh();}
 void showCard(const std::wstring& code);
 void take(const std::wstring& code){if(code.empty())return;copy(code);choose(code);if(!opened||GetTickCount64()-opened>1200000){opened=GetTickCount64();
@@ -56,14 +65,14 @@ void pill(HDC dc,int right,int y,const std::wstring& t,COLORREF c,COLORREF on){i
 const COLORREF green=RGB(96,210,150),amber=RGB(255,190,96),red=RGB(240,128,128),cool=RGB(140,176,255);
 void paint(HDC dc){UINT one=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;auto r=rows();int left=(int)coupon::left(data,uses).size(),got=0;for(auto* c:r)if(used(c->code)==Use::Got)got++;wchar_t b[128];
     swprintf(b,128,i18n::text(L"받을 수 있는 쿠폰 %d개"),left);textAt(dc,b,{38,20,420,52},cardFont,ink,one);swprintf(b,128,i18n::text(L"받음 %d개"),got);std::wstring s=b;if(!data.updated.empty()){swprintf(b,128,i18n::text(L"%ls 확인"),day(data.updated).c_str());s+=std::wstring(L"  ·  ")+b;}textAt(dc,s,{38,50,420,72},smallFont,muted,one);
-    textAt(dc,i18n::text(L"공개된 목록 여러 곳을 비교했습니다"),{430,46,814,72},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    textAt(dc,i18n::text(L"안 되는 쿠폰을 표시해 주시면 목록에서 빠집니다"),{430,46,814,72},captionFont,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     roundBox(dc,list,rowFill,line,18);{modui::Clip c(dc,{list.left+1,list.top+8,list.right-1,list.bottom-8});
         for(int i=0;i<(int)r.size();i++){int y=list.top+8+i*rowH-scroll;if(y+rowH<list.top||y>list.bottom)continue;auto& k=*r[i];Use u=used(k.code);bool on=k.code==pick;RECT q={list.left+10,y,list.right-14,y+rowH-6};COLORREF f=on?tint:painting::mixColor(rowFill,RGB(150,180,255),i==hover?.10:.045);roundBox(dc,q,f,on?blue:f,14);
             textAt(dc,k.code,{q.left+14,q.top+4,q.right-92,q.top+28},smallBold,u==Use::None?ink:muted,one);std::wstring d=day(k.date);swprintf(b,128,i18n::text(L"아이템 %d종"),(int)k.items.size());std::wstring sub=k.items.empty()?i18n::text(L"내용이 공개되지 않음"):b;if(!k.sure&&u==Use::None)sub=std::wstring(i18n::text(L"확인 필요"))+L" · "+sub;else if(!d.empty())sub+=L" · "+d;
             textAt(dc,sub,{q.left+14,q.top+26,q.right-92,q.top+46},captionFont,!k.sure&&u==Use::None?amber:muted,one);
             pill(dc,q.right-10,q.top+13,i18n::text(u==Use::Got?L"받았음":u==Use::Bad?L"안 됨":L"미적용"),u==Use::Got?green:u==Use::Bad?red:cool,f);}}
     if(int m=listMax()){int view=list.bottom-list.top-16,h=std::max(40,view*view/(view+m)),y=list.top+8+(view-h)*scroll/m;roundBox(dc,{list.right-9,y,list.right-4,y+h},RGB(60,80,124),CLR_NONE,5);}
-    roundBox(dc,box,rowFill,line,18);auto* c=find(pick);if(!c){textAt(dc,i18n::text(data.codes.empty()?L"쿠폰을 불러오는 중…":L"왼쪽에서 쿠폰을 누르면 주는 아이템이 나옵니다"),box,font,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);return;}
+    roundBox(dc,box,rowFill,line,18);auto* c=find(pick);if(!c){textAt(dc,i18n::text(data.codes.empty()?(loaded?L"지금 받을 수 있는 쿠폰이 없습니다":L"쿠폰을 불러오는 중…"):L"왼쪽에서 쿠폰을 누르면 주는 아이템이 나옵니다"),box,font,muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);return;}
     Use u=used(c->code);textAt(dc,c->code,{box.left+18,box.top+14,box.right-110,box.top+50},cardFont,ink,one);pill(dc,box.right-18,box.top+20,i18n::text(u==Use::Got?L"받았음":u==Use::Bad?L"안 됨":L"미적용"),u==Use::Got?green:u==Use::Bad?red:cool,rowFill);
     textAt(dc,i18n::text(c->limit?L"선착순이라 이미 끝났을 수 있습니다":!c->sure?L"목록마다 달라서 안 될 수도 있습니다":L"계정마다 한 번 받을 수 있습니다"),{box.left+18,box.top+50,box.right-18,box.top+72},smallFont,c->sure?muted:amber,one);
     RECT g=grid();{RECT q={box.left+18,box.top+82,box.right-18,box.top+83};HBRUSH sbr=CreateSolidBrush(line);painting::hairline(dc,q,sbr);DeleteObject(sbr);}
@@ -110,8 +119,8 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM wp,LPARAM lp){switch(msg){
         pageButton(h,i18n::text(L"안 받은 쿠폰 차례로 받기"),556,556,260,304,true);
         int y=box.bottom-58;HWND a=pageButton(h,i18n::text(L"복사하고 받기"),box.left+16,y,148,300,true),c=pageButton(h,L"",box.left+172,y,132,301),d=pageButton(h,L"",box.left+312,y,104,302);for(HWND k:{a,c,d})SetPropW(k,L"BlueAsh.OnRow",(HANDLE)1);
         if(!find(pick)&&!data.codes.empty()){pick=rows()[0]->code;}refresh();load();SetTimer(h,1,40,nullptr);return 0;}
-    case WM_APP+261:{std::unique_ptr<News> n((News*)lp);if((int)wp!=gen)return 0;if(n->isList){data=std::move(n->list);if(!find(pick))pick=data.codes.empty()?L"":rows()[0]->code;scroll=std::min(scroll,listMax());refresh();}else{if(n->pic)pics[n->id]=std::move(n->pic);else noPic[n->id]=true;InvalidateRect(h,&box,FALSE);}return 0;}
-    case WM_TIMER:{auto* c=find(pick);bool wait=!c;if(c)for(auto& i:c->items)if(!i.id.empty()&&!pics.count(i.id)&&!noPic.count(i.id))wait=true;if(wait)InvalidateRect(h,&box,FALSE);return 0;}
+    case WM_APP+261:{std::unique_ptr<News> n((News*)lp);if((int)wp!=gen)return 0;if(n->isList){loaded=true;data=std::move(n->list);if(!find(pick))pick=data.codes.empty()?L"":rows()[0]->code;scroll=std::min(scroll,listMax());refresh();}else{if(n->pic)pics[n->id]=std::move(n->pic);else noPic[n->id]=true;InvalidateRect(h,&box,FALSE);}return 0;}
+    case WM_TIMER:{auto* c=find(pick);bool wait=!c&&!loaded;if(c)for(auto& i:c->items)if(!i.id.empty()&&!pics.count(i.id)&&!noPic.count(i.id))wait=true;if(wait)InvalidateRect(h,&box,FALSE);return 0;}
     case WM_MOUSEMOVE:{int i=rowAt((short)LOWORD(lp),(short)HIWORD(lp));if(i!=hover){hover=i;InvalidateRect(h,&list,FALSE);}TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);return 0;}
     case WM_MOUSELEAVE:if(hover>=0){hover=-1;InvalidateRect(h,&list,FALSE);}return 0;case WM_SETCURSOR:if(hover>=0){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}break;
     case WM_LBUTTONDOWN:{int i=rowAt((short)LOWORD(lp),(short)HIWORD(lp));auto r=rows();if(i>=0&&i<(int)r.size())choose(r[i]->code);return 0;}

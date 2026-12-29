@@ -43,7 +43,7 @@ glass = empty('glass'); g = box((.4, CY + .02, .4), (CX - .4, CY + .35, CZ - .4)
 # the back: connector plate, exhaust fan, expansion slots, power supply; the far side is a plain panel with a pressed edge
 box((-.45, 3.0, 30.4), (-.15, 7.2, 44.0), NICKEL, case, .06)
 for i, h in enumerate((1.6, 1.6, 2.2, 1.2, 1.2, 1.8)): box((-.62, 3.6, 31.2 + i * 2.05), (-.40, 6.6, 31.2 + i * 2.05 + h * .8), CHIP, case, .04)
-ring((-.35, 12.6, 37.0), 5.9, 0, .5, 'x', PLASTIC, case, square=6.3); fan((-.1, 12.6, 37.0), 5.7, 1.4, 'x', case, 9, -1, square=False)
+ring((-.35, 13.9, 37.0), 5.9, 0, .5, 'x', PLASTIC, case, square=6.3); fan((-.1, 13.9, 37.0), 5.7, 1.4, 'x', case, 9, -1, square=False)
 for i in range(7): box((-.42, 3.0, 13.4 + i * 2.1), (-.15, 14.2, 14.9 + i * 2.1), DARKALU, case, .05)
 box((-.45, 3.0, 1.4), (-.15, 17.4, 9.6), PLASTIC, case, .10)
 for i in range(9): box((-.56, 3.8, 2.2 + i * .78), (-.42, 11.4, 2.55 + i * .78), DARKALU, case, .03)

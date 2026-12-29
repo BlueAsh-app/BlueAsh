@@ -374,6 +374,9 @@ namespace ModeSwitchPrice {
    if(all.Count>4){int more=all.Count-3;all=all.GetRange(0,3);all.Add(Language.T("외 퀘스트 {0}개",more));}
    return all.ToArray();
   }
+  // Names ("quest (trader)") of the completed quests that wanted this item.
+  public string[] Done(string ids,ICollection<string> done){var m=byItem;var r=new List<string>();if(m==null||done==null||string.IsNullOrEmpty(ids))return r.ToArray();
+   foreach(var id in ids.Split(',')){List<string> l;if(m.TryGetValue(id,out l))foreach(var s in l){int cut=s.IndexOf('\u001f');if(cut<=0||!done.Contains(s.Substring(0,cut)))continue;var t=s.Substring(cut+1);int end=t.IndexOf(" · ",StringComparison.Ordinal);if(end>0)t=t.Substring(0,end);if(!r.Contains(t))r.Add(t);}}return r.ToArray();}
   public bool LoadCache(){
    // t4 rows: q \t item \t quest id \x1f quest line | h \t item \t station \t name \t level \t count \t fir | s \t station \t name \t max level
    try{if(!File.Exists(cachePath))return false;var lines=File.ReadAllLines(cachePath,Encoding.UTF8);if(lines.Length<1)return false;var head=lines[0].Split('\t');if(head.Length!=3||head[0]!="t6"||head[1]!=Mode)return false;

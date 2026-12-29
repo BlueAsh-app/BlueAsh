@@ -375,7 +375,7 @@ namespace ModePulse {
    float m=7.5f*k;using(var p=new Pen(alertXHot?Theme.Ink:Theme.Muted,1.6f*k)){p.StartCap=p.EndCap=System.Drawing.Drawing2D.LineCap.Round;g.DrawLine(p,alertX.X+m,alertX.Y+m,alertX.Right-m,alertX.Bottom-m);g.DrawLine(p,alertX.Right-m,alertX.Y+m,alertX.X+m,alertX.Bottom-m);}
    alertBox=box;}
   // Word wrap that keeps words whole (GDI breaks Korean words mid-word); a word wider than the line (Chinese, Japanese) breaks by letters.
-  static List<string> Lines(Graphics g,string text,Font f,int width){var lines=new List<string>();var line="";var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
+  internal static List<string> Lines(Graphics g,string text,Font f,int width){var lines=new List<string>();var line="";var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix;
    Func<string,bool> fits=t=>TextRenderer.MeasureText(g,t,f,Size.Empty,flags).Width<=width;
    foreach(var word in text.Split(' ')){var next=line.Length>0?line+" "+word:word;if(fits(next)){line=next;continue;}
     if(line.Length>0&&fits(word)){lines.Add(line);line=word;continue;}

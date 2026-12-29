@@ -59,8 +59,8 @@ namespace ModePulse {
    Action<string,string> add=(q,why)=>{if(seen.ContainsKey(q))return;string trader="";IDictionary data=null;try{data=Quests.Quest(questLogs,store,q,out trader);}catch{}if(data==null)return;
     var here=new HashSet<string>();if(data.Contains("places"))foreach(IDictionary pl in (IEnumerable)data["places"])if(FandomMarkers.CanonicalMapId(Convert.ToString(pl["map"]))==mapId)here.Add(Convert.ToString(pl["text"]));
     int done=here.Count(t=>Story.DoneSteps.Contains(Story.StepKey(q,t)));int left;marks.TryGetValue(q,out left);bool added=Story.AddedQuests.Contains(q);
-    if(why==null)why=here.Count>0&&done==here.Count?T("이 맵 목표 모두 완료"):left>0?T("이 맵 목표 {0}곳",left)+(done>0?" · "+T("완료 {0}/{1}",done,here.Count):""):added?T("이 맵 목표 없음"):"";
-    var r=new KeyPanel.QuestRow{Id=q,Trader=data.Contains("trader")?Convert.ToString(data["trader"]):"",Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{Tags(data,q),trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added};seen[q]=r;rows.Add(r);};
+    bool away=why==null&&left==0&&here.Count==0;if(why==null)why=here.Count>0&&done==here.Count?T("이 맵 목표 모두 완료"):left>0?T("이 맵 목표 {0}곳",left)+(done>0?" · "+T("완료 {0}/{1}",done,here.Count):""):added?T("이 맵 목표 없음"):"";
+    var r=new KeyPanel.QuestRow{Id=q,Trader=data.Contains("trader")?Convert.ToString(data["trader"]):"",Name=Convert.ToString(data["name"]),Sub=string.Join(" · ",new[]{Tags(data,q),trader,why,added?T("직접 추가"):""}.Where(x=>!string.IsNullOrEmpty(x))),Hidden=Story.HiddenQuests.Contains(q),Added=added,Away=away};seen[q]=r;rows.Add(r);};
    foreach(var m in marks)add(m.Key,null);foreach(var p in side)add(p.Ref,p.Condition);
    // Quests whose every objective here is ticked have no mark left: still listed, so the tick can be undone on the card.
    try{var mode=CurrentMode();foreach(var q in Quests.Tracked(questLogs,mode)){if(seen.ContainsKey(q))continue;string tr;var d=Quests.Quest(questLogs,store,q,out tr);if(d==null)continue;
@@ -77,7 +77,7 @@ namespace ModePulse {
    Story.Use(Path.Combine(store,"story-progress.json"));var wikiPicture=Path.Combine(root,"..","maps","fandom",S(row,"file"));bool wiki=Story.WikiMap&&FandomMarkers.HasWiki(id,markerShipped)&&File.Exists(wikiPicture);FandomMarkers.WikiOn=wiki;if(wiki){picture=wikiPicture;key+="_wiki";}
    if(key!=mapId){bool samePicture=mapId.Length>0&&map.MapId==id&&mapId.EndsWith("_wiki")==wiki;
     mapId=key;exitGeneration++;if(!samePicture)map.Canvas.MeShown=false;ClearExitEvidence();map.Canvas.Available.Clear();map.Canvas.Unsure.Clear();map.Canvas.ExitsPartial=false;map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();if(!samePicture)map.Canvas.LoadMap(picture);}
-   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.OffPins=new List<Pin>();map.Canvas.Selected=null;map.Canvas.GameName=p=>ExitMatch.GameName(p.Name,role);map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
+   map.Canvas.Visible=true;map.Canvas.Pins.Clear();map.Canvas.OffPins=new List<Pin>();map.Canvas.Selected=null;map.Canvas.GameName=p=>ExitMatch.GameName(p.Name,p.Kind=="scavexit"||p.Tier=="scav"?"SCAV":role);map.MapId=id;map.ShareMapChanged();map.QuestLogs=questLogs;map.Store=store;map.MyKeys=Path.Combine(store,"my-keys.json");
    map.Canvas.PositionNote=PositionNote(id);if(map.Canvas.PositionNote.Length==0)map.Canvas.PositionNote=DetachedNote();
    // The player's own exit edits replace the Fandom exits/transits only; spawns, bosses and quests stay live.
    var own=PinsFor(key);
@@ -87,6 +87,8 @@ namespace ModePulse {
    // Bosses with this mode's spawn chance, map texts in the UI language; then my keys and the active quests.
    try{CurrentMode();Quests.RefreshIfStale(store,mode,TimeSpan.FromHours(24));}catch{}
    try{Quests.Decorate(map.Canvas.Pins,id,questLogs,store);}catch{}
+   if(own.Count==0)try{SeasonExits(id,role);}catch{}
+   map.Canvas.FriendNote="";try{var friend=FriendExits(id,role);map.Canvas.Pins.InsertRange(0,friend);if(Story.ShowFriend&&friend.Count>0)map.Canvas.FriendNote=T("Friend's Extract 특성이 있을 때만 · 이 중 판마다 한 곳");}catch{}
    // Top-left box: every boss this mode's game data lists on this map, with its chance (also ones the map has no marker for).
    map.Canvas.Info="";try{map.Canvas.Info=Quests.BossSummary(id,questLogs,store,map.Canvas.Pins);}catch{}
    if(map.Canvas.ExitsPartial){var line=T("탈출구 목록을 다 읽지 못했습니다 · 탈출구 확인 키를 다시 누르세요");map.Canvas.Info=string.IsNullOrEmpty(map.Canvas.Info)?line:line+"\n"+map.Canvas.Info;}
@@ -100,12 +102,14 @@ namespace ModePulse {
    if(config.showKeys){try{var kp=Quests.KeyPins(id,questLogs,store,markerShipped,Path.Combine(store,"my-keys.json"),Story.AllLocks||Story.NotableLocks,Story.NotableLocks);kp.RemoveAll(p=>OffMap(map.Canvas.MapImage as Bitmap,p));map.Canvas.Pins.InsertRange(0,kp.FindAll(p=>p.Kind=="lock")); /* other locks under every marker */ map.Canvas.Pins.AddRange(kp.FindAll(p=>p.Kind!="lock"));}catch{}}
    // Battle-pass documents: under every other marker, off until their switch under the map is turned on.
    map.Canvas.DocLegend.Clear();try{var docs=Quests.DocPins(id,questLogs,store,markerShipped);docs.RemoveAll(p=>OffMap(map.Canvas.MapImage as Bitmap,p));map.Canvas.Pins.InsertRange(0,docs);if(Story.ShowDocs)map.Canvas.DocLegend.AddRange(docs.GroupBy(p=>p.Tier).OrderBy(d=>d.First().Count));}catch{}
+   // UN troops where they first appear (PvP Season).
+   try{map.Canvas.Pins.AddRange(Quests.UntarPins(id,questLogs,store,markerShipped,p=>OffMap(map.Canvas.MapImage as Bitmap,p)));}catch{}
    // The key list beside the map (add / remove there; its Changed event redraws the map).
    map.KeyList.QuestCandidates=()=>{var list=new List<KeyPanel.QuestRow>();var m=CurrentMode();var qr=FandomMarkers.Parsed(Quests.CachePath(store,m));var data=qr==null?null:qr["quests"] as IDictionary;if(data==null)return list;
     var tracked=Quests.Tracked(questLogs,m);var done=Quests.Completed(questLogs,m);var tr=qr.Contains("traders")?qr["traders"] as IDictionary:null;
-    foreach(DictionaryEntry e in data){var q=(string)e.Key;if(tracked.Contains(q)||done.Contains(q))continue; /* a completed one would drop off again at once (Tracked) */var d=(IDictionary)e.Value;var t=d.Contains("trader")?Convert.ToString(d["trader"]):"";
+    foreach(DictionaryEntry e in data){var q=(string)e.Key;bool byHand=Quests.DoneByHand(m,q),active=tracked.Contains(q);if(done.Contains(q)&&!byHand)continue; /* the log says completed: nothing to add or mark */var d=(IDictionary)e.Value;var t=d.Contains("trader")?Convert.ToString(d["trader"]):"";
      var name=Convert.ToString(d["name"]);var en=EnglishName(d.Contains("wiki")?Convert.ToString(d["wiki"]):"");var sub=tr!=null&&tr.Contains(t)?Convert.ToString(tr[t]):"";if(en.Length>0&&!en.Equals(name,StringComparison.OrdinalIgnoreCase))sub=en; /* the English name tells parts apart better than the trader */
-     list.Add(new KeyPanel.QuestRow{Id=q,Trader=t,Name=name,Sub=sub,En=en});}
+     list.Add(new KeyPanel.QuestRow{Id=q,Trader=t,Name=name,Sub=active?T("진행 중")+(sub.Length>0?" · "+sub:""):sub,En=en,Active=active,Done=done.Contains(q)});}
     list.Sort((a,b)=>string.Compare(a.Name,b.Name,StringComparison.CurrentCulture));return list;};
    map.KeyList.Visible=config.showKeys||questsOn;map.KeyList.SetQuests(questRows,config.showKeys,questsOn);
    if(config.showKeys){try{map.KeyList.Load(Quests.CachePath(store,mode),Path.Combine(store,"my-keys.json"),mode,id);}catch{}}
@@ -122,10 +126,11 @@ namespace ModePulse {
    bool ours=!wiki&&FandomMarkers.OwnPicture(id,markerShipped);if(ours)map.Canvas.Pins.RemoveAll(p=>!map.Canvas.OnPicture(p.X,p.Y));
    if(map.Canvas.Floors.Count==0&&ours)map.Canvas.SetFloors(FandomMarkers.FloorsOf(id,markerShipped));
    // Pills under the map: every kind this map has (or that is turned off), then the off kinds leave the map entirely.
-   {var kinds=new List<MapCanvas.KindChip>();foreach(var kk in MapCanvas.KindOrder){int n=kk=="quest"?questRows.Count(q=>!q.Hidden):map.Canvas.Pins.Count(p=>MapCanvas.KindOf(p)==kk);bool on=Story.KindOn(kk);
-     if(kk=="quest"&&!questsOn||kk=="story"&&role=="SCAV")continue;if(n>0||!on)kinds.Add(new MapCanvas.KindChip{Key=kk,Label=MapCanvas.KindLabel(kk),Count=n,On=on});}
+   {var kinds=new List<MapCanvas.KindChip>();foreach(var kk in MapCanvas.KindOrder){int n=kk=="quest"?questRows.Count(q=>!q.Hidden&&!q.Away):map.Canvas.Pins.Count(p=>MapCanvas.KindOf(p)==kk);bool on=Story.KindOn(kk);
+     if(kk=="quest"&&!questsOn||kk=="story"&&role=="SCAV"||(kk=="scavexit"||kk=="doc")&&n==0)continue;if(kk=="label"){if(map.Canvas.Labels.Count>0)kinds.Add(new MapCanvas.KindChip{Key=kk,Label=MapCanvas.KindLabel(kk),On=on});continue;}if(n>0||!on)kinds.Add(new MapCanvas.KindChip{Key=kk,Label=MapCanvas.KindLabel(kk),Count=n,On=on});}
     map.Canvas.Kinds=kinds;Predicate<Pin> off=p=>{var k=MapCanvas.KindOf(p);return k.Length>0&&!Story.KindOn(k);};map.Canvas.OffPins=map.Canvas.Pins.FindAll(off);map.Canvas.Pins.RemoveAll(off);}
    map.Canvas.Credit=ours?"Map: tarkov-dev-svg-maps (Shebuka et al.) · CC BY-NC-SA 4.0 · recoloured by BlueAsh · data: tarkov.dev":"Map: Escape from Tarkov Wiki (Fandom) interactive map, credited authors · CC BY-NC-SA";
+   try{map.SetSeason(role=="SCAV"?null:Quests.Season(store,mode),mode=="pvp-season");}catch{}
    SetSuggestions(id,role);
    int exits=map.Canvas.Pins.Count(p=>p.Kind=="exit"||p.Kind=="transit");
    map.Canvas.Invalidate();map.State.Text=T("탈출구 {0}곳 · 레이드 시작 시 자동 확인 · 확인 키로 재확인\n초록 비상구: 탈출구 · 두 사람: 협동 탈출구 · 주황 비상구: 트랜짓 · 미확인: 회색 · 신호탄 권총: 플레어 탈출",exits);
@@ -139,9 +144,9 @@ namespace ModePulse {
   void ResetRaid(){exitGeneration++;autoExits=null;map.Canvas.MeShown=false;ClearExitEvidence();captures=0;pendingAt=DateTime.MaxValue;foreach(var p in extraShown)map.Canvas.Pins.Remove(p);extraShown.Clear();map.Canvas.ExitsPartial=false;map.Canvas.Available.Clear();map.Canvas.Unsure.Clear();map.Canvas.TaxiStates.Clear();taxiLastFrame=new Dictionary<string,string>();map.Canvas.Invalidate();}
 
   void BuildMapWindow(){
-   map=new MapWindow();
+   map=new MapWindow();map.Canvas.RaidClock=RaidClock;
    foreach(var name in catalog.Select(r=>S(r,"displayName")).Distinct())map.Maps.Items.Add(name);map.Maps.SelectedIndex=0;
-   map.MapKey=config.mapKey;map.SavedBounds=config.mapBounds;map.SetDetached(config.mapDetached);map.BoundsSaved+=delegate{config.mapBounds=map.SavedBounds;try{config.Save(settingsPath);}catch{}};
+   map.MapKey=config.mapKey;map.SavedBounds=config.mapBounds;map.PopupBounds=config.mapPopup;map.SetDetached(config.mapDetached);map.SetFull(config.mapFull,false);map.BoundsSaved+=delegate{config.mapBounds=map.SavedBounds;config.mapPopup=map.PopupBounds;config.mapFull=map.Full;try{config.Save(settingsPath);}catch{}};
    map.Canvas.FullscreenFix+=delegate{var w=FindWindow("ModeSwitch",null);if(w!=IntPtr.Zero)PostMessage(w,0x8000+208,IntPtr.Zero,IntPtr.Zero);};
    // Map markers (exits, transits, PMC spawns, bosses, cultists) from the Fandom interactive maps: the snapshot shipped
    // in maps/markers.json, replaced by a copy refreshed at most daily in the background. The user's own pin edits
